@@ -78,7 +78,7 @@ namespace Phidgets2Prosim
             this.lblSidebarVersion.Font = new System.Drawing.Font("Segoe UI", 8F);
             this.lblSidebarVersion.Dock = System.Windows.Forms.DockStyle.Bottom;
             this.lblSidebarVersion.Height = 24;
-            this.lblSidebarVersion.Text = "v1.4.0";
+            this.lblSidebarVersion.Text = "v2.0.0";
             this.lblSidebarVersion.TextAlign = System.Drawing.ContentAlignment.MiddleCenter;
 
             this.pnlSidebar.Controls.Add(this.lblLogo);

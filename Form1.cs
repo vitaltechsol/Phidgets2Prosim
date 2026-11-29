@@ -34,6 +34,8 @@
         // ── Constructor ──────────────────────────────────────────────────────────
         public Form1()
         {
+            _config.EnsureExists(); // first run: start from a blank config.yaml so saving works
+
             _hubs    = new HubManager(_config);
             _devices = new PhidgetsDeviceService(_prosim.Connection);
 

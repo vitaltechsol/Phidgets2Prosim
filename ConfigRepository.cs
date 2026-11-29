@@ -22,6 +22,28 @@ namespace Phidgets2Prosim
 
         // ── Core load / save ─────────────────────────────────────────────────────
 
+        /// <summary>
+        /// First run: creates a blank config.yaml (current schema, default ProSim IP) so every editor can save into it.
+        /// Does nothing when the file already exists.
+        /// </summary>
+        public void EnsureExists()
+        {
+            try
+            {
+                if (File.Exists(ConfigFile)) return;
+                File.WriteAllText(ConfigFile,
+                    "GeneralConfig:" + Environment.NewLine +
+                    "  ProSimIP: 127.0.0.1" + Environment.NewLine +
+                    "  Schema: 2.0" + Environment.NewLine,
+                    new UTF8Encoding(false));
+                RaiseInfo("No config.yaml found - created a blank one.");
+            }
+            catch (Exception ex)
+            {
+                RaiseError("Could not create config.yaml: " + ex.Message);
+            }
+        }
+
         /// <summary>Deserialises config.yaml. Returns null when the file does not exist.</summary>
         public Config Load()
         {
