@@ -85,8 +85,9 @@
     <Compile Include="Custom_TrimWheel.cs" />
     <Compile Include="Custom_ParkingBrake.cs" />
     <Compile Include="DefaultIntput.cs" />
-    <Compile Include="DeviceFormControls.cs" />
-    <Compile Include="EncodersUI.cs" />
+    <Compile Include="HubPortComboBox.cs">
+      <SubType>Component</SubType>
+    </Compile>
     <Compile Include="FileLogger.cs" />
     <Compile Include="Form1.cs">
       <SubType>Form</SubType>
@@ -95,7 +96,6 @@
       <DependentUpon>Form1.cs</DependentUpon>
     </Compile>
     <Compile Include="ConfigInstances.cs" />
-    <Compile Include="DeviceIOUI.cs" />
     <Compile Include="DCMotorEditorUI.cs" />
     <Compile Include="BLDCMotorEditorUI.cs">
       <SubType>Form</SubType>

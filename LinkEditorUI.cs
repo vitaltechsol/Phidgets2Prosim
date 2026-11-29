@@ -15,7 +15,8 @@ namespace Phidgets2Prosim
         private TableLayoutPanel pnlLinkGrid;
         private TextBox txtLinkName, txtLinkFreq;
         private ComboBox cboLinkSource, cboLinkInHub, cboLinkOutHub;
-        private NumericUpDown nudLinkInPort, nudLinkInChannel, nudLinkOutPort, nudLinkOutChannel;
+        private HubPortComboBox nudLinkInPort, nudLinkOutPort;
+        private NumericUpDown nudLinkInChannel, nudLinkOutChannel;
         private CheckBox chkLinkUseRange, chkLinkInvert;
         private NumericUpDown nudLinkInMin, nudLinkInMax, nudLinkOutMin, nudLinkOutMax, nudLinkCurve, nudLinkMinChange, nudLinkInterval;
         private readonly List<Control> _linkVoltageOnly = new List<Control>();
@@ -48,10 +49,9 @@ namespace Phidgets2Prosim
             DcRow(grid, "Input type", cboLinkSource, "Voltage Input gives a smooth range; Digital Input is on/off.");
             cboLinkInHub = new ComboBox { DropDownStyle = ComboBoxStyle.DropDownList };
             DcRow(grid, "Hub", cboLinkInHub, "Phidgets hub the input is connected to.");
-            nudLinkInPort = DcNumber(-1, 16, 0, 0);
-            DcRow(grid, "Hub port", nudLinkInPort, "Hub port of the input (-1 for USB).");
-            nudLinkInChannel = DcNumber(0, 15, 0, 0);
-            DcRow(grid, "Channel", nudLinkInChannel, "Input channel on that port.");
+            nudLinkInPort = new HubPortComboBox();
+            nudLinkInChannel = DcNumber(0, 63, 0, 0);
+            DcRow(grid, "Hub port / channel", BuildPortChannelCell(nudLinkInPort, nudLinkInChannel), "Hub port and channel of the input.");
 
             chkLinkUseRange = new CheckBox { Text = "Read volts instead of ratio (0–1)", AutoSize = true };
             AddLinkVoltageRow(grid, "Units", chkLinkUseRange, "Check to use real volts (VoltageInput) instead of the 0–1 ratio.");
@@ -71,10 +71,9 @@ namespace Phidgets2Prosim
             DcSection(grid, "Output (PWM)", "Digital output driven by duty cycle");
             cboLinkOutHub = new ComboBox { DropDownStyle = ComboBoxStyle.DropDownList };
             DcRow(grid, "Hub", cboLinkOutHub, "Phidgets hub the output is connected to.");
-            nudLinkOutPort = DcNumber(-1, 16, 0, 0);
-            DcRow(grid, "Hub port", nudLinkOutPort, "Hub port of the output (-1 for USB).");
-            nudLinkOutChannel = DcNumber(0, 15, 0, 0);
-            DcRow(grid, "Channel", nudLinkOutChannel, "Output channel on that port.");
+            nudLinkOutPort = new HubPortComboBox();
+            nudLinkOutChannel = DcNumber(0, 63, 0, 0);
+            DcRow(grid, "Hub port / channel", BuildPortChannelCell(nudLinkOutPort, nudLinkOutChannel), "Hub port and channel of the output.");
             nudLinkOutMin = new NumericUpDown { Minimum = 0, Maximum = 100, DecimalPlaces = 1, Value = 0 };
             DcRow(grid, "Output at minimum (%)", nudLinkOutMin, "PWM duty cycle at the minimum input (0 = off).");
             nudLinkOutMax = new NumericUpDown { Minimum = 0, Maximum = 100, DecimalPlaces = 1, Value = 100 };

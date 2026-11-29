@@ -926,7 +926,7 @@
                             && _activeDeviceCategory != "Multi-Input";
             bool showRef = !isMotor;
 
-            // controls: 0 lblHub, 1 hub, 2 lblPort, 3 port, 4 lblChannel, 5 channel, 6 lblRef, 7 ref
+            // controls: 0 lblHub, 1 hub, 2 lblPort, 3 port+channel cell, 4 lblRef, 5 ref
             var c = pnlGeneralProperties.Controls;
             int y = 0;
             void Place(int labelIdx, int inputIdx, bool show)
@@ -939,14 +939,48 @@
             }
             Place(0, 1, true);
             Place(2, 3, true);
-            Place(4, 5, showChannel);
-            Place(6, 7, showRef);
+            // hub port and channel share one line; hide the channel part for types that don't use it
+            var cell = (TableLayoutPanel)c[3];
+            cell.Controls[1].Visible = cell.Controls[2].Visible = showChannel;
+            cell.ColumnStyles[2].Width = showChannel ? 80F : 0F;
+            Place(4, 5, showRef);
 
             var layout = pnlGeneralProperties.Parent as TableLayoutPanel;
             if (layout == null) return;
             int row = layout.GetRow(pnlGeneralProperties);
             layout.RowStyles[row].SizeType = SizeType.Absolute;
             layout.RowStyles[row].Height = visible ? y + 10 : 0F;
+        }
+
+        // One-line "hub port | Channel | channel" cell. A TableLayoutPanel so it keeps its layout when the form is resized:
+        // the port box takes the spare width, the channel box stays a fixed size at the right.
+        // The "Channel" label is Controls[1] and the channel box Controls[2] (the common form hides them for types without a channel).
+        private static TableLayoutPanel BuildPortChannelCell(Control port, Control channel)
+        {
+            var cell = new TableLayoutPanel
+            {
+                ColumnCount = 3, RowCount = 1, Height = 27, Margin = new Padding(0),
+                Anchor = AnchorStyles.Top | AnchorStyles.Left | AnchorStyles.Right,
+            };
+            cell.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100F));
+            cell.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
+            cell.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, 80F));
+            cell.RowStyles.Add(new RowStyle(SizeType.Percent, 100F));
+
+            var font = new System.Drawing.Font("Segoe UI", 9F);
+            port.Font = channel.Font = font;
+            port.Dock = channel.Dock = DockStyle.Fill;
+            port.Margin = new Padding(0, 2, 0, 2);
+            channel.Margin = new Padding(0, 2, 0, 2);
+            var lbl = new Label
+            {
+                Text = "Channel", AutoSize = true, Dock = DockStyle.Fill, TextAlign = System.Drawing.ContentAlignment.MiddleLeft,
+                Margin = new Padding(12, 0, 6, 0), Font = font,
+            };
+            cell.Controls.Add(port, 0, 0);
+            cell.Controls.Add(lbl, 1, 0);
+            cell.Controls.Add(channel, 2, 0);
+            return cell;
         }
 
         private static decimal ClampToRange(decimal value, decimal min, decimal max) => value < min ? min : value > max ? max : value;
@@ -1057,7 +1091,7 @@
             nudDeviceHubPort.Value = ClampToRange(hubPort, nudDeviceHubPort.Minimum, nudDeviceHubPort.Maximum);
 
             cboDeviceChannel.Items.Clear();
-            for (int i = 0; i <= 7; i++) cboDeviceChannel.Items.Add(i.ToString());
+            for (int i = 0; i <= 63; i++) cboDeviceChannel.Items.Add(i.ToString());
             cboDeviceChannel.Text = channel.ToString();
         }
 

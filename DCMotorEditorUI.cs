@@ -27,7 +27,8 @@ namespace Phidgets2Prosim
         private NumericUpDown nudDcAccel, nudDcCurrentLimit;
         private CheckBox chkDcReversed, chkDcFeedback;
         private Panel pnlDcFeedbackFields;
-        private NumericUpDown nudDcViHubPort, nudDcViChannel;
+        private HubPortComboBox nudDcViHubPort;
+        private NumericUpDown nudDcViChannel;
         private TextBox txtDcViInPts, txtDcViOutPts, txtDcViMinChange;
         private readonly Dictionary<string, TextBox> _dcTuning = new Dictionary<string, TextBox>();
         private readonly ToolTip _dcTip = new ToolTip { AutoPopDelay = 12000 };
@@ -107,10 +108,10 @@ namespace Phidgets2Prosim
             var fb = new TableLayoutPanel { Dock = DockStyle.Top, AutoSize = true, ColumnCount = 2 };
             fb.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, 170F));
             fb.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100F));
-            nudDcViHubPort = DcNumber(-1, 16, 0, 0);
-            DcRow(fb, "Sensor hub port", nudDcViHubPort, "Hub port of the voltage input (same hub as the motor).");
-            nudDcViChannel = DcNumber(0, 16, 0, 0);
-            DcRow(fb, "Sensor channel", nudDcViChannel, "Channel on the voltage input.");
+            nudDcViHubPort = new HubPortComboBox();
+            
+            nudDcViChannel = DcNumber(0, 63, 0, 0);
+            DcRow(fb, "Sensor hub port / channel", BuildPortChannelCell(nudDcViHubPort, nudDcViChannel), "Hub port and channel of the voltage input (same hub as the motor).");
             txtDcViInPts = new TextBox();
             DcRow(fb, "Input points", txtDcViInPts, "Sensor readings, comma separated (e.g. 0.164,0.292,0.411).");
             txtDcViOutPts = new TextBox();

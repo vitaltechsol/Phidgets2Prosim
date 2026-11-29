@@ -684,21 +684,20 @@ namespace Phidgets2Prosim
             this.cboDeviceHub = new ComboBox(); this.cboDeviceHub.DropDownStyle = ComboBoxStyle.DropDownList; this.cboDeviceHub.Location = new System.Drawing.Point(130, 2); this.cboDeviceHub.Size = new System.Drawing.Size(260, 23);
             this.cboDeviceHub.Anchor = AnchorStyles.Top | AnchorStyles.Left | AnchorStyles.Right;
 
-            Label lblExPort = new Label(); lblExPort.Text = "Hub Port (-1 = USB):"; lblExPort.Location = new System.Drawing.Point(0, 35); lblExPort.Size = new System.Drawing.Size(120, 18);
-            this.nudDeviceHubPort = new NumericUpDown(); this.nudDeviceHubPort.Minimum = -1; this.nudDeviceHubPort.Maximum = 16; this.nudDeviceHubPort.Location = new System.Drawing.Point(130, 32); this.nudDeviceHubPort.Size = new System.Drawing.Size(260, 23);
-            this.nudDeviceHubPort.Anchor = AnchorStyles.Top | AnchorStyles.Left | AnchorStyles.Right;
+            Label lblExPort = new Label(); lblExPort.Text = "Hub Port / Channel:"; lblExPort.Location = new System.Drawing.Point(0, 35); lblExPort.Size = new System.Drawing.Size(120, 18);
+            this.nudDeviceHubPort = new HubPortComboBox();
+            this.cboDeviceChannel = new ComboBox();
+            var portChannelCell = BuildPortChannelCell(this.nudDeviceHubPort, this.cboDeviceChannel);
+            portChannelCell.Location = new System.Drawing.Point(130, 32); portChannelCell.Size = new System.Drawing.Size(260, 27);
+            portChannelCell.Anchor = AnchorStyles.Top | AnchorStyles.Left | AnchorStyles.Right;
 
-            Label lblExChan = new Label(); lblExChan.Text = "Port Channel:"; lblExChan.Location = new System.Drawing.Point(0, 65); lblExChan.Size = new System.Drawing.Size(120, 18);
-            this.cboDeviceChannel = new ComboBox(); this.cboDeviceChannel.Location = new System.Drawing.Point(130, 62); this.cboDeviceChannel.Size = new System.Drawing.Size(260, 23);
-            this.cboDeviceChannel.Anchor = AnchorStyles.Top | AnchorStyles.Left | AnchorStyles.Right;
 
             Label lblExRef = new Label(); lblExRef.Text = "ProSim SDK DataRef:"; lblExRef.Location = new System.Drawing.Point(0, 95); lblExRef.Size = new System.Drawing.Size(120, 18);
             this.txtDeviceProsimRef = new TextBox(); this.txtDeviceProsimRef.Location = new System.Drawing.Point(130, 92); this.txtDeviceProsimRef.Size = new System.Drawing.Size(260, 23);
             this.txtDeviceProsimRef.Anchor = AnchorStyles.Top | AnchorStyles.Left | AnchorStyles.Right;
 
             this.pnlGeneralProperties.Controls.Add(lblExHub); this.pnlGeneralProperties.Controls.Add(this.cboDeviceHub);
-            this.pnlGeneralProperties.Controls.Add(lblExPort); this.pnlGeneralProperties.Controls.Add(this.nudDeviceHubPort);
-            this.pnlGeneralProperties.Controls.Add(lblExChan); this.pnlGeneralProperties.Controls.Add(this.cboDeviceChannel);
+            this.pnlGeneralProperties.Controls.Add(lblExPort); this.pnlGeneralProperties.Controls.Add(portChannelCell);
             this.pnlGeneralProperties.Controls.Add(lblExRef); this.pnlGeneralProperties.Controls.Add(this.txtDeviceProsimRef);
 
             deviceEditorLayout.Controls.Add(this.pnlGeneralProperties, 0, 1);
@@ -1163,7 +1162,7 @@ namespace Phidgets2Prosim
             this.pnlSpecialTrim.Height = 600;
             int y = 0;
             this.cboTrimHub = SpecialRow(this.pnlSpecialTrim, "Target Hub Serial:", new ComboBox { DropDownStyle = ComboBoxStyle.DropDownList }, y); y += 32;
-            this.nudTrimHubPort = SpecialRow(this.pnlSpecialTrim, "Hub Port (-1 = USB):", SpecialNud(-1, 16, 0, 1), y); y += 32;
+            this.nudTrimHubPort = SpecialRow(this.pnlSpecialTrim, "Hub Port:", new HubPortComboBox { Value = 1 }, y); y += 32;
             this.chkTrimReversed = SpecialRow(this.pnlSpecialTrim, "Reversed:", new CheckBox { Text = "Reverse motor direction" }, y); y += 32;
             this.chkTrimAccelerate = SpecialRow(this.pnlSpecialTrim, "Accelerate:", new CheckBox { Text = "Accelerate as the wheel spins", Checked = true }, y); y += 32;
             this.txtTrimDirtyUp = SpecialRow(this.pnlSpecialTrim, "Dirty Up speed:", SpecialNud(0, 1, 2, 0.05M), y); y += 32;
@@ -1176,8 +1175,8 @@ namespace Phidgets2Prosim
             this.nudTrimRangeMax = SpecialRow(this.pnlSpecialTrim, "Range Max (-1 to 1):", SpecialNud(-1, 1, 2, 0.05M), y); y += 32;
             this.chkTrimEncoder = SpecialRow(this.pnlSpecialTrim, "Encoder:", new CheckBox { Text = "Use encoder for manual trim wheel position" }, y); y += 32;
             this.cboTrimEncHub = SpecialRow(this.pnlSpecialTrim, "Encoder Hub Serial:", new ComboBox { DropDownStyle = ComboBoxStyle.DropDownList }, y); y += 32;
-            this.nudTrimEncHubPort = SpecialRow(this.pnlSpecialTrim, "Encoder Hub Port:", SpecialNud(-1, 16, 0, 1), y); y += 32;
-            this.nudTrimEncChannel = SpecialRow(this.pnlSpecialTrim, "Encoder Channel:", SpecialNud(0, 16, 0, 1), y); y += 32;
+            this.nudTrimEncHubPort = new HubPortComboBox { Value = 1 }; this.nudTrimEncChannel = SpecialNud(0, 63, 0, 1);
+            SpecialRow(this.pnlSpecialTrim, "Encoder Hub Port / Channel:", BuildPortChannelCell(this.nudTrimEncHubPort, this.nudTrimEncChannel), y); y += 32;
             this.nudTrimEncScale = SpecialRow(this.pnlSpecialTrim, "Encoder Scale Factor:", SpecialNud(-100000, 100000, 4, 0.1M), y);
             this.chkTrimEncoder.CheckedChanged += (s, e) =>
             {
@@ -1409,7 +1408,7 @@ namespace Phidgets2Prosim
         // Core fields for Device Editor
         private Label lblCardItemTitle;
         private ComboBox cboDeviceHub;
-        private NumericUpDown nudDeviceHubPort;
+        private HubPortComboBox nudDeviceHubPort;
         private ComboBox cboDeviceChannel;
         private TextBox txtDeviceProsimRef;
 
@@ -1488,12 +1487,12 @@ namespace Phidgets2Prosim
         private Button btnSaveSpecial;
         private Button btnDeleteSpecial;
         private ComboBox cboTrimHub;
-        private NumericUpDown nudTrimHubPort;
+        private HubPortComboBox nudTrimHubPort;
         private NumericUpDown nudTrimRangeMin;
         private NumericUpDown nudTrimRangeMax;
         private CheckBox chkTrimEncoder;
         private ComboBox cboTrimEncHub;
-        private NumericUpDown nudTrimEncHubPort;
+        private HubPortComboBox nudTrimEncHubPort;
         private NumericUpDown nudTrimEncChannel;
         private NumericUpDown nudTrimEncScale;
         private CheckBox chkTrimReversed;
