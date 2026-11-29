@@ -693,7 +693,7 @@ namespace Phidgets2Prosim
 
 
             Label lblExRef = new Label(); lblExRef.Text = "ProSim SDK DataRef:"; lblExRef.Location = new System.Drawing.Point(0, 95); lblExRef.Size = new System.Drawing.Size(120, 18);
-            this.txtDeviceProsimRef = new TextBox(); this.txtDeviceProsimRef.Location = new System.Drawing.Point(130, 92); this.txtDeviceProsimRef.Size = new System.Drawing.Size(260, 23);
+            this.txtDeviceProsimRef = new ProsimRefBox { OmitPrefix = true }; this.txtDeviceProsimRef.Location = new System.Drawing.Point(130, 92); this.txtDeviceProsimRef.Size = new System.Drawing.Size(260, 23);
             this.txtDeviceProsimRef.Anchor = AnchorStyles.Top | AnchorStyles.Left | AnchorStyles.Right;
 
             this.pnlGeneralProperties.Controls.Add(lblExHub); this.pnlGeneralProperties.Controls.Add(this.cboDeviceHub);
@@ -811,11 +811,11 @@ namespace Phidgets2Prosim
             this.txtOffInputValue.Anchor = AnchorStyles.Top | AnchorStyles.Left | AnchorStyles.Right;
 
             Label lblRef2 = new Label(); lblExRefText(lblRef2, "Aux DataRef 2:", 60);
-            this.txtInputRef2 = new TextBox(); this.txtInputRef2.Location = new System.Drawing.Point(130, 62); this.txtInputRef2.Size = new System.Drawing.Size(260, 23);
+            this.txtInputRef2 = new ProsimRefBox { OmitPrefix = true, Prefixes = new[] { ProsimRefCatalog.Switches } }; this.txtInputRef2.Location = new System.Drawing.Point(130, 62); this.txtInputRef2.Size = new System.Drawing.Size(260, 23);
             this.txtInputRef2.Anchor = AnchorStyles.Top | AnchorStyles.Left | AnchorStyles.Right;
 
             Label lblRef3 = new Label(); lblExRefText(lblRef3, "Aux DataRef 3:", 90);
-            this.txtInputRef3 = new TextBox(); this.txtInputRef3.Location = new System.Drawing.Point(130, 92); this.txtInputRef3.Size = new System.Drawing.Size(260, 23);
+            this.txtInputRef3 = new ProsimRefBox { OmitPrefix = true, Prefixes = new[] { ProsimRefCatalog.Switches } }; this.txtInputRef3.Location = new System.Drawing.Point(130, 92); this.txtInputRef3.Size = new System.Drawing.Size(260, 23);
             this.txtInputRef3.Anchor = AnchorStyles.Top | AnchorStyles.Left | AnchorStyles.Right;
 
             Label lblVar = new Label(); lblExRefText(lblVar, "User Variable:", 120);
@@ -899,7 +899,7 @@ namespace Phidgets2Prosim
             this.txtOutputMaxTimeOn.Anchor = AnchorStyles.Top | AnchorStyles.Left | AnchorStyles.Right;
 
             Label lblOffRef = new Label(); lblExRefText(lblOffRef, "Inactive Trigger Ref:", 90);
-            this.txtOutputRefOff = new TextBox(); this.txtOutputRefOff.Location = new System.Drawing.Point(140, 92); this.txtOutputRefOff.Size = new System.Drawing.Size(250, 23);
+            this.txtOutputRefOff = new ProsimRefBox { OmitPrefix = true }; this.txtOutputRefOff.Location = new System.Drawing.Point(140, 92); this.txtOutputRefOff.Size = new System.Drawing.Size(250, 23);
             this.txtOutputRefOff.Anchor = AnchorStyles.Top | AnchorStyles.Left | AnchorStyles.Right;
 
             lblUVar = new Label(); lblExRefText(lblUVar, "User Variable:", 120);
@@ -911,7 +911,7 @@ namespace Phidgets2Prosim
             this.cboGateOperator.Anchor = AnchorStyles.Top | AnchorStyles.Left | AnchorStyles.Right;
 
             lblR2G = new Label(); lblExRefText(lblR2G, "Gate Altern. Ref 2:", 180);
-            this.txtOutputRef2 = new TextBox(); this.txtOutputRef2.Location = new System.Drawing.Point(140, 182); this.txtOutputRef2.Size = new System.Drawing.Size(250, 23);
+            this.txtOutputRef2 = new ProsimRefBox { OmitPrefix = true }; this.txtOutputRef2.Location = new System.Drawing.Point(140, 182); this.txtOutputRef2.Size = new System.Drawing.Size(250, 23);
             this.txtOutputRef2.Anchor = AnchorStyles.Top | AnchorStyles.Left | AnchorStyles.Right;
 
             lblVOn = new Label(); lblExRefText(lblVOn, "Custom On Volt Ratio:", 210);
@@ -1410,7 +1410,7 @@ namespace Phidgets2Prosim
         private ComboBox cboDeviceHub;
         private HubPortComboBox nudDeviceHubPort;
         private ComboBox cboDeviceChannel;
-        private TextBox txtDeviceProsimRef;
+        private ProsimRefBox txtDeviceProsimRef;
 
         // Specific fields shown based on tab/collapsible sections
         private Panel pnlGeneralProperties;
@@ -1431,8 +1431,8 @@ namespace Phidgets2Prosim
         private CheckBox chkOutputInverse;
         private NumericUpDown txtOutputDelayOn;
         private NumericUpDown txtOutputMaxTimeOn;
-        private TextBox txtOutputRefOff;
-        private TextBox txtOutputRef2;
+        private ProsimRefBox txtOutputRefOff;
+        private ProsimRefBox txtOutputRef2;
         private ComboBox cboGateOperator;
         private NumericUpDown txtValueOn;
         private NumericUpDown txtValueOff;

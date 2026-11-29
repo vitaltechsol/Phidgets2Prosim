@@ -52,6 +52,7 @@
             _prosim.Disconnected += OnProSimDisconnected;
             _prosim.SimPauseChanged += OnSimPauseChanged;
 
+            ProsimRefCatalog.LoadCache(); // offline suggestions until ProSim connects and refreshes the list
             InitializeComponent();
             this.Icon = Properties.Resources.ph2pr;
             this.Shown      += new EventHandler(Form1_Shown);
@@ -185,6 +186,15 @@
         private void OnProSimConnected()
         {
             BeginInvoke(new MethodInvoker(UpdateStatusLabel));
+            Task.Run(() =>
+            {
+                try
+                {
+                    int n = ProsimRefCatalog.Load(_prosim.Connection);
+                    DisplayInfoLog($"Loaded {n} ProSim DataRefs for auto-complete.");
+                }
+                catch (Exception ex) { DisplayErrorLog("Could not load ProSim DataRef list: " + ex.Message); }
+            });
             Task.Run(() =>
             {
                 try
@@ -917,6 +927,18 @@
         // Shared form at the top of the editor: hub + hub port always; channel and ProSim ref only where the type uses them
         private void SetGeneralPropertiesVisibility(bool visible)
         {
+            // each mapping type only suggests DataRefs under its own prefix (null = no filter)
+            string[] refPrefixes = null;
+            switch (_activeDeviceCategory)
+            {
+                case "Outputs":   refPrefixes = new[] { ProsimRefCatalog.Indicators }; break;
+                case "Inputs":    refPrefixes = new[] { ProsimRefCatalog.Switches };   break;
+                case "Gates":     refPrefixes = new[] { ProsimRefCatalog.Gates };      break;
+                case "Voltage In": refPrefixes = new[] { ProsimRefCatalog.Analog };    break;
+            }
+            txtDeviceProsimRef.Prefixes = refPrefixes;
+            if (_activeDeviceCategory == "Outputs" || _activeDeviceCategory == "Gates")
+                txtOutputRefOff.Prefixes = txtOutputRef2.Prefixes = refPrefixes; // output panel is shared by both
             if (_activeDeviceCategory == LinkCategory) visible = false; // Links carry their own input + output hub selectors
             pnlGeneralProperties.Visible = visible;
 

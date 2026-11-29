@@ -82,11 +82,11 @@ namespace Phidgets2Prosim
 
             // ProSim
             DcSection(grid, "ProSim", "DataRefs that drive the motor");
-            txtDcRefTarget = new TextBox();
+            txtDcRefTarget = new ProsimRefBox { Prefixes = new[] { ProsimRefCatalog.Gauges } };
             DcRow(grid, "Target position ref", txtDcRefTarget, "ProSim DataRef the motor follows (config key: RefTargetPos), e.g. system.gauge.G_PED_ELEV_TRIM.");
-            txtDcRefFwd = new TextBox();
+            txtDcRefFwd = new ProsimRefBox();
             DcRow(grid, "Forward ref (optional)", txtDcRefFwd, "Optional DataRef that drives the motor forward.");
-            txtDcRefBwd = new TextBox();
+            txtDcRefBwd = new ProsimRefBox();
             DcRow(grid, "Backward ref (optional)", txtDcRefBwd, "Optional DataRef that drives the motor backward.");
 
             // Motor

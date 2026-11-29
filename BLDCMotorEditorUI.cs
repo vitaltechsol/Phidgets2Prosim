@@ -35,13 +35,13 @@ namespace Phidgets2Prosim
             // Hub and hub port come from the common form above (cboDeviceHub / nudDeviceHubPort)
 
             DcSection(grid, "ProSim", "DataRefs that drive the motor");
-            txtBldcRefTurnOn = new TextBox();
+            txtBldcRefTurnOn = new ProsimRefBox { Prefixes = new[] { ProsimRefCatalog.Gates } };
             DcRow(grid, "Turn-on ref", txtBldcRefTurnOn, "ProSim ref that activates the motor (RefTurnOn), e.g. system.gates.B_THROTTLE_SERVO_POWER_RIGHT.");
-            txtBldcRefTurnOn2 = new TextBox();
+            txtBldcRefTurnOn2 = new ProsimRefBox { Prefixes = new[] { ProsimRefCatalog.Gates } };
             DcRow(grid, "Turn-on ref 2 (optional)", txtBldcRefTurnOn2, "Second ref that can also activate the motor (RefTurnOn2). The motor moves when either ref is true.");
-            txtBldcRefCurrentPos = new TextBox();
+            txtBldcRefCurrentPos = new ProsimRefBox { Prefixes = new[] { ProsimRefCatalog.Analog } };
             DcRow(grid, "Current position ref", txtBldcRefCurrentPos, "ProSim ref holding the current position (RefCurrentPos), e.g. system.analog.A_THROTTLE_RIGHT.");
-            txtBldcRefTargetPos = new TextBox();
+            txtBldcRefTargetPos = new ProsimRefBox { Prefixes = new[] { ProsimRefCatalog.Gauges } };
             DcRow(grid, "Target position ref", txtBldcRefTargetPos, "ProSim ref the motor follows (RefTargetPos), e.g. system.gauge.G_THROTTLE_RIGHT.");
 
             DcSection(grid, "Motor", "Direction, offset and acceleration");
