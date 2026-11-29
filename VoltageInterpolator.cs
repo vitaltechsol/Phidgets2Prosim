@@ -11,8 +11,11 @@ namespace Phidgets2Prosim
                 throw new ArgumentException("InputPoints/OutputPoints must be non-null, equal length, and have at least 2 points.");
 
             // Output is always 0-255: at or below the min input -> first output, at or above the max -> last output
-            if (x <= inPts[0]) return Clamp(outPts[0]);
-            if (x >= inPts[inPts.Length - 1]) return Clamp(outPts[outPts.Length - 1]);
+            double max = 0;
+            foreach (var o in outPts) if (o > max) max = o;   // output range tops out at the largest output point (255, 1024, ...)
+
+            if (x <= inPts[0]) return Clamp(outPts[0], max);
+            if (x >= inPts[inPts.Length - 1]) return Clamp(outPts[outPts.Length - 1], max);
 
             double y;
             switch (mode)
@@ -21,10 +24,10 @@ namespace Phidgets2Prosim
                 case InterpolationMode.Spline: y = Spline(x, inPts, outPts); break;
                 default: y = Piecewise(x, inPts, outPts, 1.0); break;
             }
-            return Clamp(y);   // splines can overshoot between points
+            return Clamp(y, max);   // splines can overshoot between points
         }
 
-        private static double Clamp(double y) => Math.Max(0, Math.Min(255, y));
+        private static double Clamp(double y, double max) => Math.Max(0, Math.Min(max, y));
 
         // Linear when power == 1, otherwise the segment parameter is raised to the power.
         private static double Piecewise(double x, double[] xs, double[] ys, double power)

@@ -63,11 +63,27 @@ namespace Phidgets2Prosim
             }
         }
 
+        private bool _voltageMaxLoading;
+
+        // Sets the Max Output field and the curve axis without rescaling the points (used when loading)
+        private void SetVoltageMax(double max)
+        {
+            _voltageMaxLoading = true;
+            try
+            {
+                decimal v = Math.Max(txtVoltageMax.Minimum, Math.Min(txtVoltageMax.Maximum, (decimal)Math.Ceiling(max)));
+                txtVoltageMax.Value = v;
+                if (curveEditor != null) curveEditor.OutputMax = (double)v;
+            }
+            finally { _voltageMaxLoading = false; }
+        }
+
         private void ResetVoltageFields()
         {
             chkVoltageUseSinCos.Checked = false;
             chkVoltageUseRange.Checked = false;
             chkVoltageWrap360.Checked = false;
+            SetVoltageMax(255);
             txtVoltageInputPoints.Text = "0,1";
             txtVoltageOutputPoints.Text = "0,255";
             cboVoltageInterpolation.Text = "Linear";
@@ -104,6 +120,9 @@ namespace Phidgets2Prosim
         private void LoadVoltageInputFields(PhidgetsVoltageInputInst vi)
         {
             chkVoltageUseRange.Checked = vi.UseRange;
+            // the max is the last output point (255 when unset); set it first so the curve axis fits the points
+            var outs = vi.OutputPoints;
+            SetVoltageMax(outs != null && outs.Count > 0 ? outs.Max() : 255);
             txtVoltageInputPoints.Text = JoinPoints(vi.InputPoints);
             txtVoltageOutputPoints.Text = JoinPoints(vi.OutputPoints);
             cboVoltageInterpolation.Text = vi.InterpolationMode.ToString();

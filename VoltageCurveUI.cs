@@ -36,6 +36,19 @@ namespace Phidgets2Prosim
             txtVoltageInputPoints.TextChanged += fromText;
             txtVoltageOutputPoints.TextChanged += fromText;
 
+            // Max Output field: rescales the curve; a loaded/typed point above the max raises the field
+            txtVoltageMax.ValueChanged += (s, e) =>
+            {
+                if (_voltageMaxLoading) return;
+                curveEditor.ScaleOutputMax((double)txtVoltageMax.Value);
+            };
+            curveEditor.OutputMaxRaised += (s, e) =>
+            {
+                _voltageMaxLoading = true;
+                try { txtVoltageMax.Value = Math.Max(txtVoltageMax.Minimum, Math.Min(txtVoltageMax.Maximum, (decimal)curveEditor.OutputMax)); }
+                finally { _voltageMaxLoading = false; }
+            };
+
             cboVoltageInterpolation.TextChanged += (s, e) => ApplyCurveSettings();
             txtVoltageCurvePower.ValueChanged += (s, e) => ApplyCurveSettings();
             chkVoltageUseRange.CheckedChanged += (s, e) => ApplyCurveSettings();

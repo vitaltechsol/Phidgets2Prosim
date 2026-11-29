@@ -11,7 +11,7 @@ namespace Phidgets2Prosim
     // Two points = a simple linear range. Click the line to add points, drag to shape, right-click to remove.
     internal class VoltageCurveEditor : UserControl
     {
-        private const double OutMax = 255;
+        private double OutMax = 255;
         private const double Eps = 0.001;
         private const int HitRadius = 9;
 
@@ -21,7 +21,7 @@ namespace Phidgets2Prosim
         private static readonly Color Orange = Color.FromArgb(234, 88, 12);
 
         private readonly List<double> _xs = new List<double> { 0, 1 };
-        private readonly List<double> _ys = new List<double> { 0, OutMax };
+        private readonly List<double> _ys = new List<double> { 0, 255 };
         private int _selected = -1, _drag = -1, _hover = -1;
         private double? _live;
         private bool _updating;
@@ -45,6 +45,33 @@ namespace Phidgets2Prosim
         // Full range of the sensor (1 for ratio, 5 for voltage range)
         public double AxisMax { get => _axisMax; set { _axisMax = value; Invalidate(); } }
 
+        /// <summary>Top of the output axis (255, 1024, ...). Setting it does not move the points.</summary>
+        public double OutputMax
+        {
+            get => OutMax;
+            set
+            {
+                if (value < 1) value = 1;
+                OutMax = value;
+                nudSelY.Maximum = (decimal)value;
+                Sync();
+                Invalidate();
+            }
+        }
+
+        /// <summary>Raised when loading points that go above the current output max (the max was raised to fit).</summary>
+        public event EventHandler OutputMaxRaised;
+
+        /// <summary>Changes the output max and rescales every point proportionally.</summary>
+        public void ScaleOutputMax(double newMax)
+        {
+            if (newMax < 1) newMax = 1;
+            double f = newMax / OutMax;
+            for (int i = 0; i < _ys.Count; i++) _ys[i] = Math.Round(_ys[i] * f);
+            OutputMax = newMax;
+            Changed();
+        }
+
         public double[] InputPoints => _xs.ToArray();
         public double[] OutputPoints => _ys.ToArray();
 
@@ -63,12 +90,14 @@ namespace Phidgets2Prosim
             Button B(string t, int x, int w) => new Button { Text = t, Location = new Point(x, 0), Size = new Size(w, 24), FlatStyle = FlatStyle.Flat, UseVisualStyleBackColor = true };
 
             // Top row: min / max / invert / reset
-            var lMin = L("Min", 0, 32); lMin.Top = 7;
-            nudMin = N(34, 72, 3, -10, 10, 0.01M); nudMin.Top = 3;
-            var lMax = L("Max", 114, 34); lMax.Top = 7;
-            nudMax = N(150, 72, 3, -10, 10, 0.01M); nudMax.Top = 3;
-            chkInvert = new CheckBox { Text = "Invert", AutoSize = true, Location = new Point(230, 5) };
-            btnReset = B("Reset linear", 292, 90); btnReset.Top = 2;
+            // labels size to their text (fixed widths got clipped at higher DPI), and the boxes follow them
+            var lMin = L("Min input", 0, 54); lMin.Top = 7; lMin.AutoSize = true;
+            nudMin = N(lMin.PreferredWidth + 14, 62, 3, -10, 10, 0.01M); nudMin.Top = 3;
+            var lMax = L("Max input", nudMin.Right + 8, 56); lMax.Top = 7; lMax.AutoSize = true;
+            nudMax = N(lMax.Right + 14, 62, 3, -10, 10, 0.01M); nudMax.Top = 3;
+            nudMax.Left = lMax.Left + lMax.PreferredWidth + 14;
+            chkInvert = new CheckBox { Text = "Invert", AutoSize = true, Location = new Point(nudMax.Right + 8, 5) };
+            btnReset = B("Reset", 326, 58); btnReset.Top = 2;
             btnReset.Anchor = AnchorStyles.Top | AnchorStyles.Right;
 
             // Selected-point row (positioned in Relayout)
@@ -76,7 +105,7 @@ namespace Phidgets2Prosim
             var lIn = L("In", 40, 18);
             nudSelX = N(58, 68, 3, -10, 10, 0.01M);
             var lOut = L("Out", 130, 34);
-            nudSelY = N(166, 54, 0, 0, 255, 1);
+            nudSelY = N(166, 54, 0, 0, 65535, 1);
             btnAdd = B("+ Add point", 222, 84);
             btnRemove = B("Remove", 310, 72);
             _selRowLabels = new[] { lSel, lIn, lOut };
@@ -118,6 +147,8 @@ namespace Phidgets2Prosim
             var pairs = xs.Zip(ys, (x, y) => new { x, y }).OrderBy(p => p.x).ToList();
             _xs.Clear(); _ys.Clear();
             foreach (var p in pairs) { _xs.Add(p.x); _ys.Add(p.y); }
+            double top = _ys.Max();
+            if (top > OutMax) { OutputMax = Math.Ceiling(top); OutputMaxRaised?.Invoke(this, EventArgs.Empty); }
             _selected = -1;
             Sync();
             Invalidate();
@@ -323,7 +354,7 @@ namespace Phidgets2Prosim
             using (var txt = new SolidBrush(Gray))
             {
                 var right = new StringFormat { Alignment = StringAlignment.Far, LineAlignment = StringAlignment.Center };
-                foreach (int v in new[] { 0, 64, 128, 192, 255 })
+                foreach (int v in new[] { 0, (int)Math.Round(OutMax / 4), (int)Math.Round(OutMax / 2), (int)Math.Round(OutMax * 3 / 4), (int)Math.Round(OutMax) })
                 {
                     float y = YToPx(v);
                     g.DrawLine(grid, _plot.Left, y, _plot.Right, y);

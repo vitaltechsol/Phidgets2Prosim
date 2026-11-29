@@ -1010,6 +1010,11 @@ namespace Phidgets2Prosim
             this.txtVoltageOutputPoints.Text = "0,255";
             this.txtVoltageOutputPoints.Anchor = AnchorStyles.Top | AnchorStyles.Left | AnchorStyles.Right;
 
+            Label lblPMax = new Label(); lblExRefText(lblPMax, "Max Output:", 30);
+            this.txtVoltageMax = new NumericUpDown(); this.txtVoltageMax.Minimum = 1; this.txtVoltageMax.Maximum = 65535; this.txtVoltageMax.Value = 255;
+            this.txtVoltageMax.Location = new System.Drawing.Point(140, 32); this.txtVoltageMax.Size = new System.Drawing.Size(95, 23);
+            Label lblPMaxHint = new Label(); lblExRefText(lblPMaxHint, "(255, 1024, ...)", 30); lblPMaxHint.Location = new System.Drawing.Point(240, 35); lblPMaxHint.Width = 120;
+
             Label lblP3 = new Label(); lblExRefText(lblP3, "Interpolat. Mode:", 120);
             this.cboVoltageInterpolation = new ComboBox(); this.cboVoltageInterpolation.Items.Add("Linear"); this.cboVoltageInterpolation.Items.Add("Curve"); this.cboVoltageInterpolation.Items.Add("Spline");
             this.cboVoltageInterpolation.Location = new System.Drawing.Point(140, 122); this.cboVoltageInterpolation.Size = new System.Drawing.Size(95, 23);
@@ -1045,7 +1050,7 @@ namespace Phidgets2Prosim
             this.txtVoltageInterval.Maximum = 10000M;
 
             // Which fields belong to which category (null = shared): used to show only the relevant rows
-            foreach (Control c in new Control[] { this.chkVoltageUseRange,
+            foreach (Control c in new Control[] { this.chkVoltageUseRange, lblPMax, this.txtVoltageMax, lblPMaxHint,
                                                   lblP3, this.cboVoltageInterpolation, lblP4, this.txtVoltageMinChange })
                 c.Tag = "in";
             // The raw point text boxes are replaced by the curve editor; they stay as hidden storage for load/save
@@ -1063,6 +1068,8 @@ namespace Phidgets2Prosim
             this.pnlAdvancedProperties_Voltages.Controls.Add(this.chkVoltageUseRange);
             this.pnlAdvancedProperties_Voltages.Controls.Add(lblP1); this.pnlAdvancedProperties_Voltages.Controls.Add(this.txtVoltageInputPoints);
             this.pnlAdvancedProperties_Voltages.Controls.Add(lblP2); this.pnlAdvancedProperties_Voltages.Controls.Add(this.txtVoltageOutputPoints);
+            this.pnlAdvancedProperties_Voltages.Controls.Add(lblPMax); this.pnlAdvancedProperties_Voltages.Controls.Add(this.txtVoltageMax);
+            this.pnlAdvancedProperties_Voltages.Controls.Add(lblPMaxHint);
             this.pnlAdvancedProperties_Voltages.Controls.Add(lblP3); this.pnlAdvancedProperties_Voltages.Controls.Add(this.cboVoltageInterpolation);
             this.pnlAdvancedProperties_Voltages.Controls.Add(lblP4); this.pnlAdvancedProperties_Voltages.Controls.Add(this.txtVoltageMinChange);
             this.pnlAdvancedProperties_Voltages.Controls.Add(lblP5); this.pnlAdvancedProperties_Voltages.Controls.Add(this.txtVoltageInterval);
@@ -1445,6 +1452,7 @@ namespace Phidgets2Prosim
         private Button btnMultiGenerateMappings;
 
         // Specific editor fields (Voltages In & Out)
+        private NumericUpDown txtVoltageMax;
         private TextBox txtVoltageInputPoints;
         private TextBox txtVoltageOutputPoints;
         private ComboBox cboVoltageInterpolation;

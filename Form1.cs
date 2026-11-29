@@ -55,7 +55,13 @@
             ProsimRefCatalog.LoadCache(); // offline suggestions until ProSim connects and refreshes the list
             InitializeComponent();
             this.Icon = Properties.Resources.ph2pr;
-            this.Shown      += new EventHandler(Form1_Shown);
+            // Voltage In: picking a DataRef whose description ends in "[0 - 1024]" sets the curve's max output to 1024
+            txtDeviceProsimRef.RefPicked += (box, r) =>
+            {
+                if (_activeDeviceCategory == "Voltage In" && ProsimRefCatalog.TryParseMax(r.Description, out double max))
+                    txtVoltageMax.Value = Math.Max(txtVoltageMax.Minimum, Math.Min(txtVoltageMax.Maximum, (decimal)max));
+            };
+            this.Shown     += new EventHandler(Form1_Shown);
             this.FormClosed += new FormClosedEventHandler(Form1_Closed);
 
             // Wire sidebar navigation

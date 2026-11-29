@@ -94,6 +94,17 @@ namespace Phidgets2Prosim
             catch { }
         }
 
+        /// <summary>Upper bound from a description such as "Throttle input left [0 - 255]" (-> 255).</summary>
+        public static bool TryParseMax(string description, out double max)
+        {
+            max = 0;
+            if (string.IsNullOrEmpty(description)) return false;
+            var m = System.Text.RegularExpressions.Regex.Match(description,
+                @"\[\s*-?\d+(?:\.\d+)?\s*(?:-|–|to)\s*(-?\d+(?:\.\d+)?)\s*\]");
+            return m.Success && double.TryParse(m.Groups[1].Value, System.Globalization.NumberStyles.Float,
+                System.Globalization.CultureInfo.InvariantCulture, out max) && max > 0;
+        }
+
         private static string Clean(string s) => (s ?? "").Replace('\t', ' ').Replace('\r', ' ').Replace('\n', ' ');
 
         /// <summary>

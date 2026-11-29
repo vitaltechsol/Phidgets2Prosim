@@ -30,6 +30,9 @@ namespace Phidgets2Prosim
         /// False: the full DataRef name is inserted (motors).</summary>
         public bool OmitPrefix { get; set; }
 
+        /// <summary>Raised when the user picks a suggestion from the list.</summary>
+        public event Action<ProsimRefBox, ProsimRefInfo> RefPicked;
+
         public ProsimRefBox()
         {
             _list = new ListBox
@@ -91,6 +94,7 @@ namespace Phidgets2Prosim
             Text = InsertValue(_items[index]);
             SelectionStart = Text.Length;
             _suppress = false;
+            RefPicked?.Invoke(this, _items[index]);
             ClosePopup();
             Focus();
         }
