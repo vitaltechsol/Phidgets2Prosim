@@ -897,11 +897,11 @@ namespace Phidgets2Prosim
             this.chkOutputInverse = new CheckBox(); this.chkOutputInverse.Text = "Invert Output Signal Logic"; this.chkOutputInverse.Location = new System.Drawing.Point(5, 5); this.chkOutputInverse.Size = new System.Drawing.Size(250, 20);
 
             Label lblOnD = new Label(); lblExRefText(lblOnD, "Turn-on Delay (ms):", 30);
-            this.txtOutputDelayOn = new NumericUpDown(); this.txtOutputDelayOn.Maximum = 10000; this.txtOutputDelayOn.Location = new System.Drawing.Point(140, 32); this.txtOutputDelayOn.Size = new System.Drawing.Size(250, 23);
+            this.txtOutputDelayOn = new NumericUpDown(); this.txtOutputDelayOn.Maximum = 600000; this.txtOutputDelayOn.Location = new System.Drawing.Point(140, 32); this.txtOutputDelayOn.Size = new System.Drawing.Size(250, 23);
             this.txtOutputDelayOn.Anchor = AnchorStyles.Top | AnchorStyles.Left | AnchorStyles.Right;
 
             Label lblOnM = new Label(); lblExRefText(lblOnM, "Max Active Time (ms):", 60);
-            this.txtOutputMaxTimeOn = new NumericUpDown(); this.txtOutputMaxTimeOn.Maximum = 20000; this.txtOutputMaxTimeOn.Location = new System.Drawing.Point(140, 62); this.txtOutputMaxTimeOn.Size = new System.Drawing.Size(250, 23);
+            this.txtOutputMaxTimeOn = new NumericUpDown(); this.txtOutputMaxTimeOn.Maximum = 600000; this.txtOutputMaxTimeOn.Location = new System.Drawing.Point(140, 62); this.txtOutputMaxTimeOn.Size = new System.Drawing.Size(250, 23);
             this.txtOutputMaxTimeOn.Anchor = AnchorStyles.Top | AnchorStyles.Left | AnchorStyles.Right;
 
             Label lblOffRef = new Label(); lblExRefText(lblOffRef, "Inactive Trigger Ref:", 90);

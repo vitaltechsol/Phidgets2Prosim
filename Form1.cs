@@ -101,8 +101,6 @@
 
             // Wire device list & editor buttons
             lstDevices.SelectedIndexChanged += LstDevices_SelectedIndexChanged;
-            lstDevices.MouseDown += LstDevices_MouseDown;
-            lstDevices.MouseClick += (s, e) => LoadSelectedDeviceEditor();
             btnAddDevice.Click    += BtnAddDevice_Click;
             btnDeleteDevice.Click += BtnDeleteDevice_Click;
             btnSaveDevice.Click   += BtnSaveDevice_Click;
@@ -738,20 +736,32 @@
             LoadSelectedDeviceEditor();
         }
 
-        private void LstDevices_MouseDown(object sender, MouseEventArgs e)
-        {
-            int index = lstDevices.IndexFromPoint(e.Location);
-            if (index >= 0 && index < lstDevices.Items.Count)
-            {
-                lstDevices.SelectedIndex = index;
-                LoadSelectedDeviceEditor();
-            }
-        }
+        [System.Runtime.InteropServices.DllImport("user32.dll")]
+        private static extern IntPtr SendMessage(IntPtr hWnd, int msg, IntPtr wParam, IntPtr lParam);
+        private const int WM_SETREDRAW = 0x000B;
 
+        private bool _loadingEditor;
+
+        // The grid raises SelectedIndexChanged once per real change; that is the only trigger (no extra click handlers).
+        // Loading hides every panel and then shows the right one, so painting is paused until the form is complete.
         private void LoadSelectedDeviceEditor()
         {
-            if (lstDevices.SelectedItem is DeviceListItem item)
-                LoadDeviceEditorFromItem(item);
+            if (_loadingEditor || !(lstDevices.SelectedItem is DeviceListItem item)) return;
+            _loadingEditor = true;
+            bool paused = pnlDeviceEditorCard.IsHandleCreated;
+            if (paused) SendMessage(pnlDeviceEditorCard.Handle, WM_SETREDRAW, IntPtr.Zero, IntPtr.Zero);
+            pnlDeviceEditorCard.SuspendLayout();
+            try { LoadDeviceEditorFromItem(item); }
+            finally
+            {
+                pnlDeviceEditorCard.ResumeLayout(true);
+                if (paused)
+                {
+                    SendMessage(pnlDeviceEditorCard.Handle, WM_SETREDRAW, (IntPtr)1, IntPtr.Zero);
+                    pnlDeviceEditorCard.Invalidate(true);
+                }
+                _loadingEditor = false;
+            }
         }
 
         private void LoadDeviceEditorFromItem(DeviceListItem item)
@@ -772,8 +782,8 @@
                     txtOutputRef2.Text    = ""; // ProsimDataRef2 is not on PhidgetsOutputInst
                     txtOutputUserVar.Text = o.UserVariable      ?? "";
                     chkOutputInverse.Checked      = o.Inverse == true;
-                    txtOutputDelayOn.Value         = o.DelayOn  ?? 0;
-                    txtOutputMaxTimeOn.Value        = o.MaxTimeOn ?? 0;
+                    SetNud(txtOutputDelayOn, o.DelayOn ?? 0);
+                    SetNud(txtOutputMaxTimeOn, o.MaxTimeOn ?? 0);
                     txtValueOn.Value  = ClampToRange((decimal)o.ValueOn, txtValueOn.Minimum, txtValueOn.Maximum);
                     txtValueOff.Value = ClampToRange((decimal)o.ValueOff, txtValueOff.Minimum, txtValueOff.Maximum);
                     txtValueDim.Value = ClampToRange((decimal)o.ValueDim, txtValueDim.Minimum, txtValueDim.Maximum);
@@ -812,8 +822,8 @@
                     txtOutputRef2.Text     = g.ProsimDataRef2 ?? "";
                     cboGateOperator.Text   = string.Equals(g.Operator, "AND", StringComparison.OrdinalIgnoreCase) ? "AND" : "OR";
                     chkOutputInverse.Checked = g.Inverse;
-                    txtOutputDelayOn.Value   = g.DelayOn ?? 0;
-                    txtOutputMaxTimeOn.Value = g.MaxTimeOn ?? 0;
+                    SetNud(txtOutputDelayOn, g.DelayOn ?? 0);
+                    SetNud(txtOutputMaxTimeOn, g.MaxTimeOn ?? 0);
                     break;
                 case PhidgetsVoltageOutputInst v:
                     lblCardItemTitle.Text = "Edit Voltage Output";
