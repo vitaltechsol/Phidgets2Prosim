@@ -851,47 +851,6 @@ namespace Phidgets2Prosim
             this.pnlAdvancedProperties_Simple.Controls.Add(this.lblButtonName); this.pnlAdvancedProperties_Simple.Controls.Add(this.txtButtonName);
         }
 
-        private void InitializeMultiInputsFields_Custom()
-        {
-            // Hub, hub port and ProSim ref come from the common form (pnlGeneralProperties)
-            Label lblChannels = new Label(); lblExRefText(lblChannels, "Channels (in order):", 0);
-            this.clbMultiChannels = new CheckedListBox(); this.clbMultiChannels.Location = new System.Drawing.Point(140, 2); this.clbMultiChannels.Size = new System.Drawing.Size(250, 76);
-            this.clbMultiChannels.CheckOnClick = true;
-            this.clbMultiChannels.Anchor = AnchorStyles.Top | AnchorStyles.Left | AnchorStyles.Right;
-            for (int i = 0; i <= 15; i++) this.clbMultiChannels.Items.Add(i.ToString());
-
-            this.btnMultiGenerateMappings = new Button();
-            this.btnMultiGenerateMappings.Text = "Generate Mapping Combinations";
-            this.btnMultiGenerateMappings.FlatStyle = FlatStyle.Flat;
-            this.btnMultiGenerateMappings.Location = new System.Drawing.Point(140, 80);
-            this.btnMultiGenerateMappings.Size = new System.Drawing.Size(250, 24);
-            this.btnMultiGenerateMappings.Anchor = AnchorStyles.Top | AnchorStyles.Left | AnchorStyles.Right;
-
-            this.dgvMultiMappings = new DataGridView();
-            this.dgvMultiMappings.Location = new System.Drawing.Point(140, 108);
-            this.dgvMultiMappings.Size = new System.Drawing.Size(250, 180);
-            this.dgvMultiMappings.Anchor = AnchorStyles.Top | AnchorStyles.Bottom | AnchorStyles.Left | AnchorStyles.Right;
-            this.dgvMultiMappings.AllowUserToAddRows = false;
-            this.dgvMultiMappings.AllowUserToDeleteRows = false;
-            this.dgvMultiMappings.RowHeadersVisible = false;
-            this.dgvMultiMappings.AutoSizeColumnsMode = DataGridViewAutoSizeColumnsMode.Fill;
-            this.dgvMultiMappings.SelectionMode = DataGridViewSelectionMode.CellSelect;
-            this.dgvMultiMappings.MultiSelect = false;
-            this.dgvMultiMappings.Columns.Add(new DataGridViewTextBoxColumn { Name = "Combination", HeaderText = "Input Combination", ReadOnly = true, FillWeight = 55f });
-            this.dgvMultiMappings.Columns.Add(new DataGridViewTextBoxColumn { Name = "Value", HeaderText = "ProSim Value", FillWeight = 45f });
-
-            Label lblHelp = new Label();
-            lblHelp.Text = "Order follows Channels. Example [14,15]: 01,10,00";
-            lblHelp.Location = new System.Drawing.Point(140, 292);
-            lblHelp.Size = new System.Drawing.Size(250, 28);
-            lblHelp.Anchor = AnchorStyles.Bottom | AnchorStyles.Left | AnchorStyles.Right;
-
-            this.pnlAdvancedProperties_MultiInputs.Controls.Add(lblChannels); this.pnlAdvancedProperties_MultiInputs.Controls.Add(this.clbMultiChannels);
-            this.pnlAdvancedProperties_MultiInputs.Controls.Add(this.btnMultiGenerateMappings);
-            this.pnlAdvancedProperties_MultiInputs.Controls.Add(this.dgvMultiMappings);
-            this.pnlAdvancedProperties_MultiInputs.Controls.Add(lblHelp);
-        }
-
         private void InitializeOutputsFields_Custom()
         {
             this.chkOutputInverse = new CheckBox(); this.chkOutputInverse.Text = "Invert Output Signal Logic"; this.chkOutputInverse.Location = new System.Drawing.Point(5, 5); this.chkOutputInverse.Size = new System.Drawing.Size(250, 20);
@@ -1457,11 +1416,6 @@ namespace Phidgets2Prosim
         private NumericUpDown txtValueOff;
         private NumericUpDown txtValueDim;
         private TextBox txtOutputUserVar;
-
-        // Specific editor fields (Multi-Inputs)
-        private CheckedListBox clbMultiChannels;
-        private DataGridView dgvMultiMappings;
-        private Button btnMultiGenerateMappings;
 
         // Specific editor fields (Voltages In & Out)
         private NumericUpDown txtVoltageMax;

@@ -29,7 +29,6 @@
         private List<DiscoveredHubInfo> _discoveredHubs = new List<DiscoveredHubInfo>();
         private bool _isLoadingHubsGrid = false;
         private object _currentEditingDeviceTag = null;
-        private bool _suppressMultiChannelsChange = false;
 
         // ── Constructor ──────────────────────────────────────────────────────────
         public Form1()
@@ -105,8 +104,7 @@
             btnDeleteDevice.Click += BtnDeleteDevice_Click;
             btnSaveDevice.Click   += BtnSaveDevice_Click;
             txtDeviceSearch.TextChanged += TxtDeviceSearch_TextChanged;
-            if (btnMultiGenerateMappings != null) btnMultiGenerateMappings.Click += (s, e) => RebuildMultiMappingsGrid();
-            if (clbMultiChannels != null) clbMultiChannels.ItemCheck += ClbMultiChannels_ItemCheck;
+            InitMultiInputEditor();
 
             // Show Dashboard first
             ShowPage(pnlPageDashboard, btnNavDashboard);
@@ -206,6 +204,7 @@
                 try
                 {
                     var cfg = _config.Load();
+                    StopMultiTestForConfig(); // the saved config takes priority over a running Multi-Input test
                     _devices.LoadInputDevices(cfg);
                     _configsInsLoaded = true;
                     BeginInvoke(new Action(UpdateTelemetryPanel));
@@ -924,25 +923,6 @@
             if (cbo.Items.Count > 0) cbo.SelectedIndex = 0;
         }
 
-        private void SetMultiInputEditorValues(PhidgetsMultiInputInst multi)
-        {
-            _suppressMultiChannelsChange = true;
-            for (int i = 0; i < clbMultiChannels.Items.Count; i++)
-                clbMultiChannels.SetItemChecked(i, false);
-
-            if (multi.Channels != null)
-            {
-                foreach (var channel in multi.Channels)
-                {
-                    int idx = clbMultiChannels.Items.IndexOf(channel.ToString());
-                    if (idx >= 0) clbMultiChannels.SetItemChecked(idx, true);
-                }
-            }
-            _suppressMultiChannelsChange = false;
-
-            RebuildMultiMappingsGrid(multi.Mappings);
-        }
-
         // Shared form at the top of the editor: hub + hub port always; channel and ProSim ref only where the type uses them
         private void SetGeneralPropertiesVisibility(bool visible)
         {
@@ -951,7 +931,8 @@
             switch (_activeDeviceCategory)
             {
                 case "Outputs":   refPrefixes = new[] { ProsimRefCatalog.Indicators }; break;
-                case "Inputs":    refPrefixes = new[] { ProsimRefCatalog.Switches };   break;
+                case "Inputs":
+                case "Multi-Input": refPrefixes = new[] { ProsimRefCatalog.Switches };   break;
                 case "Gates":     refPrefixes = new[] { ProsimRefCatalog.Gates };      break;
                 case "Voltage In": refPrefixes = new[] { ProsimRefCatalog.Analog };    break;
             }
@@ -1031,97 +1012,6 @@
             if (value < min) return min;
             if (value > max) return max;
             return value;
-        }
-
-        private void ClbMultiChannels_ItemCheck(object sender, ItemCheckEventArgs e)
-        {
-            if (_suppressMultiChannelsChange) return;
-
-            int checkedCount = clbMultiChannels.CheckedItems.Count + (e.NewValue == CheckState.Checked ? 1 : -1);
-            if (checkedCount < 0) checkedCount = 0;
-            if (checkedCount > 8)
-            {
-                e.NewValue = e.CurrentValue;
-                MessageBox.Show("Select up to 8 channels to keep mappings manageable.", "Multi-Input", MessageBoxButtons.OK, MessageBoxIcon.Information);
-                return;
-            }
-
-            BeginInvoke(new Action(() => RebuildMultiMappingsGrid()));
-        }
-
-        private List<int> GetCheckedMultiChannelsOrdered()
-        {
-            var result = new List<int>();
-            foreach (var item in clbMultiChannels.CheckedItems)
-            {
-                if (int.TryParse(item?.ToString(), out int channel))
-                    result.Add(channel);
-            }
-            return result.OrderBy(x => x).ToList();
-        }
-
-        private Dictionary<string, int> ReadMultiMappingsFromGrid()
-        {
-            var mappings = new Dictionary<string, int>();
-            foreach (DataGridViewRow row in dgvMultiMappings.Rows)
-            {
-                if (row.IsNewRow) continue;
-                var key = row.Cells[0].Value?.ToString();
-                if (string.IsNullOrWhiteSpace(key)) continue;
-                int value = 0;
-                int.TryParse(row.Cells[1].Value?.ToString(), out value);
-                mappings[key.Trim()] = value;
-            }
-            return mappings;
-        }
-
-        private void RebuildMultiMappingsGrid(Dictionary<string, int> existingMappings = null)
-        {
-            var channels = GetCheckedMultiChannelsOrdered();
-            var currentValues = ReadMultiMappingsFromGrid();
-            if (existingMappings != null)
-            {
-                foreach (var kv in existingMappings)
-                    currentValues[kv.Key] = kv.Value;
-            }
-
-            dgvMultiMappings.Rows.Clear();
-            if (channels.Count == 0) return;
-
-            int combinations = 1 << channels.Count;
-            for (int i = 0; i < combinations; i++)
-            {
-                string key = Convert.ToString(i, 2).PadLeft(channels.Count, '0');
-                int value = currentValues.ContainsKey(key) ? currentValues[key] : 0;
-                dgvMultiMappings.Rows.Add(key, value);
-            }
-        }
-
-        private bool TryGetMultiInputMappings(out List<int> channels, out Dictionary<string, int> mappings)
-        {
-            channels = GetCheckedMultiChannelsOrdered();
-            mappings = ReadMultiMappingsFromGrid();
-
-            if (channels.Count < 2)
-            {
-                MessageBox.Show("Select at least 2 channels for Multi-Input.", "Validation", MessageBoxButtons.OK, MessageBoxIcon.Warning);
-                return false;
-            }
-
-            if (string.IsNullOrWhiteSpace(txtDeviceProsimRef.Text))
-            {
-                MessageBox.Show("ProSim DataRef is required for Multi-Input.", "Validation", MessageBoxButtons.OK, MessageBoxIcon.Warning);
-                return false;
-            }
-
-            int expected = 1 << channels.Count;
-            if (mappings.Count != expected)
-            {
-                MessageBox.Show("Mappings must include all combinations for the selected channels.", "Validation", MessageBoxButtons.OK, MessageBoxIcon.Warning);
-                return false;
-            }
-
-            return true;
         }
 
         private void SetHubAndPortChannel(int serial, int hubPort, int channel, List<PhidgetsHubInst> hubs)
@@ -1235,11 +1125,19 @@
         {
             var cfg = _config.Load();
             if (cfg == null) return;
+            // a running Multi-Input test yields to the config; if it had released the input devices, load them all fresh
+            bool testHadReleasedInputs = StopMultiTestForConfig();
             bool inputsLoaded = _configsInsLoaded;
             Task.Run(() =>
             {
                 try
                 {
+                    if (testHadReleasedInputs && _prosim.IsConnected)
+                    {
+                        _devices.LoadInputDevices(cfg);
+                        _configsInsLoaded = true;
+                        inputsLoaded = false; // already loaded fresh above
+                    }
                     bool applied = _devices.ReloadCategory(category, cfg, inputsLoaded);
                     DisplayInfoLog(applied ? category + " applied." : category + " saved. Restart the app to apply it.");
                     if (applied && !IsDisposed) BeginInvoke(new Action(UpdateTelemetryPanel));

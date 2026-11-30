@@ -105,6 +105,34 @@ namespace Phidgets2Prosim
                 System.Globalization.CultureInfo.InvariantCulture, out max) && max > 0;
         }
 
+        /// <summary>Looks a ref up by full name, or by name with its category prefix omitted.</summary>
+        public static ProsimRefInfo Find(string name)
+        {
+            name = (name ?? "").Trim();
+            if (name.Length == 0) return null;
+            var all = _all;
+            foreach (var cand in new[] { name, Switches + name, Gates + name, Indicators + name, Analog + name, Gauges + name })
+                foreach (var r in all)
+                    if (string.Equals(r.Name, cand, StringComparison.OrdinalIgnoreCase)) return r;
+            return null;
+        }
+
+        /// <summary>Value labels from a description such as "Flt Ctrl A [0:Off, 1:Stby Rud, 2:A On]" (-> {0:"Off", 1:"Stby Rud", 2:"A On"}).</summary>
+        public static Dictionary<int, string> ParseValueLabels(string description)
+        {
+            var result = new Dictionary<int, string>();
+            if (string.IsNullOrEmpty(description)) return result;
+            var m = System.Text.RegularExpressions.Regex.Match(description, @"\[([^\[\]]*:[^\[\]]*)\]\s*$");
+            if (!m.Success) m = System.Text.RegularExpressions.Regex.Match(description, @"\[([^\[\]]*:[^\[\]]*)\]");
+            if (!m.Success) return result;
+            foreach (var part in m.Groups[1].Value.Split(','))
+            {
+                var kv = System.Text.RegularExpressions.Regex.Match(part, @"^\s*(-?\d+)\s*:\s*(.+?)\s*$");
+                if (kv.Success && int.TryParse(kv.Groups[1].Value, out int v)) result[v] = kv.Groups[2].Value;
+            }
+            return result;
+        }
+
         private static string Clean(string s) => (s ?? "").Replace('\t', ' ').Replace('\r', ' ').Replace('\n', ' ');
 
         /// <summary>
