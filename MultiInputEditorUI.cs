@@ -113,10 +113,8 @@ namespace Phidgets2Prosim
             this.pnlAdvancedProperties_MultiInputs.Controls.Add(lblHelp);
 
             this.btnMultiTest = new Button();
-            this.btnMultiTest.Text = "Test";
-            this.btnMultiTest.FlatStyle = FlatStyle.Flat;
             this.btnMultiTest.Location = new System.Drawing.Point(0, 290);
-            this.btnMultiTest.Size = new System.Drawing.Size(110, 26);
+            TestButtonStyle.Apply(this.btnMultiTest);
             this.btnMultiTest.Anchor = AnchorStyles.Top | AnchorStyles.Left;
             this.lblMultiTestSummary = new Label();
             this.lblMultiTestSummary.Font = new System.Drawing.Font("Segoe UI", 8.5F);
@@ -439,7 +437,7 @@ namespace Phidgets2Prosim
             if (session != _testSession) { CleanupMultiTest(_testRestoreRequested); return; }
             _testRunning = true;
             btnMultiTest.Enabled = true;
-            btnMultiTest.Text = "Stop Test";
+            TestButtonStyle.SetRunning(btnMultiTest, true);
             lblMultiTestSummary.Visible = true;
             _testTimer.Start();
             UpdateMultiTestDisplay();
@@ -476,7 +474,7 @@ namespace Phidgets2Prosim
             if (btnMultiTest != null)
             {
                 btnMultiTest.Enabled = true;
-                btnMultiTest.Text = "Test";
+                TestButtonStyle.SetRunning(btnMultiTest, false);
                 lblMultiTestSummary.Visible = false;
             }
             HighlightMultiRow(null);

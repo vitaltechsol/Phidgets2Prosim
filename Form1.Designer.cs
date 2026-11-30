@@ -539,10 +539,9 @@ namespace Phidgets2Prosim
             this.pnlPageDevices.AutoScrollMargin = new System.Drawing.Size(20, 20);
 
             var devicesLayout = new TableLayoutPanel();
-            devicesLayout.Dock = DockStyle.Top;
+            devicesLayout.Dock = DockStyle.Fill;
             devicesLayout.BackColor = System.Drawing.Color.Transparent;
-            devicesLayout.Height = 762;
-            devicesLayout.MinimumSize = new System.Drawing.Size(0, 762);
+            devicesLayout.MinimumSize = new System.Drawing.Size(0, 560); // fills the page so the Add / Save / Delete buttons stay at the bottom; the page only scrolls below this height
             devicesLayout.ColumnCount = 2;
             devicesLayout.RowCount = 2;
             devicesLayout.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, 320F));
@@ -629,7 +628,7 @@ namespace Phidgets2Prosim
             deviceButtonsLayout.RowStyles.Add(new RowStyle(SizeType.Percent, 100F));
 
             this.btnAddDevice = new Button();
-            this.btnAddDevice.Text = "+ Add Mapping";
+            this.btnAddDevice.Text = "+ New Mapping";
             this.btnAddDevice.FlatStyle = FlatStyle.Flat;
             this.btnAddDevice.FlatAppearance.BorderSize = 0;
             this.btnAddDevice.BackColor = System.Drawing.Color.FromArgb(59, 130, 246);
@@ -670,7 +669,7 @@ namespace Phidgets2Prosim
             deviceEditorLayout.RowStyles.Add(new RowStyle(SizeType.Absolute, 36F));
             deviceEditorLayout.RowStyles.Add(new RowStyle(SizeType.Absolute, 180F));
             deviceEditorLayout.RowStyles.Add(new RowStyle(SizeType.Percent, 100F));
-            deviceEditorLayout.RowStyles.Add(new RowStyle(SizeType.Absolute, 56F));
+            deviceEditorLayout.RowStyles.Add(new RowStyle(SizeType.Absolute, 46F));
             this.pnlDeviceEditorCard.Controls.Add(deviceEditorLayout);
 
             this.lblCardItemTitle = new Label();
@@ -766,9 +765,11 @@ namespace Phidgets2Prosim
             this.btnSaveDevice.FlatAppearance.BorderSize = 0;
             this.btnSaveDevice.BackColor = System.Drawing.Color.FromArgb(16, 185, 129);
             this.btnSaveDevice.ForeColor = System.Drawing.Color.White;
-            this.btnSaveDevice.Font = new System.Drawing.Font("Segoe UI", 9.5F, System.Drawing.FontStyle.Bold);
-            this.btnSaveDevice.Dock = DockStyle.Fill;
-            this.btnSaveDevice.Margin = new Padding(0);
+            this.btnSaveDevice.Font = new System.Drawing.Font("Segoe UI", 8.5F, System.Drawing.FontStyle.Bold); // same as Add / Delete
+            this.btnSaveDevice.Dock = DockStyle.None;
+            this.btnSaveDevice.Anchor = AnchorStyles.Left | AnchorStyles.Top;
+            this.btnSaveDevice.Size = new System.Drawing.Size(150, 44);
+            this.btnSaveDevice.Margin = new Padding(0, 4, 0, 0);
             deviceEditorLayout.Controls.Add(this.btnSaveDevice, 0, 3);
 
             devicesLayout.Controls.Add(this.pnlDeviceEditorCard, 1, 1);

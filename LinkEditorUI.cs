@@ -91,13 +91,7 @@ namespace Phidgets2Prosim
 
             // ── Test ──
             DcSection(grid, "Test", "Run this link live using the values above (not saved)");
-            btnLinkTest = new Button
-            {
-                Text = "▶  Start test", FlatStyle = FlatStyle.Flat, Height = 34,
-                BackColor = Color.FromArgb(16, 185, 129), ForeColor = Color.White,
-                Font = new Font("Segoe UI", 9F, FontStyle.Bold),
-            };
-            btnLinkTest.FlatAppearance.BorderSize = 0;
+            btnLinkTest = new Button(); TestButtonStyle.Apply(btnLinkTest);
             DcRow(grid, "Link", btnLinkTest, "Turn the potentiometer (or flip the switch) and watch the output follow. Stops when you switch item or page.");
             lblLinkTestStatus = new Label { Text = "Stopped", AutoSize = false, Height = 20, TextAlign = ContentAlignment.MiddleLeft, ForeColor = Color.FromArgb(107, 114, 128), Font = new Font("Segoe UI", 8.5F) };
             DcRow(grid, "Live", lblLinkTestStatus, "");
@@ -336,8 +330,7 @@ namespace Phidgets2Prosim
                 if (await test.Start())
                 {
                     _linkTest = test;
-                    btnLinkTest.Text = "■  Stop test";
-                    btnLinkTest.BackColor = Color.FromArgb(239, 68, 68);
+                    TestButtonStyle.SetRunning(btnLinkTest, true);
                     SetLinkTestStatus("Running — waiting for input…", Color.FromArgb(5, 150, 105));
                 }
                 else
@@ -367,8 +360,7 @@ namespace Phidgets2Prosim
             ReconnectLinksLive();
             if (btnLinkTest != null && !btnLinkTest.IsDisposed)
             {
-                btnLinkTest.Text = "▶  Start test";
-                btnLinkTest.BackColor = Color.FromArgb(16, 185, 129);
+                TestButtonStyle.SetRunning(btnLinkTest, false);
                 if (t != null) SetLinkTestStatus("Stopped", Color.FromArgb(107, 114, 128));
             }
         }

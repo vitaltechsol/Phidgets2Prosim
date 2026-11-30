@@ -144,13 +144,7 @@ namespace Phidgets2Prosim
             DcRow(grid, "Speed (%)", trkDcTestSpeed, "Negative = backward. Moves live while the test is running.");
             lblDcTestSpeed = new Label { Text = "30%", AutoSize = false, Height = 20, TextAlign = ContentAlignment.MiddleLeft, Font = new Font("Segoe UI", 9F, FontStyle.Bold) };
             DcRow(grid, "", lblDcTestSpeed, "");
-            btnDcTest = new Button
-            {
-                Text = "▶  Turn ON", FlatStyle = FlatStyle.Flat, Height = 34,
-                BackColor = Color.FromArgb(16, 185, 129), ForeColor = Color.White,
-                Font = new Font("Segoe UI", 9F, FontStyle.Bold),
-            };
-            btnDcTest.FlatAppearance.BorderSize = 0;
+            btnDcTest = new Button(); TestButtonStyle.Apply(btnDcTest);
             DcRow(grid, "Motor", btnDcTest, "Starts/stops the motor at the selected speed. It also stops when you switch motor or page.");
             lblDcTestStatus = new Label { Text = "Stopped", AutoSize = false, Height = 20, TextAlign = ContentAlignment.MiddleLeft, ForeColor = Color.FromArgb(107, 114, 128), Font = new Font("Segoe UI", 8.5F) };
             DcRow(grid, "Status", lblDcTestStatus, "");
@@ -202,9 +196,9 @@ namespace Phidgets2Prosim
                 Font = new Font("Segoe UI", 9F), ForeColor = Color.FromArgb(51, 65, 85),
                 Margin = new Padding(0, 2, 0, 2),
             };
-            input.Dock = input is CheckBox ? DockStyle.None : DockStyle.Fill;
+            input.Dock = input is CheckBox || input is Button ? DockStyle.None : DockStyle.Fill;
             input.Margin = new Padding(0, 3, 0, 3);
-            if (input is CheckBox) input.Anchor = AnchorStyles.Left;
+            if (input is CheckBox || input is Button) input.Anchor = AnchorStyles.Left;
             if (input is TextBox || input is ComboBox || input is NumericUpDown) input.Font = new Font("Segoe UI", 9F);
 
             int row = grid.RowCount++;
@@ -253,8 +247,7 @@ namespace Phidgets2Prosim
                     motor.CurrentLimit = Math.Max(motor.MinCurrentLimit, Math.Min(motor.MaxCurrentLimit, limit));
                 });
                 _dcTestMotor = motor;
-                btnDcTest.Text = "■  Turn OFF";
-                btnDcTest.BackColor = Color.FromArgb(239, 68, 68);
+                TestButtonStyle.SetRunning(btnDcTest, true);
                 ApplyDcTestVelocity();
             }
             catch (Exception ex)
@@ -295,8 +288,7 @@ namespace Phidgets2Prosim
             ReconnectDcLive();
             if (btnDcTest != null && !btnDcTest.IsDisposed)
             {
-                btnDcTest.Text = "▶  Turn ON";
-                btnDcTest.BackColor = Color.FromArgb(16, 185, 129);
+                TestButtonStyle.SetRunning(btnDcTest, false);
                 if (motor != null) SetDcTestStatus("Stopped", Color.FromArgb(107, 114, 128));
             }
         }

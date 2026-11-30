@@ -16,15 +16,8 @@ namespace Phidgets2Prosim
         private void InitializeOutputTestControls()
         {
             var lbl = new Label { Text = "Test (not saved):", AutoSize = true, Location = new Point(5, 250) };
-            btnOutputTest = new Button
-            {
-                Text = "▶  Turn ON", FlatStyle = FlatStyle.Flat, Size = new Size(250, 32),
-                Location = new Point(140, 244),
-                BackColor = Color.FromArgb(16, 185, 129), ForeColor = Color.White,
-                Font = new Font("Segoe UI", 9F, FontStyle.Bold),
-                Anchor = AnchorStyles.Top | AnchorStyles.Left | AnchorStyles.Right,
-            };
-            btnOutputTest.FlatAppearance.BorderSize = 0;
+            btnOutputTest = new Button { Location = new Point(140, 246), Anchor = AnchorStyles.Top | AnchorStyles.Left };
+            TestButtonStyle.Apply(btnOutputTest);
             lblOutputTestStatus = new Label
             {
                 Text = "Off", AutoSize = false, Size = new Size(250, 20), Location = new Point(140, 280),
@@ -72,8 +65,7 @@ namespace Phidgets2Prosim
                     output.DutyCycle = duty;
                 });
                 _outputTest = output;
-                btnOutputTest.Text = "■  Turn OFF";
-                btnOutputTest.BackColor = Color.FromArgb(239, 68, 68);
+                TestButtonStyle.SetRunning(btnOutputTest, true);
                 SetOutputTestStatus($"ON (duty {duty:0.##})", Color.FromArgb(5, 150, 105));
             }
             catch (Exception ex)
@@ -101,8 +93,7 @@ namespace Phidgets2Prosim
             ReconnectOutputsLive();
             if (btnOutputTest != null && !btnOutputTest.IsDisposed)
             {
-                btnOutputTest.Text = "▶  Turn ON";
-                btnOutputTest.BackColor = Color.FromArgb(16, 185, 129);
+                TestButtonStyle.SetRunning(btnOutputTest, false);
                 if (output != null) SetOutputTestStatus("Off", Color.FromArgb(107, 114, 128));
             }
         }

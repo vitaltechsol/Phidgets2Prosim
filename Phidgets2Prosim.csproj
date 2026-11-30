@@ -92,6 +92,7 @@
     <Compile Include="Form1.cs">
       <SubType>Form</SubType>
     </Compile>
+    <Compile Include="TestButtonStyle.cs" />
     <Compile Include="MultiInputEditorUI.cs">
       <SubType>Form</SubType>
     </Compile>
