@@ -300,6 +300,7 @@ namespace Phidgets2Prosim
             Debug.WriteLine("<-- OPENING " + ProsimDataRef + " to channel:" + Channel);
             try
             {
+                TrackAttach(digitalOutput);
                 await Task.Run(() => digitalOutput.Open());
              //   Debug.WriteLine("<-- OPENED " + ProsimDataRef + " to channel:" + Channel);
             }

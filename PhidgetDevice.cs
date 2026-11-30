@@ -47,6 +47,35 @@ namespace Phidgets2Prosim
         // thread for its whole timeout, the pool starves and timeouts/retries balloon (tens of seconds apart).
         private static readonly System.Threading.SemaphoreSlim OpenGate = new System.Threading.SemaphoreSlim(8);
 
+        // Channels that were opened but have not attached yet (see TrackAttach / WaitForPendingAttach).
+        private static int _pendingAttach;
+        public static int PendingAttachCount => System.Threading.Volatile.Read(ref _pendingAttach);
+
+        /// <summary>Counts <paramref name="channel"/> as pending until its first Attach event. Call right before Open().</summary>
+        protected static void TrackAttach(Phidget22.Phidget channel)
+        {
+            int counted = 0;
+            Phidget22.Events.AttachEventHandler handler = null;
+            handler = (s, e) =>
+            {
+                channel.Attach -= handler;
+                if (System.Threading.Interlocked.Exchange(ref counted, 0) == 1)
+                    System.Threading.Interlocked.Decrement(ref _pendingAttach);
+            };
+            counted = 1;
+            System.Threading.Interlocked.Increment(ref _pendingAttach);
+            channel.Attach += handler;
+        }
+
+        /// <summary>Completes as soon as every tracked channel has attached, or after <paramref name="maxMs"/> (a missing device must not block startup).</summary>
+        public static async System.Threading.Tasks.Task<bool> WaitForPendingAttach(int maxMs)
+        {
+            var sw = System.Diagnostics.Stopwatch.StartNew();
+            while (PendingAttachCount > 0 && sw.ElapsedMilliseconds < maxMs)
+                await System.Threading.Tasks.Task.Delay(25);
+            return PendingAttachCount == 0;
+        }
+
         // Bumped by CancelPendingOpens(); any open started under an older generation stops retrying.
         private static int _openGeneration;
 

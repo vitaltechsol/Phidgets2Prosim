@@ -387,8 +387,13 @@
                         _devices.LoadOutputDevices(cfg);
                         BeginInvoke(new Action(UpdateTelemetryPanel));
 
-                        await Task.Delay((totalOuts + 10) * 40);
-                        DisplayInfoLog("Outputs loaded successfully");
+                        // Wait for the outputs to actually attach instead of a fixed delay per device (was (n+10)*40 ms).
+                        var sw = System.Diagnostics.Stopwatch.StartNew();
+                        await Task.Delay(200); // let the constructors queue their opens
+                        bool allAttached = await PhidgetDevice.WaitForPendingAttach(8000);
+                        DisplayInfoLog(allAttached
+                            ? $"Outputs loaded successfully ({sw.ElapsedMilliseconds} ms)"
+                            : $"Outputs loaded; {PhidgetDevice.PendingAttachCount} not attached yet (will attach when found)");
                         DisplayInfoLog("Connecting to Prosim");
 
                         if (!IsDisposed)
