@@ -143,7 +143,7 @@ namespace Phidgets2Prosim
         {
             string src = l.SourceType == LinkSourceType.DigitalInput ? "D" : "V";
             string text = !string.IsNullOrWhiteSpace(l.Name) ? l.Name : $"{src}{l.Channel} → {l.OutChannel}";
-            return $"H:{x_Short(l.Serial)} P:{l.HubPort} C:{l.Channel}  " + ShortDeviceValue(text, 16);
+            return string.Join("\t", x_Short(l.Serial), PortText(l.HubPort), l.Channel.ToString(), text);
         }
 
         private void ResetLinkEditor()

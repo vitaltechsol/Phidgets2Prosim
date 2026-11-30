@@ -143,6 +143,9 @@
       <SubType>Component</SubType>
     </Compile>
     <Compile Include="ProsimRefCatalog.cs" />
+    <Compile Include="DeviceGridList.cs">
+      <SubType>Component</SubType>
+    </Compile>
     <Compile Include="SpecialDrivesUI.cs">
       <SubType>Form</SubType>
     </Compile>

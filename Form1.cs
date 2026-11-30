@@ -641,8 +641,9 @@
 
             // Highlight active category
             foreach (Control c in flowCategories.Controls)
-                if (c is Button cb) { cb.BackColor = Color.FromArgb(241, 245, 249); cb.ForeColor = Color.FromArgb(51, 65, 85); }
+                if (c is Button cb) { { cb.BackColor = Color.White; cb.ForeColor = Color.FromArgb(51, 65, 85); cb.FlatAppearance.BorderColor = Color.FromArgb(226, 232, 240); } }
             btn.BackColor = Color.FromArgb(59, 130, 246);
+            btn.FlatAppearance.BorderColor = Color.FromArgb(59, 130, 246);
             btn.ForeColor = Color.White;
 
             LoadDeviceListForCategory(_activeDeviceCategory);
@@ -716,12 +717,12 @@
 
         private static string BuildDeviceListLabel(int serial, int hubPort, int? channel, string value)
         {
-            var portText = channel.HasValue
-                ? $"H:{x_Short(serial)} P:{hubPort} C:{channel.Value}"
-                : $"H:{x_Short(serial)} P:{hubPort}";
-
-            return portText + "  " + ShortDeviceValue(value, 16);
+            // tab-separated columns for the grid: hub, port, channel, value
+            return string.Join("\t", x_Short(serial), PortText(hubPort), channel?.ToString() ?? "",
+                string.IsNullOrWhiteSpace(value) ? "-" : value.Trim());
         }
+
+        private static string PortText(int hubPort) => hubPort < 0 ? "USB" : hubPort.ToString();
 
         private static string ShortDeviceValue(string value, int maxLength)
         {

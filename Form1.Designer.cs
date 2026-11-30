@@ -545,23 +545,27 @@ namespace Phidgets2Prosim
             devicesLayout.MinimumSize = new System.Drawing.Size(0, 762);
             devicesLayout.ColumnCount = 2;
             devicesLayout.RowCount = 2;
-            devicesLayout.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, 280F));
+            devicesLayout.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, 320F));
             devicesLayout.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100F));
-            devicesLayout.RowStyles.Add(new RowStyle(SizeType.Absolute, 150F));
+            devicesLayout.RowStyles.Add(new RowStyle(SizeType.Absolute, 60F)); // resized to fit the category buttons (see flowCategories.Layout)
             devicesLayout.RowStyles.Add(new RowStyle(SizeType.Percent, 100F));
 
-            var categoriesCard = new Panel();
-            categoriesCard.BackColor = System.Drawing.Color.White;
-            categoriesCard.Dock = DockStyle.Fill;
-            categoriesCard.Margin = new Padding(0, 0, 0, 16);
-            StyleCard_Custom(categoriesCard);
-
+            // No card around the category buttons: they sit directly on the page and wrap to 1, 2, ... rows as the window narrows
             this.flowCategories = new FlowLayoutPanel();
             this.flowCategories.Dock = DockStyle.Fill;
-            this.flowCategories.Margin = new Padding(0);
+            this.flowCategories.BackColor = System.Drawing.Color.Transparent;
+            this.flowCategories.Margin = new Padding(0, 0, 0, 6);
             this.flowCategories.Padding = new Padding(0);
             this.flowCategories.FlowDirection = FlowDirection.LeftToRight;
             this.flowCategories.WrapContents = true;
+            // the strip row grows/shrinks to exactly the rows of buttons that fit the current width
+            this.flowCategories.Layout += (s, e) =>
+            {
+                int w = this.flowCategories.Width;
+                if (w <= 0) return;
+                int h = this.flowCategories.GetPreferredSize(new System.Drawing.Size(w, 0)).Height + this.flowCategories.Margin.Vertical;
+                if ((int)devicesLayout.RowStyles[0].Height != h) devicesLayout.RowStyles[0].Height = h;
+            };
 
             // Category filter buttons
             string[] categories = { "Outputs", "Gates", "Inputs", "Multi-Input", "Encoders", "Voltage Out", "Voltage In", "DC Motors", "BL DC Motors", "Links", "Buttons" };
@@ -571,18 +575,21 @@ namespace Phidgets2Prosim
                 catBtn.Text = cat;
                 catBtn.Tag  = cat;
                 catBtn.FlatStyle = FlatStyle.Flat;
-                catBtn.FlatAppearance.BorderSize = 0;
-                catBtn.BackColor = System.Drawing.Color.FromArgb(241, 245, 249);
+                catBtn.FlatAppearance.BorderSize = 1;
+                catBtn.FlatAppearance.BorderColor = System.Drawing.Color.FromArgb(226, 232, 240);
+                catBtn.BackColor = System.Drawing.Color.White;
                 catBtn.ForeColor = System.Drawing.Color.FromArgb(51, 65, 85);
                 catBtn.Font    = new System.Drawing.Font("Segoe UI", 8.5F, System.Drawing.FontStyle.Bold);
-                catBtn.Size    = new System.Drawing.Size(120, 34);
-                catBtn.Margin  = new System.Windows.Forms.Padding(4);
+                catBtn.AutoSize = true;
+                catBtn.AutoSizeMode = AutoSizeMode.GrowAndShrink;
+                catBtn.Padding = new System.Windows.Forms.Padding(8, 0, 8, 0);
+                catBtn.MinimumSize = new System.Drawing.Size(0, 30);
+                catBtn.Margin  = new System.Windows.Forms.Padding(0, 0, 6, 6);
                 this.flowCategories.Controls.Add(catBtn);
             }
 
-            categoriesCard.Controls.Add(this.flowCategories);
-            devicesLayout.Controls.Add(categoriesCard, 0, 0);
-            devicesLayout.SetColumnSpan(categoriesCard, 2);
+            devicesLayout.Controls.Add(this.flowCategories, 0, 0);
+            devicesLayout.SetColumnSpan(this.flowCategories, 2);
 
             // Left Col: Selection of current values
             Panel cardDeviceNav = new Panel();
@@ -607,8 +614,7 @@ namespace Phidgets2Prosim
             this.txtDeviceSearch.Margin = new Padding(0, 0, 0, 10);
             deviceNavLayout.Controls.Add(this.txtDeviceSearch, 0, 0);
 
-            this.lstDevices = new ListBox();
-            this.lstDevices.Font = new System.Drawing.Font("Segoe UI", 9F);
+            this.lstDevices = new DeviceGridList();
             this.lstDevices.Dock = DockStyle.Fill;
             this.lstDevices.Margin = new Padding(0, 0, 0, 10);
             deviceNavLayout.Controls.Add(this.lstDevices, 0, 1);
@@ -1101,19 +1107,21 @@ namespace Phidgets2Prosim
             specialLayout.RowStyles.Add(new RowStyle(SizeType.Absolute, 90F));
             specialLayout.RowStyles.Add(new RowStyle(SizeType.Percent, 100F));
 
-            // Tab buttons (same style as the I/O Mappings categories)
-            var tabsCard = new Panel();
-            tabsCard.BackColor = System.Drawing.Color.White;
-            tabsCard.Dock = DockStyle.Fill;
-            tabsCard.Margin = new Padding(0, 0, 0, 16);
-            StyleCard_Custom(tabsCard);
-
+            // Tab buttons (same style and fluid wrapping as the I/O Mappings categories, no container card)
             this.flowSpecialTabs = new FlowLayoutPanel();
             this.flowSpecialTabs.Dock = DockStyle.Fill;
-            this.flowSpecialTabs.Margin = new Padding(0);
+            this.flowSpecialTabs.BackColor = System.Drawing.Color.Transparent;
+            this.flowSpecialTabs.Margin = new Padding(0, 0, 0, 6);
             this.flowSpecialTabs.Padding = new Padding(0);
             this.flowSpecialTabs.FlowDirection = FlowDirection.LeftToRight;
             this.flowSpecialTabs.WrapContents = true;
+            this.flowSpecialTabs.Layout += (s, e) =>
+            {
+                int w = this.flowSpecialTabs.Width;
+                if (w <= 0) return;
+                int h = this.flowSpecialTabs.GetPreferredSize(new System.Drawing.Size(w, 0)).Height + this.flowSpecialTabs.Margin.Vertical;
+                if ((int)specialLayout.RowStyles[0].Height != h) specialLayout.RowStyles[0].Height = h;
+            };
 
             foreach (var tab in new[] { "Trim Wheel", "Parking Brake" })
             {
@@ -1121,16 +1129,19 @@ namespace Phidgets2Prosim
                 tabBtn.Text = tab;
                 tabBtn.Tag = tab;
                 tabBtn.FlatStyle = FlatStyle.Flat;
-                tabBtn.FlatAppearance.BorderSize = 0;
-                tabBtn.BackColor = System.Drawing.Color.FromArgb(241, 245, 249);
+                tabBtn.FlatAppearance.BorderSize = 1;
+                tabBtn.FlatAppearance.BorderColor = System.Drawing.Color.FromArgb(226, 232, 240);
+                tabBtn.BackColor = System.Drawing.Color.White;
                 tabBtn.ForeColor = System.Drawing.Color.FromArgb(51, 65, 85);
                 tabBtn.Font = new System.Drawing.Font("Segoe UI", 8.5F, System.Drawing.FontStyle.Bold);
-                tabBtn.Size = new System.Drawing.Size(120, 34);
-                tabBtn.Margin = new System.Windows.Forms.Padding(4);
+                tabBtn.AutoSize = true;
+                tabBtn.AutoSizeMode = AutoSizeMode.GrowAndShrink;
+                tabBtn.Padding = new System.Windows.Forms.Padding(8, 0, 8, 0);
+                tabBtn.MinimumSize = new System.Drawing.Size(0, 30);
+                tabBtn.Margin = new System.Windows.Forms.Padding(0, 0, 6, 6);
                 this.flowSpecialTabs.Controls.Add(tabBtn);
             }
-            tabsCard.Controls.Add(this.flowSpecialTabs);
-            specialLayout.Controls.Add(tabsCard, 0, 0);
+            specialLayout.Controls.Add(this.flowSpecialTabs, 0, 0);
 
             // Editor card
             Panel editorCard = new Panel();
@@ -1206,6 +1217,7 @@ namespace Phidgets2Prosim
             this.txtBrakeReleaseDelay = SpecialRow(this.pnlSpecialBrake, "Release Delay On (ms):", SpecialNud(0, 600000, 0, 10), y); y += 32;
             this.txtBrakeReleaseMaxTime = SpecialRow(this.pnlSpecialBrake, "Release Max Time On (ms):", SpecialNud(0, 600000, 0, 100), y);
             host.Controls.Add(this.pnlSpecialBrake);
+            FitEditorPanels(this.pnlSpecialTrim, this.pnlSpecialBrake); // keep the right-anchored fields inside the visible width
 
             // Buttons
             var btnLayout = new TableLayoutPanel();
@@ -1405,7 +1417,7 @@ namespace Phidgets2Prosim
 
         // (Devices Page Controls)
         private FlowLayoutPanel flowCategories;
-        private ListBox lstDevices;
+        private DeviceGridList lstDevices;
         private TextBox txtDeviceSearch;
         private Panel pnlDeviceEditorCard;
         private Button btnAddDevice;

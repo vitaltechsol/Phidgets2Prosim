@@ -42,10 +42,12 @@ namespace Phidgets2Prosim
 
             foreach (var cb in flowSpecialTabs.Controls.OfType<Button>())
             {
-                cb.BackColor = Color.FromArgb(241, 245, 249);
+                cb.BackColor = Color.White;
                 cb.ForeColor = Color.FromArgb(51, 65, 85);
+                cb.FlatAppearance.BorderColor = Color.FromArgb(226, 232, 240);
             }
             btn.BackColor = Color.FromArgb(59, 130, 246);
+            btn.FlatAppearance.BorderColor = Color.FromArgb(59, 130, 246);
             btn.ForeColor = Color.White;
 
             pnlSpecialTrim.Visible  = _activeSpecialTab == TrimTab;
