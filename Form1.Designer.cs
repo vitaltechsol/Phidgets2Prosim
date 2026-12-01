@@ -109,8 +109,8 @@ namespace Phidgets2Prosim
             // ── Form Main setup ─────────────────────────────────────────────
             this.AutoScaleDimensions = new System.Drawing.SizeF(6F, 13F);
             this.AutoScaleMode = System.Windows.Forms.AutoScaleMode.Font;
-            this.ClientSize = new System.Drawing.Size(1040, 760);
-            this.MinimumSize = new System.Drawing.Size(1000, 700);
+            this.ClientSize = new System.Drawing.Size(1024, 760);
+            this.MinimumSize = new System.Drawing.Size(1024, 700);
             this.Controls.Add(this.pnlMainContent);
             this.Controls.Add(this.pnlSidebar);
             this.Name = "Form1";
@@ -567,7 +567,7 @@ namespace Phidgets2Prosim
             };
 
             // Category filter buttons
-            string[] categories = { "Outputs", "Gates", "Inputs", "Multi-Input", "Encoders", "Voltage Out", "Voltage In", "DC Motors", "BL DC Motors", "Links", "Buttons" };
+            string[] categories = { "Outputs", "Gates", "Audio", "Inputs", "Multi-Input", "Encoders", "Voltage Out", "Voltage In", "DC Motors", "BL DC Motors", "Links", "Buttons" };
             foreach (var cat in categories)
             {
                 var catBtn = new Button();

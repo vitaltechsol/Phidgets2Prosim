@@ -279,6 +279,7 @@
             AddTelemetryChip("Inputs",    CountNonNull(_devices.Inputs));
             AddTelemetryChip("Multi-In",  CountNonNull(_devices.MultiInputs));
             AddTelemetryChip("Gates",     CountNonNull(_devices.Gates));
+            AddTelemetryChip("Audio",     CountNonNull(_devices.AudioOutputs));
             AddTelemetryChip("Encoders",  CountNonNull(_devices.Encoders));
             AddTelemetryChip("VoltOut",   CountNonNull(_devices.VoltageOutputs));
         }
@@ -292,8 +293,8 @@
 
             var p = new Panel
             {
-                Size      = new Size(118, 44),
-                Margin    = new Padding(0, 0, 8, 0),
+                Size      = new Size(110, 44),
+                Margin    = new Padding(0, 0, 6, 0),
                 BackColor = active ? Color.FromArgb(220, 252, 231) : Color.FromArgb(241, 245, 249)
             };
 
@@ -312,11 +313,11 @@
             p.Controls.Add(new Label
             {
                 Text      = count.ToString(),
-                Font      = new Font("Segoe UI", 13F, FontStyle.Bold),
+                Font      = new Font("Segoe UI", 12F, FontStyle.Bold),
                 ForeColor = active ? Color.FromArgb(22, 163, 74) : Color.FromArgb(148, 163, 184),
                 Location  = new Point(10, 6),
                 Size      = new Size(44, 28),
-                TextAlign = ContentAlignment.MiddleLeft
+                TextAlign = ContentAlignment.MiddleCenter
             });
 
             // Label on the right, two lines
@@ -669,6 +670,9 @@
                     case "Gates":
                         Fill(cfg.PhidgetsGateInstances, x => x.ProsimDataRef, x => BuildDeviceListLabel(x.Serial, x.HubPort, x.Channel, x.ProsimDataRef));
                         break;
+                    case "Audio":
+                        Fill(cfg.PhidgetsAudioInstances, x => x.ProsimDataRef, x => BuildDeviceListLabel(x.Serial, x.HubPort, x.Channel, x.ProsimDataRef));
+                        break;
                     case "Voltage Out":
                         Fill(cfg.PhidgetsVoltageOutputInstances, x => x.ProsimDataRef, x => BuildDeviceListLabel(x.Serial, x.HubPort, null, x.ProsimDataRef));
                         break;
@@ -757,20 +761,19 @@
 
             switch (item.Tag)
             {
+                case PhidgetsAudioInst a: // must precede PhidgetsOutputInst (base class)
+                    lblCardItemTitle.Text = "Edit Audio";
+                    SetHubAndPortChannel(a.Serial, a.HubPort, a.Channel, hubs);
+                    txtDeviceProsimRef.Text = a.ProsimDataRef ?? "";
+                    ShowAdvancedPanel(pnlAdvancedProperties_Outputs);
+                    LoadAudioFields(a);
+                    break;
                 case PhidgetsOutputInst o:
                     lblCardItemTitle.Text = "Edit Output";
                     SetHubAndPortChannel(o.Serial, o.HubPort, o.Channel, hubs);
                     txtDeviceProsimRef.Text = o.ProsimDataRef ?? "";
                     ShowAdvancedPanel(pnlAdvancedProperties_Outputs);
-                    txtOutputRefOff.Text  = o.ProsimDataRefOff ?? "";
-                    txtOutputRef2.Text    = ""; // ProsimDataRef2 is not on PhidgetsOutputInst
-                    txtOutputUserVar.Text = o.UserVariable      ?? "";
-                    chkOutputInverse.Checked      = o.Inverse == true;
-                    SetNud(txtOutputDelayOn, o.DelayOn ?? 0);
-                    SetNud(txtOutputMaxTimeOn, o.MaxTimeOn ?? 0);
-                    txtValueOn.Value  = ClampToRange((decimal)o.ValueOn, txtValueOn.Minimum, txtValueOn.Maximum);
-                    txtValueOff.Value = ClampToRange((decimal)o.ValueOff, txtValueOff.Minimum, txtValueOff.Maximum);
-                    txtValueDim.Value = ClampToRange((decimal)o.ValueDim, txtValueDim.Minimum, txtValueDim.Maximum);
+                    LoadOutputFields(o);
                     break;
                 case PhidgetsInputInst i:
                     lblCardItemTitle.Text = "Edit Input";
@@ -802,12 +805,7 @@
                     SetHubAndPortChannel(g.Serial, g.HubPort, g.Channel, hubs);
                     txtDeviceProsimRef.Text = g.ProsimDataRef ?? "";
                     ShowAdvancedPanel(pnlAdvancedProperties_Outputs);
-                    txtOutputRefOff.Text   = g.ProsimDataRefOff ?? "";
-                    txtOutputRef2.Text     = g.ProsimDataRef2 ?? "";
-                    cboGateOperator.Text   = string.Equals(g.Operator, "AND", StringComparison.OrdinalIgnoreCase) ? "AND" : "OR";
-                    chkOutputInverse.Checked = g.Inverse;
-                    SetNud(txtOutputDelayOn, g.DelayOn ?? 0);
-                    SetNud(txtOutputMaxTimeOn, g.MaxTimeOn ?? 0);
+                    LoadGateFields(g);
                     break;
                 case PhidgetsVoltageOutputInst v:
                     lblCardItemTitle.Text = "Edit Voltage Output";
@@ -875,9 +873,7 @@
             txtInputRef3.Text = "";
             txtInputUserVar.Text = "";
             txtEncoderScale.Value = 1;
-            txtOutputRefOff.Text = ""; txtOutputRef2.Text = ""; txtOutputUserVar.Text = ""; cboGateOperator.Text = "OR";
-            chkOutputInverse.Checked = false; txtOutputDelayOn.Value = 0; txtOutputMaxTimeOn.Value = 0;
-            txtValueOn.Value = 1; txtValueOff.Value = 0; txtValueDim.Value = 0.7M;
+            ResetOutputFields();
             txtButtonName.Text = "";
             ResetVoltageFields();
 
@@ -919,10 +915,11 @@
                 case "Inputs":
                 case "Multi-Input": refPrefixes = new[] { ProsimRefCatalog.Switches };   break;
                 case "Gates":     refPrefixes = new[] { ProsimRefCatalog.Gates };      break;
+                case "Audio":     refPrefixes = new[] { ProsimRefCatalog.Audio };      break;
                 case "Voltage In": refPrefixes = new[] { ProsimRefCatalog.Analog };    break;
             }
             txtDeviceProsimRef.Prefixes = refPrefixes;
-            if (_activeDeviceCategory == "Outputs" || _activeDeviceCategory == "Gates")
+            if (IsOutputCategory(_activeDeviceCategory))
                 txtOutputRefOff.Prefixes = txtOutputRef2.Prefixes = refPrefixes; // output panel is shared by both
             if (_activeDeviceCategory == LinkCategory) visible = false; // Links carry their own input + output hub selectors
             pnlGeneralProperties.Visible = visible;
@@ -1034,6 +1031,7 @@
                     break;
                 case "Outputs":
                 case "Gates":
+                case "Audio":
                     ShowAdvancedPanel(pnlAdvancedProperties_Outputs);
                     break;
                 case "Voltage Out":
@@ -1160,14 +1158,7 @@
                         cfg.PhidgetsOutputInstances = cfg.PhidgetsOutputInstances ?? new List<PhidgetsOutputInst>();
                         var o = EditTarget(cfg.PhidgetsOutputInstances, idx, out at, out isNew);
                         o.Serial = serial; o.HubPort = hubPort; o.Channel = channel; o.ProsimDataRef = prosimRef;
-                        o.ProsimDataRefOff = txtOutputRefOff.Text.NullIfEmpty();
-                        o.UserVariable     = txtOutputUserVar.Text.NullIfEmpty();
-                        o.Inverse          = chkOutputInverse.Checked ? (bool?)true : null;
-                        o.DelayOn          = txtOutputDelayOn.Value > 0 ? (int?)((int)txtOutputDelayOn.Value) : null;
-                        o.MaxTimeOn        = txtOutputMaxTimeOn.Value > 0 ? (int?)((int)txtOutputMaxTimeOn.Value) : null;
-                        o.ValueOn  = (double)txtValueOn.Value;
-                        o.ValueOff = (double)txtValueOff.Value;
-                        o.ValueDim = (double)txtValueDim.Value;
+                        ReadOutputFields(o);
                         break;
                     }
                     case "Inputs":
@@ -1195,12 +1186,15 @@
                         cfg.PhidgetsGateInstances = cfg.PhidgetsGateInstances ?? new List<PhidgetsGateInst>();
                         var g = EditTarget(cfg.PhidgetsGateInstances, idx, out at, out isNew);
                         g.Serial = serial; g.HubPort = hubPort; g.Channel = channel; g.ProsimDataRef = prosimRef;
-                        g.ProsimDataRefOff = txtOutputRefOff.Text.NullIfEmpty();
-                        g.ProsimDataRef2   = txtOutputRef2.Text.NullIfEmpty();
-                        g.Operator         = g.ProsimDataRef2 != null && cboGateOperator.Text == "AND" ? "AND" : "OR";
-                        g.Inverse          = chkOutputInverse.Checked;
-                        g.DelayOn          = txtOutputDelayOn.Value > 0 ? (int?)((int)txtOutputDelayOn.Value) : null;
-                        g.MaxTimeOn        = txtOutputMaxTimeOn.Value > 0 ? (int?)((int)txtOutputMaxTimeOn.Value) : null;
+                        ReadGateFields(g);
+                        break;
+                    }
+                    case "Audio":
+                    {
+                        cfg.PhidgetsAudioInstances = cfg.PhidgetsAudioInstances ?? new List<PhidgetsAudioInst>();
+                        var a = EditTarget(cfg.PhidgetsAudioInstances, idx, out at, out isNew);
+                        a.Serial = serial; a.HubPort = hubPort; a.Channel = channel; a.ProsimDataRef = prosimRef;
+                        ReadAudioFields(a);
                         break;
                     }
                     case "Buttons":
@@ -1268,6 +1262,7 @@
                     case "Inputs":      Remove(cfg.PhidgetsInputInstances); break;
                     case "Encoders":    Remove(cfg.PhidgetsEncoderInstances); break;
                     case "Gates":       Remove(cfg.PhidgetsGateInstances); break;
+                    case "Audio":       Remove(cfg.PhidgetsAudioInstances); break;
                     case "Buttons":     Remove(cfg.PhidgetsButtonInstances); break;
                     case LinkCategory:  Remove(cfg.PhidgetsLinkInstances); break;
                     case BldcMotorCategory: Remove(cfg.PhidgetsBLDCMotorInstances); break;

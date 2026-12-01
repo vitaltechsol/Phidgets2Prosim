@@ -16,6 +16,7 @@ namespace Phidgets2Prosim
 
         public PhidgetsOutput[]        Outputs       { get; } = new PhidgetsOutput[360];
         public PhidgetsOutput[]        Gates         { get; } = new PhidgetsOutput[360];
+        public PhidgetsOutput[]        AudioOutputs  { get; } = new PhidgetsOutput[360];
         public PhidgetsInput[]         Inputs        { get; } = new PhidgetsInput[360];
         public PhidgetsMultiInput[]    MultiInputs   { get; } = new PhidgetsMultiInput[360];
         public PhidgetsVoltageInput[]  VoltageInputs { get; } = new PhidgetsVoltageInput[360];
@@ -228,20 +229,21 @@ namespace Phidgets2Prosim
         private void LoadAudioOutputs(Config config)
         {
             if (config?.PhidgetsAudioInstances == null) return;
-            // Audio outputs share the Outputs array starting from index 0 of the audio list
+            // Audio has its own array so it never overwrites regular outputs
             int idx = 0;
             foreach (var inst in config.PhidgetsAudioInstances)
             {
                 try
                 {
-                    Outputs[idx] = new PhidgetsOutput(
+                    AudioOutputs[idx] = new PhidgetsOutput(
                         inst.Serial, inst.HubPort, inst.Channel,
                         "system.audio." + inst.ProsimDataRef, _connection, false,
                         inst.ProsimDataRefOff != null ? "system.audio." + inst.ProsimDataRefOff : null);
-                    Outputs[idx].ErrorLog += RaiseError;
-                    Outputs[idx].InfoLog  += RaiseInfo;
-                    if (inst.DelayOn   != null && inst.DelayOn   > 0) Outputs[idx].Delay     = (int)inst.DelayOn;
-                    if (inst.MaxTimeOn != null && inst.MaxTimeOn > 0) Outputs[idx].MaxTimeOn = (int)inst.MaxTimeOn;
+                    AudioOutputs[idx].ErrorLog += RaiseError;
+                    AudioOutputs[idx].InfoLog  += RaiseInfo;
+                    if (inst.Inverse == true)                         AudioOutputs[idx].Inverse   = true;
+                    if (inst.DelayOn   != null && inst.DelayOn   > 0) AudioOutputs[idx].Delay     = (int)inst.DelayOn;
+                    if (inst.MaxTimeOn != null && inst.MaxTimeOn > 0) AudioOutputs[idx].MaxTimeOn = (int)inst.MaxTimeOn;
                 }
                 catch (Exception ex) { RaiseError("Error loading audio config: " + ex.Message); }
                 idx++;

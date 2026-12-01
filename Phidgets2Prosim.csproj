@@ -115,6 +115,9 @@
     <Compile Include="VoltagePreviewUI.cs">
       <SubType>Form</SubType>
     </Compile>
+    <Compile Include="OutputEditorUI.cs">
+      <SubType>Form</SubType>
+    </Compile>
     <Compile Include="OutputTestUI.cs">
       <SubType>Form</SubType>
     </Compile>

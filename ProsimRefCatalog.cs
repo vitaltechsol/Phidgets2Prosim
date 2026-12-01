@@ -28,6 +28,7 @@ namespace Phidgets2Prosim
         public const string Indicators = "system.indicators.";   // Outputs
         public const string Switches   = "system.switches.";     // Inputs
         public const string Gates      = "system.gates.";        // Gates
+        public const string Audio      = "system.audio.";        // Audio
         public const string Analog     = "system.analog.";       // Voltage In
         public const string Gauges     = "system.gauge.";        // Voltage Out, motor targets
 
