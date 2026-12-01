@@ -29,6 +29,7 @@
         private List<DiscoveredHubInfo> _discoveredHubs = new List<DiscoveredHubInfo>();
         private bool _isLoadingHubsGrid = false;
         private object _currentEditingDeviceTag = null;
+        private readonly UiLog _log = new UiLog();   // created first: services log into it before the controls exist
 
         // ── Constructor ──────────────────────────────────────────────────────────
         public Form1()
@@ -55,6 +56,7 @@
 
             ProsimRefCatalog.LoadCache(); // offline suggestions until ProSim connects and refreshes the list
             InitializeComponent();
+            _log.Attach(txtLog);
             this.Icon = Properties.Resources.ph2pr;
             // Voltage In: picking a DataRef whose description ends in "[0 - 1024]" sets the curve's max output to 1024
             txtDeviceProsimRef.RefPicked += (box, r) =>
@@ -76,8 +78,8 @@
             btnNavSettings.Click  += (s, e) => ShowPage(pnlPageSettings,  btnNavSettings);
 
             // Wire log buttons
-            btnLogClear.Click += BtnLogClear_Click;
-            btnLogOk.Click    += BtnLogOk_Click;
+            btnLogClear.Click += (s, e) => _log.Clear();
+            btnLogOk.Click    += (s, e) => _log.ResetErrorColor();
 
             // Wire Dashboard – ProSim connection
             btnSaveProsimIP.Click    += BtnSaveProsimIP_Click;
@@ -332,31 +334,8 @@
         }
 
         // ── Logging ────────────────────────────────────────────────────────────────
-        private void DisplayErrorLog(string message)
-        {
-            FileLogger.LogError(message);
-            if (txtLog.InvokeRequired) { txtLog.Invoke(new Action(() => DisplayErrorLog(message))); return; }
-            txtLog.ForeColor = Color.FromArgb(239, 68, 68);
-            txtLog.AppendText(DateTime.Now.ToLongTimeString() + " - ** ERROR ** : " + message + Environment.NewLine);
-        }
-
-        private void DisplayInfoLog(string message)
-        {
-            FileLogger.LogInfo(message);
-            if (txtLog.InvokeRequired) { txtLog.Invoke(new Action(() => DisplayInfoLog(message))); return; }
-            txtLog.AppendText(DateTime.Now.ToLongTimeString() + ": " + message + Environment.NewLine);
-        }
-
-        private void BtnLogClear_Click(object sender, EventArgs e)
-        {
-            txtLog.ForeColor = Color.FromArgb(14, 165, 233);
-            txtLog.Text = string.Empty;
-        }
-
-        private void BtnLogOk_Click(object sender, EventArgs e)
-        {
-            txtLog.ForeColor = Color.FromArgb(14, 165, 233);
-        }
+        private void DisplayErrorLog(string message) => _log.Error(message);
+        private void DisplayInfoLog(string message)  => _log.Info(message);
 
         // ── Form lifecycle ────────────────────────────────────────────────────────
         private void Form1_Load_1(object sender, EventArgs e) { /* layout already handled */ }
@@ -445,6 +424,7 @@
         {
             _devices.UnloadInputDevices();
             _devices.UnloadLinks();
+            _log.Dispose();
             Debug.WriteLine("closed");
         }
 
