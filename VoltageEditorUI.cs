@@ -18,8 +18,6 @@ namespace Phidgets2Prosim
             public int Interval;
         }
 
-        private Dictionary<Control, int> _voltageOrigTop;
-
         private static void SetNud(NumericUpDown nud, double value)
         {
             decimal v = (decimal)value;
@@ -40,27 +38,17 @@ namespace Phidgets2Prosim
             return true;
         }
 
-        // Show only the rows that apply to Voltage Out or Voltage In and close the gaps
+        // Voltage In and Voltage Out share one grid: show only the rows of the active category (rows close up by themselves)
         private void ReflowVoltageFields(bool isOutput)
         {
-            var controls = pnlAdvancedProperties_Voltages.Controls.Cast<Control>().ToList();
-            if (_voltageOrigTop == null) _voltageOrigTop = controls.ToDictionary(c => c, c => c.Top);
+            foreach (var c in new Control[] { txtVoltageMinChange, txtVoltageMax, chkVoltageUseRange, cboVoltageInterpolation, curveEditor,
+                                              sectionVoltagePreview, btnVoltagePreview, lblVoltagePreviewStatus })
+                gridVoltage.SetVisible(c, !isOutput);
+            // the power exponent only applies to Curve mode
+            gridVoltage.SetVisible(txtVoltageCurvePower, !isOutput && cboVoltageInterpolation.Text == "Curve");
 
-            string show = isOutput ? "out" : "in";
-            foreach (var c in controls)
-                c.Visible = c.Tag == null || (string)c.Tag == show
-                    || ((string)c.Tag == "in-curve" && !isOutput && cboVoltageInterpolation.Text == "Curve");
-
-            // original rows are 30px apart; control tops are offset by 2-5px, so bucket by (top - 2) / 30
-            // a tall control (curve editor, preview) takes as many 30px rows as it needs
-            int newRow = 0;
-            foreach (var group in controls.GroupBy(c => (_voltageOrigTop[c] - 2) / 30).OrderBy(g => g.Key))
-            {
-                var visible = group.Where(c => c.Visible).ToList();
-                if (visible.Count == 0) continue;
-                foreach (var c in group) c.Top = _voltageOrigTop[c] + (newRow - group.Key) * 30;
-                newRow += Math.Max(1, visible.Max(c => (int)Math.Ceiling((c.Height + 3) / 30.0)));
-            }
+            foreach (var c in new Control[] { txtVoltageScale, txtVoltageOffset, txtVoltageAmplitude, chkVoltageWrap360, chkVoltageUseSinCos })
+                gridVoltage.SetVisible(c, isOutput);
         }
 
         private bool _voltageMaxLoading;

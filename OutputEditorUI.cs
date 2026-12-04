@@ -7,8 +7,6 @@ namespace Phidgets2Prosim
     // Outputs / Gates / Audio editor fields (one shared panel; the fields shown depend on the category)
     public partial class Form1
     {
-        private Label lblUVar, lblOp, lblR2G, lblVOn, lblVOff, lblVDim;
-
         private static bool IsOutputCategory(string category) =>
             category == "Outputs" || category == "Gates" || category == "Audio";
 
@@ -91,40 +89,18 @@ namespace Phidgets2Prosim
 
         // ── Layout ───────────────────────────────────────────────────────────────
 
-        // Outputs and Gates share one panel; show only the fields each type actually supports and close the gaps.
-        // (Audio uses the Outputs layout.)
-        private void ApplyOutputFieldVisibility(bool gate)
+        // Outputs and Gates share one panel; show only the fields each type actually supports (rows close up by themselves).
+        // Audio has no user variable and no on/off/dim brightness (they are not read or saved for it).
+        private void ApplyOutputFieldVisibility(bool gate, bool audio)
         {
-            lblUVar.Visible = txtOutputUserVar.Visible = !gate;
-            lblVOn.Visible = txtValueOn.Visible = lblVOff.Visible = txtValueOff.Visible = lblVDim.Visible = txtValueDim.Visible = !gate;
-            lblOp.Visible = cboGateOperator.Visible = lblR2G.Visible = txtOutputRef2.Visible = gate;
-
-            int y = 120; // first row after "Inactive Trigger Ref"
-            void Row(Label lbl, params Control[] ctrls)
-            {
-                lbl.Top = y + 3;
-                foreach (var c in ctrls) c.Top = y + 2;
-                y += 30;
-            }
-            if (gate)
-            {
-                Row(lblR2G, txtOutputRef2);
-                Row(lblOp, cboGateOperator);
-            }
-            else
-            {
-                Row(lblUVar, txtOutputUserVar);
-                lblVOn.Top = y + 3; txtValueOn.Top = y + 2;
-                lblVOff.Top = y + 3; txtValueOff.Top = y + 2;
-                lblVDim.Top = y + 3; txtValueDim.Top = y + 2;
-                y += 30;
-            }
-            if (btnOutputTest != null)
-            {
-                btnOutputTest.Top = y + 10;
-                lblOutputTestStatus.Top = y + 46;
-                pnlAdvancedProperties_Outputs.Controls.OfType<Label>().First(l => l.Text == "Test (not saved):").Top = y + 16;
-            }
+            bool plainOutput = !gate && !audio;
+            gridOutputs.SetVisible(txtOutputUserVar, plainOutput);
+            sectionOutputBrightness.Visible = plainOutput;
+            gridOutputs.SetVisible(txtValueOn, plainOutput);
+            gridOutputs.SetVisible(txtValueOff, plainOutput);
+            gridOutputs.SetVisible(txtValueDim, plainOutput);
+            gridOutputs.SetVisible(cboGateOperator, gate);
+            gridOutputs.SetVisible(txtOutputRef2, gate);
         }
     }
 }

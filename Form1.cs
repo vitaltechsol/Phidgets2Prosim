@@ -77,6 +77,10 @@
             WireSpecialPage();
             btnNavSettings.Click  += (s, e) => ShowPage(pnlPageSettings,  btnNavSettings);
 
+            // The sidebar shows the ProSim status on every page: mirror the dashboard label
+            connectionStatusLabel.TextChanged      += (s, e) => lblSidebarStatus.Text = connectionStatusLabel.Text;
+            connectionStatusLabel.ForeColorChanged += (s, e) => lblSidebarStatus.ForeColor = connectionStatusLabel.ForeColor;
+
             // Wire log buttons
             btnLogClear.Click += (s, e) => _log.Clear();
             btnLogOk.Click    += (s, e) => _log.ResetErrorColor();
@@ -106,6 +110,10 @@
             btnDeleteDevice.Click += BtnDeleteDevice_Click;
             btnSaveDevice.Click   += BtnSaveDevice_Click;
             txtDeviceSearch.TextChanged += TxtDeviceSearch_TextChanged;
+            txtDeviceSearch.HandleCreated += (s, e) => SendMessage(txtDeviceSearch.Handle, EM_SETCUEBANNER, (IntPtr)1, "Search mappings…");
+            txtDeviceSearch.KeyDown += (s, e) => { if (e.KeyCode == Keys.Escape) { txtDeviceSearch.Clear(); e.SuppressKeyPress = true; } };
+            lstDevices.KeyDown += (s, e) => { if (e.KeyCode == Keys.Delete) { BtnDeleteDevice_Click(s, EventArgs.Empty); e.Handled = true; } };
+            UpdateEditorButtons();
             InitMultiInputEditor();
 
             // Show Dashboard first
@@ -113,9 +121,9 @@
         }
 
         // ── Navigation ────────────────────────────────────────────────────────────
-        private Button _activeNavBtn = null;
+        private ModernButton _activeNavBtn = null;
 
-        private void ShowPage(Panel page, Button navBtn)
+        private void ShowPage(Panel page, ModernButton navBtn)
         {
             // Hide all pages
             pnlPageDashboard.Visible = false;
@@ -124,21 +132,8 @@
             pnlPageSpecial.Visible   = false;
             pnlPageSettings.Visible  = false;
 
-            // Reset nav button colours
-            var inactiveColor = Color.FromArgb(24, 28, 36);
-            var activeColor   = Color.FromArgb(51, 65, 85);
-            foreach (Control c in pnlSidebar.Controls)
-            {
-                if (c is Button b)
-                {
-                    b.BackColor = inactiveColor;
-                    b.ForeColor = Color.FromArgb(148, 163, 184);
-                }
-            }
-
             // Highlight active nav button
-            navBtn.BackColor = activeColor;
-            navBtn.ForeColor = Color.White;
+            Theme.Select(pnlSidebar, navBtn);
             _activeNavBtn = navBtn;
 
             page.Visible = true;
@@ -176,6 +171,7 @@
             connectionStatusLabel.Text = "● CONNECTING TO " + ip;
             connectionStatusLabel.ForeColor = Color.FromArgb(14, 165, 233);
             btnConnectProsim.Text = "Connecting...";
+            btnConnectProsim.Kind = ButtonKind.Primary;
             btnConnectProsim.Enabled = false;
             _ = _prosim.ConnectAsync(ip);
         }
@@ -238,7 +234,7 @@
             {
                 UpdatePauseLabel();
                 btnConnectProsim.Text = "Disconnect";
-                btnConnectProsim.BackColor = Color.FromArgb(239, 68, 68);
+                btnConnectProsim.Kind = ButtonKind.Danger;
                 btnConnectProsim.Enabled = true;
             }
             else
@@ -247,7 +243,7 @@
                 connectionStatusLabel.Text      = "● DISCONNECTED";
                 connectionStatusLabel.ForeColor = Color.FromArgb(239, 68, 68);
                 btnConnectProsim.Text = "Connect";
-                btnConnectProsim.BackColor = Color.FromArgb(16, 185, 129);
+                btnConnectProsim.Kind = ButtonKind.Primary;
                 btnConnectProsim.Enabled = true;
                 UpdateTelemetryPanel();
             }
@@ -274,65 +270,26 @@
         private void UpdateTelemetryPanel()
         {
             if (flowTelemetry.InvokeRequired) { flowTelemetry.Invoke(new Action(UpdateTelemetryPanel)); return; }
+            flowTelemetry.SuspendLayout();
             flowTelemetry.Controls.Clear();
             AddTelemetryChip("Outputs",   CountNonNull(_devices.Outputs));
-            AddTelemetryChip("Inputs",    CountNonNull(_devices.Inputs));
-            AddTelemetryChip("Multi-In",  CountNonNull(_devices.MultiInputs));
             AddTelemetryChip("Gates",     CountNonNull(_devices.Gates));
             AddTelemetryChip("Audio",     CountNonNull(_devices.AudioOutputs));
+            AddTelemetryChip("Inputs",    CountNonNull(_devices.Inputs));
+            AddTelemetryChip("Multi-In",  CountNonNull(_devices.MultiInputs));
             AddTelemetryChip("Encoders",  CountNonNull(_devices.Encoders));
-            AddTelemetryChip("VoltOut",   CountNonNull(_devices.VoltageOutputs));
+            AddTelemetryChip("Volt Out",  CountNonNull(_devices.VoltageOutputs));
+            AddTelemetryChip("Volt In",   CountNonNull(_devices.VoltageInputs));
+            AddTelemetryChip("DC",        CountNonNull(_devices.DCMotors));
+            AddTelemetryChip("BLDC",      CountNonNull(_devices.BLDCMotors));
+            AddTelemetryChip("Links",     _devices.Links.Count);
+            AddTelemetryChip("Buttons",   _devices.Buttons.Count);
+            flowTelemetry.ResumeLayout(true);
         }
 
         private int CountNonNull<T>(T[] arr) => arr.Count(x => x != null);
 
-        private void AddTelemetryChip(string label, int count)
-        {
-            // Compact horizontal chip: [COUNT  label] — fits in the single-row stats bar
-            bool active = count > 0;
-
-            var p = new Panel
-            {
-                Size      = new Size(110, 44),
-                Margin    = new Padding(0, 0, 6, 0),
-                BackColor = active ? Color.FromArgb(220, 252, 231) : Color.FromArgb(241, 245, 249)
-            };
-
-            // Rounded feel via border
-            p.Paint += (s, e) =>
-            {
-                using (var pen = new System.Drawing.Pen(active
-                    ? Color.FromArgb(167, 243, 208)
-                    : Color.FromArgb(226, 232, 240), 1))
-                {
-                    e.Graphics.DrawRectangle(pen, 0, 0, p.Width - 1, p.Height - 1);
-                }
-            };
-
-            // Big count on the left
-            p.Controls.Add(new Label
-            {
-                Text      = count.ToString(),
-                Font      = new Font("Segoe UI", 12F, FontStyle.Bold),
-                ForeColor = active ? Color.FromArgb(22, 163, 74) : Color.FromArgb(148, 163, 184),
-                Location  = new Point(10, 6),
-                Size      = new Size(44, 28),
-                TextAlign = ContentAlignment.MiddleCenter
-            });
-
-            // Label on the right, two lines
-            p.Controls.Add(new Label
-            {
-                Text      = label,
-                Font      = new Font("Segoe UI", 7.5F, FontStyle.Bold),
-                ForeColor = Color.FromArgb(71, 85, 105),
-                Location  = new Point(52, 14),
-                Size      = new Size(60, 16),
-                TextAlign = ContentAlignment.MiddleLeft
-            });
-
-            flowTelemetry.Controls.Add(p);
-        }
+        private void AddTelemetryChip(string label, int count) => flowTelemetry.Controls.Add(new StatChip(label, count));
 
         // ── Logging ────────────────────────────────────────────────────────────────
         private void DisplayErrorLog(string message) => _log.Error(message);
@@ -386,7 +343,7 @@
                             BeginInvoke(new Action(() =>
                             {
                                 btnConnectProsim.Text = "Connect";
-                                btnConnectProsim.BackColor = Color.FromArgb(16, 185, 129);
+                                btnConnectProsim.Kind = ButtonKind.Primary;
                                 btnConnectProsim.Enabled = true;
                             }));
                     }
@@ -537,7 +494,7 @@
 
             UpdateDiscoveredHubsDisplay();
             btnScan.Enabled = true;
-            btnScan.Text = "Scan Network";
+            btnScan.Text = "Scan network";
         }
 
         private void UpdateDiscoveredHubsDisplay()
@@ -622,17 +579,16 @@
             if (!(sender is Button btn)) return;
             _activeDeviceCategory = btn.Tag?.ToString() ?? btn.Text;
 
-            // Highlight active category
-            foreach (Control c in flowCategories.Controls)
-                if (c is Button cb) { { cb.BackColor = Color.White; cb.ForeColor = Color.FromArgb(51, 65, 85); cb.FlatAppearance.BorderColor = Color.FromArgb(226, 232, 240); } }
-            btn.BackColor = Color.FromArgb(59, 130, 246);
-            btn.FlatAppearance.BorderColor = Color.FromArgb(59, 130, 246);
-            btn.ForeColor = Color.White;
+            PausePainting(pnlPageDevices, () =>
+            {
+                // Highlight active category
+                Theme.Select(flowCategories, btn);
 
-            LoadDeviceListForCategory(_activeDeviceCategory);
+                LoadDeviceListForCategory(_activeDeviceCategory);
 
-            // Every category opens on the empty "new instance" form
-            BtnAddDevice_Click(this, EventArgs.Empty);
+                // Every category opens on the empty "new instance" form
+                BtnAddDevice_Click(this, EventArgs.Empty);
+            });
         }
 
         private void LoadDeviceListForCategory(string category)
@@ -695,8 +651,59 @@
                         Fill(cfg.PhidgetsButtonInstances, x => x.Name, x => BuildDeviceListLabel(x.Serial, x.HubPort, x.Channel, x.Name));
                         break;
                 }
+
+                int n = lstDevices.Items.Count;
+                lblDeviceCount.Text = n > 0 ? n + (n == 1 ? " mapping" : " mappings")
+                    : search != "" ? "No matches" : "No mappings yet. Fill in the form and Save.";
             }
             catch (Exception ex) { DisplayErrorLog("Error loading device list: " + ex.Message); }
+        }
+
+        // Editor titles use the singular ("New Output", not "New Outputs")
+        private static string CategoryNoun(string category)
+        {
+            switch (category)
+            {
+                case "Outputs":       return "Output";
+                case "Gates":         return "Gate";
+                case "Inputs":        return "Input";
+                case "Encoders":      return "Encoder";
+                case "DC Motors":     return "DC Motor";
+                case "BL DC Motors":  return "BL DC Motor";
+                case "Links":         return "Link";
+                case "Buttons":       return "Button";
+                default:              return category; // Audio, Multi-Input, Voltage Out/In
+            }
+        }
+
+        // Delete only makes sense while a saved mapping is selected
+        private void UpdateEditorButtons()
+        {
+            btnDeleteDevice.Enabled = lstDevices.SelectedItem is DeviceListItem;
+        }
+
+        private void ShowEditorStatus(string text, bool ok = true)
+        {
+            if (InvokeRequired) { BeginInvoke(new Action(() => ShowEditorStatus(text, ok))); return; }
+            Theme.Flash(lblEditorStatus, text, ok ? Theme.Success : Theme.Danger);
+        }
+
+        private void ShowSpecialStatus(string text, bool ok = true)
+        {
+            if (InvokeRequired) { BeginInvoke(new Action(() => ShowSpecialStatus(text, ok))); return; }
+            Theme.Flash(lblSpecialStatus, text, ok ? Theme.Success : Theme.Danger);
+        }
+
+        // Ctrl+S saves and Ctrl+N starts a new mapping on the page that is showing
+        protected override bool ProcessCmdKey(ref Message msg, Keys keyData)
+        {
+            if (keyData == (Keys.Control | Keys.S))
+            {
+                if (pnlPageDevices.Visible) { btnSaveDevice.Focus(); btnSaveDevice.PerformClick(); return true; } // Focus() commits a half-typed number first
+                if (pnlPageSpecial.Visible) { btnSaveSpecial.Focus(); btnSaveSpecial.PerformClick(); return true; }
+            }
+            if (keyData == (Keys.Control | Keys.N) && pnlPageDevices.Visible) { btnAddDevice.PerformClick(); return true; }
+            return base.ProcessCmdKey(ref msg, keyData);
         }
 
         private static string x_Short(int serial) => serial == 0 ? "?" : serial.ToString();
@@ -722,6 +729,7 @@
         private void LstDevices_SelectedIndexChanged(object sender, EventArgs e)
         {
             LoadSelectedDeviceEditor();
+            UpdateEditorButtons();
         }
 
         [System.Runtime.InteropServices.DllImport("user32.dll")]
@@ -736,19 +744,25 @@
         {
             if (_loadingEditor || !(lstDevices.SelectedItem is DeviceListItem item)) return;
             _loadingEditor = true;
-            bool paused = pnlDeviceEditorCard.IsHandleCreated;
-            if (paused) SendMessage(pnlDeviceEditorCard.Handle, WM_SETREDRAW, IntPtr.Zero, IntPtr.Zero);
-            pnlDeviceEditorCard.SuspendLayout();
-            try { LoadDeviceEditorFromItem(item); }
+            try { PausePainting(pnlDeviceEditorCard, () => LoadDeviceEditorFromItem(item)); }
+            finally { _loadingEditor = false; }
+        }
+
+        // Runs `work` with painting and layout of `c` suspended, then repaints once: no half-built forms flash by.
+        // Nested calls on the same control only pause once (the outermost one resumes).
+        private readonly HashSet<Control> _paintPaused = new HashSet<Control>();
+        private void PausePainting(Control c, Action work)
+        {
+            if (!c.IsHandleCreated || !_paintPaused.Add(c)) { work(); return; }
+            SendMessage(c.Handle, WM_SETREDRAW, IntPtr.Zero, IntPtr.Zero);
+            c.SuspendLayout();
+            try { work(); }
             finally
             {
-                pnlDeviceEditorCard.ResumeLayout(true);
-                if (paused)
-                {
-                    SendMessage(pnlDeviceEditorCard.Handle, WM_SETREDRAW, (IntPtr)1, IntPtr.Zero);
-                    pnlDeviceEditorCard.Invalidate(true);
-                }
-                _loadingEditor = false;
+                _paintPaused.Remove(c);
+                c.ResumeLayout(true);
+                SendMessage(c.Handle, WM_SETREDRAW, (IntPtr)1, IntPtr.Zero);
+                c.Invalidate(true);
             }
         }
 
@@ -840,22 +854,36 @@
             }
         }
 
+        // Every type-specific block of the editor; exactly one is visible at a time
+        private IEnumerable<Panel> EditorPanels()
+        {
+            yield return pnlAdvancedProperties_Inputs;
+            yield return pnlAdvancedProperties_MultiInputs;
+            yield return pnlAdvancedProperties_Outputs;
+            yield return pnlAdvancedProperties_Voltages;
+            yield return pnlAdvancedProperties_Simple;
+            yield return pnlAdvancedProperties_DCMotors;
+            yield return pnlAdvancedProperties_BLDCMotors;
+            yield return pnlAdvancedProperties_Links;
+        }
+
+        private void ShowEditorPanel(Panel panel)
+        {
+            foreach (var p in EditorPanels())
+                if (p != null) p.Visible = ReferenceEquals(p, panel);
+        }
+
         private void ShowAdvancedPanel(Panel panel)
         {
             SetGeneralPropertiesVisibility(true);
-            pnlAdvancedProperties_Inputs.Visible   = panel == pnlAdvancedProperties_Inputs;
-            pnlAdvancedProperties_MultiInputs.Visible = panel == pnlAdvancedProperties_MultiInputs;
-            pnlAdvancedProperties_Outputs.Visible  = panel == pnlAdvancedProperties_Outputs;
-            pnlAdvancedProperties_Motors.Visible   = panel == pnlAdvancedProperties_Motors;
-            pnlAdvancedProperties_Voltages.Visible = panel == pnlAdvancedProperties_Voltages;
-            pnlAdvancedProperties_Simple.Visible   = panel == pnlAdvancedProperties_Simple;
+            ShowEditorPanel(panel);
             if (panel == pnlAdvancedProperties_Voltages) ReflowVoltageFields(_activeDeviceCategory == "Voltage Out");
-            if (panel == pnlAdvancedProperties_Outputs) ApplyOutputFieldVisibility(_activeDeviceCategory == "Gates");
-            lblEncoderScale.Visible = txtEncoderScale.Visible = _activeDeviceCategory == "Encoders";
-            lblButtonName.Visible   = txtButtonName.Visible   = _activeDeviceCategory == "Buttons";
-            if (pnlAdvancedProperties_DCMotors != null) pnlAdvancedProperties_DCMotors.Visible = false;
-            if (pnlAdvancedProperties_BLDCMotors != null) pnlAdvancedProperties_BLDCMotors.Visible = false;
-            btnSaveDevice.Visible = true;
+            if (panel == pnlAdvancedProperties_Outputs) ApplyOutputFieldVisibility(_activeDeviceCategory == "Gates", _activeDeviceCategory == "Audio");
+            if (panel == pnlAdvancedProperties_Simple)
+            {
+                gridSimple.SetVisible(txtEncoderScale, _activeDeviceCategory == "Encoders");
+                gridSimple.SetVisible(txtButtonName, _activeDeviceCategory == "Buttons");
+            }
         }
 
         private void ClearDeviceEditor()
@@ -877,18 +905,10 @@
             txtButtonName.Text = "";
             ResetVoltageFields();
 
-            _suppressMultiChannelsChange = true;
-            for (int i = 0; i < clbMultiChannels.Items.Count; i++)
-                clbMultiChannels.SetItemChecked(i, false);
-            _suppressMultiChannelsChange = false;
+            clbMultiChannels.ClearAll();
             dgvMultiMappings.Rows.Clear();
 
-            pnlAdvancedProperties_Inputs.Visible   = false;
-            pnlAdvancedProperties_MultiInputs.Visible = false;
-            pnlAdvancedProperties_Outputs.Visible  = false;
-            pnlAdvancedProperties_Motors.Visible   = false;
-            pnlAdvancedProperties_Voltages.Visible = false;
-            pnlAdvancedProperties_Simple.Visible   = false;
+            ShowEditorPanel(null);
             ResetDcMotorEditor();
             ResetBldcMotorEditor();
             ResetLinkEditor();
@@ -930,61 +950,9 @@
                             && _activeDeviceCategory != "Multi-Input";
             bool showRef = !isMotor;
 
-            // controls: 0 lblHub, 1 hub, 2 lblPort, 3 port+channel cell, 4 lblRef, 5 ref
-            var c = pnlGeneralProperties.Controls;
-            int y = 0;
-            void Place(int labelIdx, int inputIdx, bool show)
-            {
-                c[labelIdx].Visible = c[inputIdx].Visible = show;
-                if (!show) return;
-                c[labelIdx].Top = y + 5;
-                c[inputIdx].Top = y + 2;
-                y += 30;
-            }
-            Place(0, 1, true);
-            Place(2, 3, true);
-            // hub port and channel share one line; hide the channel part for types that don't use it
-            var cell = (TableLayoutPanel)c[3];
-            cell.Controls[1].Visible = cell.Controls[2].Visible = showChannel;
-            cell.ColumnStyles[2].Width = showChannel ? 80F : 0F;
-            Place(4, 5, showRef);
-
-            var layout = pnlGeneralProperties.Parent as TableLayoutPanel;
-            if (layout == null) return;
-            int row = layout.GetRow(pnlGeneralProperties);
-            layout.RowStyles[row].SizeType = SizeType.Absolute;
-            layout.RowStyles[row].Height = visible ? y + 10 : 0F;
-        }
-
-        // One-line "hub port | Channel | channel" cell. A TableLayoutPanel so it keeps its layout when the form is resized:
-        // the port box takes the spare width, the channel box stays a fixed size at the right.
-        // The "Channel" label is Controls[1] and the channel box Controls[2] (the common form hides them for types without a channel).
-        private static TableLayoutPanel BuildPortChannelCell(Control port, Control channel)
-        {
-            var cell = new TableLayoutPanel
-            {
-                ColumnCount = 3, RowCount = 1, Height = 27, Margin = new Padding(0),
-                Anchor = AnchorStyles.Top | AnchorStyles.Left | AnchorStyles.Right,
-            };
-            cell.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100F));
-            cell.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
-            cell.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, 80F));
-            cell.RowStyles.Add(new RowStyle(SizeType.Percent, 100F));
-
-            var font = new System.Drawing.Font("Segoe UI", 9F);
-            port.Font = channel.Font = font;
-            port.Dock = channel.Dock = DockStyle.Fill;
-            port.Margin = new Padding(0, 2, 0, 2);
-            channel.Margin = new Padding(0, 2, 0, 2);
-            var lbl = new Label
-            {
-                Text = "Channel", AutoSize = true, Dock = DockStyle.Fill, TextAlign = System.Drawing.ContentAlignment.MiddleLeft,
-                Margin = new Padding(12, 0, 6, 0), Font = font,
-            };
-            cell.Controls.Add(port, 0, 0);
-            cell.Controls.Add(lbl, 1, 0);
-            cell.Controls.Add(channel, 2, 0);
-            return cell;
+            // hub + port always; the channel and the ProSim ref only where the type uses them
+            pnlGeneralProperties.SetVisible(cboDeviceChannel, showChannel);
+            pnlGeneralProperties.SetVisible(txtDeviceProsimRef, showRef);
         }
 
         private static decimal ClampToRange(decimal value, decimal min, decimal max) => value < min ? min : value > max ? max : value;
@@ -1004,19 +972,24 @@
             nudDeviceHubPort.Value = ClampToRange(hubPort, nudDeviceHubPort.Minimum, nudDeviceHubPort.Maximum);
 
             cboDeviceChannel.Items.Clear();
+            // a stored channel outside 0-63 (e.g. -1) must stay selectable, or saving would silently change it
+            if (channel < 0 || channel > 63) cboDeviceChannel.Items.Add(channel.ToString());
             for (int i = 0; i <= 63; i++) cboDeviceChannel.Items.Add(i.ToString());
             cboDeviceChannel.Text = channel.ToString();
         }
 
         // Opens the empty "new instance" form for the active category (also the default view when a category is selected)
-        private void BtnAddDevice_Click(object sender, EventArgs e)
+        private void BtnAddDevice_Click(object sender, EventArgs e) => PausePainting(pnlDeviceEditorCard, NewMapping);
+
+        private void NewMapping()
         {
             var hubs = _hubs.GetAll();
             lstDevices.ClearSelected();
             ClearDeviceEditor();
             PopulateHubDropdown(cboDeviceHub, hubs);
             SetHubAndPortChannel(0, 0, 0, hubs);
-            lblCardItemTitle.Text = "New " + _activeDeviceCategory;
+            lblCardItemTitle.Text = "New " + CategoryNoun(_activeDeviceCategory);
+            UpdateEditorButtons();
 
             switch (_activeDeviceCategory)
             {
@@ -1061,6 +1034,7 @@
             ApplyDeviceChanges(_activeDeviceCategory);
             LoadDeviceListForCategory(_activeDeviceCategory);
             BtnAddDevice_Click(this, EventArgs.Empty);
+            ShowEditorStatus("Deleted");
         }
 
         private void BtnSaveDevice_Click(object sender, EventArgs e)
@@ -1088,6 +1062,7 @@
 
             LoadDeviceListForCategory(_activeDeviceCategory);
             DisplayInfoLog("Device mapping saved.");
+            ShowEditorStatus("✓ Saved");
             ApplyDeviceChanges(_activeDeviceCategory);
 
             // Re-select the saved entry so the next save updates it instead of adding a new one

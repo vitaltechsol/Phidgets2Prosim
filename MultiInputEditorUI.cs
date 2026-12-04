@@ -15,17 +15,16 @@ namespace Phidgets2Prosim
     public partial class Form1
     {
         // ── Editor fields ────────────────────────────────────────────────────────
-        private CheckedListBox clbMultiChannels;
+        private ChannelPicker clbMultiChannels;
         private DataGridView dgvMultiMappings;
         private Label lblMultiHelp;
-        private Button btnMultiTest;
+        private ModernButton btnMultiTest;
         private Label lblMultiTestSummary;
-        private bool _suppressMultiChannelsChange = false;
 
         // ── Wiring (called once from the constructor, after InitializeComponent) ──
         private void InitMultiInputEditor()
         {
-            clbMultiChannels.ItemCheck += ClbMultiChannels_ItemCheck;
+            clbMultiChannels.Toggled += ClbMultiChannels_Toggled;
             lstDevices.SelectedIndexChanged += (s, e) => StopMultiTest(); // switching entry
             btnAddDevice.Click += (s, e) => StopMultiTest();
             // commit the dropdown as soon as it changes so the value is stored right away
@@ -39,124 +38,70 @@ namespace Phidgets2Prosim
         private void InitializeMultiInputsFields_Custom()
         {
             // Hub, hub port and ProSim ref come from the common form (pnlGeneralProperties)
-            Label lblInstr = new Label();
-            lblInstr.Text = "1. Tick all the channels this switch is wired to.";
-            lblInstr.Font = new System.Drawing.Font("Segoe UI", 8.25F);
-            lblInstr.ForeColor = System.Drawing.Color.FromArgb(71, 85, 105);
-            lblInstr.Location = new System.Drawing.Point(0, 0);
-            lblInstr.Size = new System.Drawing.Size(390, 18);
-            lblInstr.Anchor = AnchorStyles.Top | AnchorStyles.Left | AnchorStyles.Right;
-            this.pnlAdvancedProperties_MultiInputs.Controls.Add(lblInstr);
+            var grid = new FormGrid(_tips);
 
-            Label lblChannels = new Label(); lblExRefText(lblChannels, "Channels:", 20); lblChannels.Location = new System.Drawing.Point(0, 24); lblChannels.Font = new System.Drawing.Font("Segoe UI", 8.5F, System.Drawing.FontStyle.Bold);
-            this.clbMultiChannels = new CheckedListBox(); this.clbMultiChannels.Location = new System.Drawing.Point(0, 44); this.clbMultiChannels.Size = new System.Drawing.Size(250, 76);
-            this.clbMultiChannels.MultiColumn = true; this.clbMultiChannels.ColumnWidth = 48;
-            this.clbMultiChannels.CheckOnClick = true;
-            this.clbMultiChannels.Anchor = AnchorStyles.Top | AnchorStyles.Left;
-            for (int i = 0; i <= 15; i++) this.clbMultiChannels.Items.Add(i.ToString());
+            // 16 channels as two rows of eight check boxes: no scrolling, everything always visible
+            this.clbMultiChannels = new ChannelPicker();
 
-            Label lblInstr2 = new Label();
-            lblInstr2.Text = "2. The table lists every possible combination of those inputs (ON = input active, off = inactive). It does not show the current live switch position (use test for that).\r\n" +
-                             "3. For each combination, enter the ProSim value to send when the inputs match it.";
-            lblInstr2.Font = lblInstr.Font;
-            lblInstr2.ForeColor = lblInstr.ForeColor;
-            lblInstr2.Location = new System.Drawing.Point(0, 130);
-            lblInstr2.Size = new System.Drawing.Size(390, 70);
-            lblInstr2.Anchor = AnchorStyles.Top | AnchorStyles.Left | AnchorStyles.Right;
-            this.pnlAdvancedProperties_MultiInputs.Controls.Add(lblInstr2);
-
-            this.dgvMultiMappings = new DataGridView();
-            this.dgvMultiMappings.Location = new System.Drawing.Point(0, 204);
-            this.dgvMultiMappings.Size = new System.Drawing.Size(390, 150);
-            this.dgvMultiMappings.ScrollBars = ScrollBars.None;
-            this.dgvMultiMappings.AllowUserToResizeColumns = false;
-            this.dgvMultiMappings.AllowUserToResizeRows = false;
-            this.dgvMultiMappings.BackgroundColor = System.Drawing.Color.White;
-            this.dgvMultiMappings.BorderStyle = BorderStyle.FixedSingle;
-            this.dgvMultiMappings.Anchor = AnchorStyles.Top | AnchorStyles.Left; // fixed compact size, set in RebuildMultiMappingsGrid
-            this.dgvMultiMappings.AllowUserToAddRows = false;
-            this.dgvMultiMappings.AllowUserToDeleteRows = false;
-            this.dgvMultiMappings.RowHeadersVisible = false;
-            this.dgvMultiMappings.AutoSizeColumnsMode = DataGridViewAutoSizeColumnsMode.None;
-            this.dgvMultiMappings.ColumnHeadersHeightSizeMode = DataGridViewColumnHeadersHeightSizeMode.DisableResizing;
+            this.dgvMultiMappings = new DataGridView
+            {
+                ScrollBars = ScrollBars.None, AllowUserToResizeColumns = false, AllowUserToResizeRows = false,
+                AllowUserToAddRows = false, AllowUserToDeleteRows = false, RowHeadersVisible = false,
+                AutoSizeColumnsMode = DataGridViewAutoSizeColumnsMode.None, ColumnHeadersHeightSizeMode = DataGridViewColumnHeadersHeightSizeMode.DisableResizing,
+                SelectionMode = DataGridViewSelectionMode.CellSelect, MultiSelect = false, EditMode = DataGridViewEditMode.EditOnEnter,
+                Size = new Size(390, 150), Anchor = AnchorStyles.Top | AnchorStyles.Left, // fixed compact size, set in RebuildMultiMappingsGrid
+            };
+            Theme.StyleGrid(this.dgvMultiMappings);
+            this.dgvMultiMappings.BorderStyle = BorderStyle.None;
             this.dgvMultiMappings.ColumnHeadersHeight = 24;
             this.dgvMultiMappings.RowTemplate.Height = 22;
-            this.dgvMultiMappings.AllowUserToResizeColumns = false;
-            this.dgvMultiMappings.SelectionMode = DataGridViewSelectionMode.CellSelect;
-            this.dgvMultiMappings.MultiSelect = false;
+            this.dgvMultiMappings.Tag = "themed";
             // columns are rebuilt per selected channel in RebuildMultiMappingsGrid
             this.dgvMultiMappings.Columns.Add(new DataGridViewTextBoxColumn { Name = "Combination", HeaderText = "Key", ReadOnly = true, Visible = false });
             var valueCombo = new DataGridViewComboBoxColumn
             {
-                Name = "Value", HeaderText = "ProSim Value ▾", Width = 210, MinimumWidth = 30,
+                Name = "Value", HeaderText = "ProSim value", Width = 210, MinimumWidth = 30,
                 DisplayStyle = DataGridViewComboBoxDisplayStyle.ComboBox, FlatStyle = FlatStyle.Flat,
                 SortMode = DataGridViewColumnSortMode.NotSortable
             };
             for (int i = 0; i <= 8; i++) valueCombo.Items.Add(i.ToString()); // re-filled with labels when a ProSim ref is chosen
-            valueCombo.DefaultCellStyle.BackColor = System.Drawing.Color.FromArgb(239, 246, 255);
+            valueCombo.DefaultCellStyle.BackColor = Theme.Hex(0xEFF6FF);
             this.dgvMultiMappings.Columns.Add(valueCombo);
-            this.dgvMultiMappings.EditMode = DataGridViewEditMode.EditOnEnter;
             this.dgvMultiMappings.ReadOnly = false;
 
-            Label lblHelp = this.lblMultiHelp = new Label();
-            lblHelp.Text = "Combinations set to \"Not used\" are not stored and do not send a value to ProSim.";
-            lblHelp.Font = new System.Drawing.Font("Segoe UI", 8.25F);
-            lblHelp.ForeColor = System.Drawing.Color.FromArgb(100, 116, 139);
-            lblHelp.Location = new System.Drawing.Point(0, 260);
-            lblHelp.Size = new System.Drawing.Size(390, 18);
-            lblHelp.Anchor = AnchorStyles.Top | AnchorStyles.Left;
-            lblHelp.Size = new System.Drawing.Size(390, 18);
-            this.pnlAdvancedProperties_MultiInputs.AutoScroll = true;
+            grid.Section("1 · Channels");
+            grid.AddHint("Tick every channel this switch is wired to in this hub/port");
+            grid.AddFull(this.clbMultiChannels, 2);
+            grid.Section("2 · ProSim value per combination");
+            this.lblMultiHelp = grid.AddHint("Each row is one combination of the inputs (ON = active). Pick the value to send for it; rows left on \"Not used\" send nothing. " +
+                                             "The table does not follow the switch: use Test for that.");
+            grid.AddFull(this.dgvMultiMappings, 4, false);
 
-            this.pnlAdvancedProperties_MultiInputs.Controls.Add(lblChannels); this.pnlAdvancedProperties_MultiInputs.Controls.Add(this.clbMultiChannels);
-            this.pnlAdvancedProperties_MultiInputs.Controls.Add(this.dgvMultiMappings);
-            this.pnlAdvancedProperties_MultiInputs.Controls.Add(lblHelp);
-
-            this.btnMultiTest = new Button();
-            this.btnMultiTest.Location = new System.Drawing.Point(0, 290);
+            this.btnMultiTest = new ModernButton();
             TestButtonStyle.Apply(this.btnMultiTest);
-            this.btnMultiTest.Anchor = AnchorStyles.Top | AnchorStyles.Left;
-            this.lblMultiTestSummary = new Label();
-            this.lblMultiTestSummary.Font = new System.Drawing.Font("Segoe UI", 8.5F);
-            this.lblMultiTestSummary.ForeColor = System.Drawing.Color.FromArgb(51, 65, 85);
-            this.lblMultiTestSummary.Location = new System.Drawing.Point(0, 322);
-            this.lblMultiTestSummary.Size = new System.Drawing.Size(390, 84);
-            this.lblMultiTestSummary.Anchor = AnchorStyles.Top | AnchorStyles.Left;
-            this.lblMultiTestSummary.Visible = false;
-            this.pnlAdvancedProperties_MultiInputs.Controls.Add(this.btnMultiTest);
-            this.pnlAdvancedProperties_MultiInputs.Controls.Add(this.lblMultiTestSummary);
+            this.lblMultiTestSummary = new Label { Font = Theme.Small, ForeColor = Theme.Text, Height = 70, Visible = false, UseMnemonic = false };
+            grid.Section("Test (not saved)");
+            grid.AddTestRow(this.btnMultiTest, this.lblMultiTestSummary, "Reads the ticked channels live and highlights the matching row.");
+            this.pnlAdvancedProperties_MultiInputs.Controls.Add(grid);
         }
 
         // ── Editor values / table ────────────────────────────────────────────────
 
         private void SetMultiInputEditorValues(PhidgetsMultiInputInst multi)
         {
-            _suppressMultiChannelsChange = true;
-            for (int i = 0; i < clbMultiChannels.Items.Count; i++)
-                clbMultiChannels.SetItemChecked(i, false);
-
+            clbMultiChannels.ClearAll();
             if (multi.Channels != null)
-            {
                 foreach (var channel in multi.Channels)
-                {
-                    int idx = clbMultiChannels.Items.IndexOf(channel.ToString());
-                    if (idx >= 0) clbMultiChannels.SetItemChecked(idx, true);
-                }
-            }
-            _suppressMultiChannelsChange = false;
+                    clbMultiChannels.SetChecked(channel, true);
 
             RebuildMultiMappingsGrid(multi.Mappings);
         }
 
-        private void ClbMultiChannels_ItemCheck(object sender, ItemCheckEventArgs e)
+        private void ClbMultiChannels_Toggled(object sender, ChannelToggledEventArgs e)
         {
-            if (_suppressMultiChannelsChange) return;
-
-            int checkedCount = clbMultiChannels.CheckedItems.Count + (e.NewValue == CheckState.Checked ? 1 : -1);
-            if (checkedCount < 0) checkedCount = 0;
-            if (checkedCount > 8)
+            if (clbMultiChannels.CheckedChannels.Count > 8)
             {
-                e.NewValue = e.CurrentValue;
+                e.Cancel = true; // the picker undoes the tick
                 MessageBox.Show("Select up to 8 channels to keep mappings manageable.", "Multi-Input", MessageBoxButtons.OK, MessageBoxIcon.Information);
                 return;
             }
@@ -164,16 +109,7 @@ namespace Phidgets2Prosim
             BeginInvoke(new Action(() => RebuildMultiMappingsGrid()));
         }
 
-        private List<int> GetCheckedMultiChannelsOrdered()
-        {
-            var result = new List<int>();
-            foreach (var item in clbMultiChannels.CheckedItems)
-            {
-                if (int.TryParse(item?.ToString(), out int channel))
-                    result.Add(channel);
-            }
-            return result.OrderBy(x => x).ToList();
-        }
+        private List<int> GetCheckedMultiChannelsOrdered() => clbMultiChannels.CheckedChannels;
 
         private Dictionary<string, int> ReadMultiMappingsFromGrid()
         {
@@ -309,8 +245,6 @@ namespace Phidgets2Prosim
             int contentH = 24 + rows * 22 + 2;
             int h = System.Math.Max(48, contentH); // no height cap: the editor panel scrolls instead of the grid
             dgvMultiMappings.Size = new System.Drawing.Size(w, h);
-            if (lblMultiHelp != null) lblMultiHelp.Top = dgvMultiMappings.Bottom + 6;
-            LayoutMultiTestControls();
         }
 
         private bool TryGetMultiInputMappings(out List<int> channels, out Dictionary<string, int> mappings)
@@ -359,7 +293,7 @@ namespace Phidgets2Prosim
         {
             btnMultiTest.Click += async (s, e) => { if (_testRunning) StopMultiTest(); else await StartMultiTest(); };
             pnlAdvancedProperties_MultiInputs.VisibleChanged += (s, e) => { if (!pnlAdvancedProperties_MultiInputs.Visible) StopMultiTest(); };
-            clbMultiChannels.ItemCheck += (s, e) => StopMultiTest();
+            clbMultiChannels.Toggled += (s, e) => StopMultiTest();
             cboDeviceHub.SelectedIndexChanged += (s, e) => StopMultiTest();
             nudDeviceHubPort.SelectedIndexChanged += (s, e) => StopMultiTest();
             FormClosing += (s, e) => StopMultiTest(restoreInputs: false); // app is exiting: nothing to restore
@@ -478,7 +412,6 @@ namespace Phidgets2Prosim
                 lblMultiTestSummary.Visible = false;
             }
             HighlightMultiRow(null);
-            LayoutMultiTestControls();
 
             if (_testPausedInputs)
             {
@@ -540,14 +473,6 @@ namespace Phidgets2Prosim
             }
             else sb.Append(_prosim.IsConnected ? "ProSim live value:  pick a ProSim ref to see it" : "ProSim live value:  not connected");
             lblMultiTestSummary.Text = sb.ToString();
-        }
-
-        // Test button + summary sit under the table's help note; called whenever the table is resized
-        private void LayoutMultiTestControls()
-        {
-            if (btnMultiTest == null || lblMultiHelp == null) return;
-            btnMultiTest.Top = lblMultiHelp.Bottom + 8;
-            lblMultiTestSummary.Top = btnMultiTest.Bottom + 8;
         }
     }
 }

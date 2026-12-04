@@ -12,14 +12,8 @@ namespace Phidgets2Prosim
 
         private void InitializeVoltageCurveEditor()
         {
-            curveEditor = new VoltageCurveEditor
-            {
-                Location = new System.Drawing.Point(5, 242),
-                Size = new System.Drawing.Size(385, 300),
-                Anchor = AnchorStyles.Top | AnchorStyles.Left | AnchorStyles.Right,
-                Tag = "in",
-            };
-            pnlAdvancedProperties_Voltages.Controls.Add(curveEditor);
+            curveEditor = new VoltageCurveEditor { Size = new System.Drawing.Size(385, 270) };
+            gridVoltage.AddFull(curveEditor, 6);
 
             curveEditor.PointsChanged += (s, e) =>
             {
@@ -70,8 +64,7 @@ namespace Phidgets2Prosim
             curveEditor.Mode = mode;
             // Power exponent is only relevant (and only shown) in Curve mode
             bool curve = mode == InterpolationMode.Curve && pnlAdvancedProperties_Voltages.Visible && _activeDeviceCategory != "Voltage Out";
-            foreach (Control c in pnlAdvancedProperties_Voltages.Controls)
-                if ((string)c.Tag == "in-curve") c.Visible = curve;
+            gridVoltage.SetVisible(txtVoltageCurvePower, curve);
             curveEditor.CurvePower = (double)txtVoltageCurvePower.Value;
             curveEditor.AxisMax = chkVoltageUseRange.Checked ? 5 : 1;
         }

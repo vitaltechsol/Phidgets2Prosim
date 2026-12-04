@@ -15,8 +15,8 @@ namespace Phidgets2Prosim
         private const double Eps = 0.001;
         private const int HitRadius = 9;
 
-        private static readonly Color Green = Color.FromArgb(16, 185, 129);
-        private static readonly Color GreenDark = Color.FromArgb(5, 150, 105);
+        private static readonly Color Green = Theme.Accent;     // the curve uses the app accent colour
+        private static readonly Color GreenDark = Theme.AccentDark;
         private static readonly Color Gray = Color.FromArgb(107, 114, 128);
         private static readonly Color Orange = Color.FromArgb(234, 88, 12);
 
@@ -86,8 +86,8 @@ namespace Phidgets2Prosim
 
             Label L(string t, int x, int w) => new Label { Text = t, AutoSize = false, Location = new Point(x, 0), Width = w, Height = 18, ForeColor = Gray };
             NumericUpDown N(int x, int w, int dec, decimal min, decimal max, decimal inc) =>
-                new NumericUpDown { Location = new Point(x, 0), Width = w, DecimalPlaces = dec, Minimum = min, Maximum = max, Increment = inc };
-            Button B(string t, int x, int w) => new Button { Text = t, Location = new Point(x, 0), Size = new Size(w, 24), FlatStyle = FlatStyle.Flat, UseVisualStyleBackColor = true };
+                new ModernNumeric { Location = new Point(x, 0), Width = w, DecimalPlaces = dec, Minimum = min, Maximum = max, Increment = inc };
+            Button B(string t, int x, int w) => new ModernButton { Text = t, Kind = ButtonKind.Secondary, Location = new Point(x, 0), Size = new Size(w, 24), Font = Theme.Small };
 
             // Top row: min / max / invert / reset
             // labels size to their text (fixed widths got clipped at higher DPI), and the boxes follow them

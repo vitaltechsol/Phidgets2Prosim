@@ -21,17 +21,15 @@ namespace Phidgets2Prosim
         private const string DcMotorCategory = "DC Motors";
 
         private Panel pnlAdvancedProperties_DCMotors;
-        private TableLayoutPanel pnlDcGrid;
+        private FormGrid pnlDcGrid;
         private int DcHubPort => (int)nudDeviceHubPort.Value;
         private TextBox txtDcRefTarget, txtDcRefFwd, txtDcRefBwd;
         private NumericUpDown nudDcAccel, nudDcCurrentLimit;
         private CheckBox chkDcReversed, chkDcFeedback;
-        private Panel pnlDcFeedbackFields;
         private HubPortComboBox nudDcViHubPort;
         private NumericUpDown nudDcViChannel;
         private TextBox txtDcViInPts, txtDcViOutPts, txtDcViMinChange;
         private readonly Dictionary<string, TextBox> _dcTuning = new Dictionary<string, TextBox>();
-        private readonly ToolTip _dcTip = new ToolTip { AutoPopDelay = 12000 };
 
         [DllImport("user32.dll", CharSet = CharSet.Unicode)]
         private static extern IntPtr SendMessage(IntPtr hWnd, int msg, IntPtr wParam, string lParam);
@@ -66,63 +64,48 @@ namespace Phidgets2Prosim
         // ── UI construction ───────────────────────────────────────────────────────
         private Panel BuildDCMotorEditor()
         {
-            var host = new Panel { Dock = DockStyle.Fill, Visible = false, AutoScroll = true };
-
-            var grid = new TableLayoutPanel
-            {
-                Dock = DockStyle.Top,
-                AutoSize = true,
-                ColumnCount = 2,
-                Padding = new Padding(0, 0, 14, 0),
-            };
-            grid.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, 170F));
-            grid.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100F));
+            var host = NewEditorPanel();
+            var grid = new FormGrid(_tips);
 
             // Hub and hub port come from the common form above (cboDeviceHub / nudDeviceHubPort)
 
             // ProSim
             DcSection(grid, "ProSim", "DataRefs that drive the motor");
             txtDcRefTarget = new ProsimRefBox { Prefixes = new[] { ProsimRefCatalog.Gauges } };
-            DcRow(grid, "Target position ref", txtDcRefTarget, "ProSim DataRef the motor follows (config key: RefTargetPos), e.g. system.gauge.G_PED_ELEV_TRIM.");
+            DcRow(grid, "Target position", txtDcRefTarget, "ProSim DataRef the motor follows (config key: RefTargetPos), e.g. system.gauge.G_PED_ELEV_TRIM.");
             txtDcRefFwd = new ProsimRefBox();
-            DcRow(grid, "Forward ref (optional)", txtDcRefFwd, "Optional DataRef that drives the motor forward.");
+            DcRow(grid, "Forward (optional)", txtDcRefFwd, "Optional DataRef that drives the motor forward.");
             txtDcRefBwd = new ProsimRefBox();
-            DcRow(grid, "Backward ref (optional)", txtDcRefBwd, "Optional DataRef that drives the motor backward.");
+            DcRow(grid, "Backward (optional)", txtDcRefBwd, "Optional DataRef that drives the motor backward.");
 
             // Motor
             DcSection(grid, "Motor", "Electrical limits and direction");
             nudDcAccel = DcNumber(1, 100, 0, 50);
-            DcRow(grid, "Acceleration (1–100)", nudDcAccel, "How quickly the controller ramps speed up/down.");
+            DcRow(grid, "Acceleration", nudDcAccel, "How quickly the controller ramps speed up/down (1–100).");
             nudDcCurrentLimit = DcNumber(0.1M, 20, 1, 4);
             nudDcCurrentLimit.Increment = 0.5M;
             DcRow(grid, "Current limit (A)", nudDcCurrentLimit, "Maximum motor current in amps.");
-            chkDcReversed = new CheckBox { Text = "Reverse motor direction", AutoSize = true };
-            DcRow(grid, "Direction", chkDcReversed, "Flip the motor's rotation direction.");
+            chkDcReversed = new CheckBox { Text = "Reverse motor direction" };
+            DcRow(grid, null, chkDcReversed, "Flip the motor's rotation direction.");
 
             // Feedback
-            DcSection(grid, "Position Feedback", "Optional potentiometer / sensor on a Voltage Input");
-            chkDcFeedback = new CheckBox { Text = "Use a voltage input as position sensor", AutoSize = true };
-            DcRow(grid, "Enable", chkDcFeedback, "Required for closed-loop positioning to the target ref.");
+            DcSection(grid, "Position feedback", "Optional potentiometer / sensor on a Voltage Input");
+            chkDcFeedback = new CheckBox { Text = "Use a voltage input as position sensor" };
+            DcRow(grid, null, chkDcFeedback, "Required for closed-loop positioning to the target ref.", full: true);
 
-            pnlDcFeedbackFields = new Panel { Dock = DockStyle.Fill, AutoSize = true, Margin = new Padding(0) };
-            var fb = new TableLayoutPanel { Dock = DockStyle.Top, AutoSize = true, ColumnCount = 2 };
-            fb.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, 170F));
-            fb.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100F));
             nudDcViHubPort = new HubPortComboBox();
-            
             nudDcViChannel = DcNumber(0, 63, 0, 0);
-            DcRow(fb, "Sensor hub port / channel", BuildPortChannelCell(nudDcViHubPort, nudDcViChannel), "Hub port and channel of the voltage input (same hub as the motor).");
-            txtDcViInPts = new TextBox();
-            DcRow(fb, "Input points", txtDcViInPts, "Sensor readings, comma separated (e.g. 0.164,0.292,0.411).");
-            txtDcViOutPts = new TextBox();
-            DcRow(fb, "Output points", txtDcViOutPts, "Position values matching each input point (e.g. 0,5,10).");
-            txtDcViMinChange = new TextBox { Text = "0.005" };
-            DcRow(fb, "Min change", txtDcViMinChange, "Ignore sensor changes smaller than this.");
-            pnlDcFeedbackFields.Controls.Add(fb);
-            grid.Controls.Add(pnlDcFeedbackFields, 0, grid.RowCount++);
-            grid.SetColumnSpan(pnlDcFeedbackFields, 2);
-            chkDcFeedback.CheckedChanged += (s, e) => pnlDcFeedbackFields.Enabled = chkDcFeedback.Checked;
-            pnlDcFeedbackFields.Enabled = false;
+            txtDcViInPts = new ModernTextBox();
+            txtDcViOutPts = new ModernTextBox();
+            txtDcViMinChange = new ModernTextBox { Text = "0.005" };
+            DcRow(grid, "Sensor hub port", nudDcViHubPort, "Hub port of the voltage input (same hub as the motor).");
+            DcRow(grid, "Sensor channel", nudDcViChannel, "Channel of the voltage input.");
+            DcRow(grid, "Input points", txtDcViInPts, "Sensor readings, comma separated (e.g. 0.164,0.292,0.411).", full: true);
+            DcRow(grid, "Output points", txtDcViOutPts, "Position values matching each input point (e.g. 0,5,10).", full: true);
+            DcRow(grid, "Min change", txtDcViMinChange, "Ignore sensor changes smaller than this.");
+            var feedbackFields = new Control[] { nudDcViHubPort, nudDcViChannel, txtDcViInPts, txtDcViOutPts, txtDcViMinChange };
+            chkDcFeedback.CheckedChanged += (s, e) => { foreach (var c in feedbackFields) c.Enabled = chkDcFeedback.Checked; };
+            foreach (var c in feedbackFields) c.Enabled = false;
 
             // Tuning
             _dcTuning.Clear();
@@ -131,7 +114,7 @@ namespace Phidgets2Prosim
                 DcSection(grid, group.Section, "Leave a field empty to use the built-in default");
                 foreach (var f in group.Fields)
                 {
-                    var tb = new TextBox();
+                    var tb = new ModernTextBox();
                     DcRow(grid, f.Label, tb, f.Tip);
                     _dcTuning[f.Prop] = tb;
                     tb.HandleCreated += (s, e) => SendMessage(tb.Handle, EM_SETCUEBANNER, (IntPtr)1, "default");
@@ -139,17 +122,14 @@ namespace Phidgets2Prosim
             }
 
             // Test
-            DcSection(grid, "Test", "Run the motor manually using the values above (not saved)");
+            DcSection(grid, "Test (not saved)", "Run the motor manually using the values above");
             trkDcTestSpeed = new TrackBar { Minimum = -100, Maximum = 100, Value = 30, TickFrequency = 25, SmallChange = 5, LargeChange = 10 };
-            DcRow(grid, "Speed (%)", trkDcTestSpeed, "Negative = backward. Moves live while the test is running.");
-            lblDcTestSpeed = new Label { Text = "30%", AutoSize = false, Height = 20, TextAlign = ContentAlignment.MiddleLeft, Font = new Font("Segoe UI", 9F, FontStyle.Bold) };
-            DcRow(grid, "", lblDcTestSpeed, "");
-            btnDcTest = new Button(); TestButtonStyle.Apply(btnDcTest);
-            DcRow(grid, "Motor", btnDcTest, "Starts/stops the motor at the selected speed. It also stops when you switch motor or page.");
-            lblDcTestStatus = new Label { Text = "Stopped", AutoSize = false, Height = 20, TextAlign = ContentAlignment.MiddleLeft, ForeColor = Color.FromArgb(107, 114, 128), Font = new Font("Segoe UI", 8.5F) };
-            DcRow(grid, "Status", lblDcTestStatus, "");
+            DcRow(grid, "Speed 30%", trkDcTestSpeed, "Negative = backward. Moves live while the test is running.");
+            btnDcTest = new ModernButton(); TestButtonStyle.Apply(btnDcTest);
+            lblDcTestStatus = new Label { Text = "Stopped", ForeColor = Theme.Muted, Font = Theme.Small, UseMnemonic = false };
+            grid.AddTestRow(btnDcTest, lblDcTestStatus, "Starts/stops the motor at the selected speed. It also stops when you switch motor or page.");
 
-            trkDcTestSpeed.ValueChanged += (s, e) => { lblDcTestSpeed.Text = trkDcTestSpeed.Value + "%"; ApplyDcTestVelocity(); };
+            trkDcTestSpeed.ValueChanged += (s, e) => { grid.LabelOf(trkDcTestSpeed).Text = "Speed " + trkDcTestSpeed.Value + "%"; ApplyDcTestVelocity(); };
             chkDcReversed.CheckedChanged += (s, e) => ApplyDcTestVelocity();
             btnDcTest.Click += async (s, e) => { if (_dcTestMotor == null) await StartDcTest(); else StopDcTest(); };
             grid.VisibleChanged += (s, e) => { if (!grid.Visible) StopDcTest(); };
@@ -164,54 +144,31 @@ namespace Phidgets2Prosim
 
         private static NumericUpDown DcNumber(decimal min, decimal max, int decimals, decimal value)
         {
-            return new NumericUpDown { Minimum = min, Maximum = max, DecimalPlaces = decimals, Value = value };
+            return new ModernNumeric { Minimum = min, Maximum = max, DecimalPlaces = decimals, Value = value };
         }
 
-        private void DcSection(TableLayoutPanel grid, string title, string subtitle)
+        // The editors share one grid (see FormGrid): sections group the fields, the subtitle becomes a tooltip
+        private void DcSection(FormGrid grid, string title, string subtitle)
         {
-            var pnl = new Panel { Dock = DockStyle.Fill, Height = 40, Margin = new Padding(0, 14, 0, 4) };
-            pnl.Controls.Add(new Label
-            {
-                Text = subtitle, Dock = DockStyle.Bottom, Height = 16,
-                Font = new Font("Segoe UI", 8F), ForeColor = Color.FromArgb(107, 114, 128),
-            });
-            pnl.Controls.Add(new Label
-            {
-                Text = title.ToUpperInvariant(), Dock = DockStyle.Bottom, Height = 20,
-                Font = new Font("Segoe UI", 9F, FontStyle.Bold), ForeColor = Color.FromArgb(37, 99, 235),
-            });
-            // keep title above subtitle
-            pnl.Controls.SetChildIndex(pnl.Controls[1], 0);
-            pnl.Paint += (s, e) => e.Graphics.DrawLine(new Pen(Color.FromArgb(226, 232, 240)), 0, pnl.Height - 1, pnl.Width, pnl.Height - 1);
-            grid.Controls.Add(pnl, 0, grid.RowCount++);
-            grid.SetColumnSpan(pnl, 2);
+            var h = grid.Section(title);
+            if (!string.IsNullOrEmpty(subtitle)) _tips.SetToolTip(h, subtitle);
         }
 
-        private void DcRow(TableLayoutPanel grid, string label, Control input, string tip)
+        /// <summary>
+        /// Adds one field. Check boxes carry their own caption; ProSim refs, dropdowns and sliders take a whole row;
+        /// everything else is packed two to a row. Pass <paramref name="full"/> to override.
+        /// </summary>
+        private void DcRow(FormGrid grid, string label, Control input, string tip, bool? full = null)
         {
-            var lbl = new Label
-            {
-                Text = label, AutoSize = false, Dock = DockStyle.Fill, Height = 28,
-                TextAlign = ContentAlignment.MiddleLeft,
-                Font = new Font("Segoe UI", 9F), ForeColor = Color.FromArgb(51, 65, 85),
-                Margin = new Padding(0, 2, 0, 2),
-            };
-            input.Dock = input is CheckBox || input is Button ? DockStyle.None : DockStyle.Fill;
-            input.Margin = new Padding(0, 3, 0, 3);
-            if (input is CheckBox || input is Button) input.Anchor = AnchorStyles.Left;
-            if (input is TextBox || input is ComboBox || input is NumericUpDown) input.Font = new Font("Segoe UI", 9F);
-
-            int row = grid.RowCount++;
-            grid.Controls.Add(lbl, 0, row);
-            grid.Controls.Add(input, 1, row);
-            _dcTip.SetToolTip(lbl, tip);
-            _dcTip.SetToolTip(input, tip);
+            if (input is CheckBox chk) { grid.AddCheck(chk, tip, full ?? false); return; }
+            bool wide = full ?? (input is ProsimRefBox || input is TrackBar || (input is ComboBox && !(input is HubPortComboBox)));
+            grid.Add(label ?? "", input, tip, wide);
         }
 
         // ── Manual test ───────────────────────────────────────────────────────────
         private TrackBar trkDcTestSpeed;
-        private Label lblDcTestSpeed, lblDcTestStatus;
-        private Button btnDcTest;
+        private Label lblDcTestStatus;
+        private ModernButton btnDcTest;
         private Phidget22.DCMotor _dcTestMotor;
         private bool _dcTestStarting;
 
@@ -227,7 +184,7 @@ namespace Phidgets2Prosim
 
             _dcTestStarting = true;
             btnDcTest.Enabled = false;
-            SetDcTestStatus("Connecting…", Color.FromArgb(217, 119, 6));
+            SetDcTestStatus("Connecting…", Theme.Warning);
             int port = DcHubPort;
             double accel = (double)nudDcAccel.Value, limit = (double)nudDcCurrentLimit.Value;
             var motor = new Phidget22.DCMotor();
@@ -254,7 +211,7 @@ namespace Phidgets2Prosim
             {
                 try { motor.Close(); } catch { }
                 ReconnectDcLive();
-                SetDcTestStatus("Could not open motor: " + ex.Message, Color.FromArgb(220, 38, 38));
+                SetDcTestStatus("Could not open motor: " + ex.Message, Theme.Danger);
             }
             finally
             {
@@ -271,9 +228,9 @@ namespace Phidgets2Prosim
                 double v = trkDcTestSpeed.Value / 100.0;
                 if (chkDcReversed.Checked) v = -v;
                 _dcTestMotor.TargetVelocity = v;
-                SetDcTestStatus($"Running at {trkDcTestSpeed.Value}%" + (chkDcReversed.Checked ? " (reversed)" : ""), Color.FromArgb(5, 150, 105));
+                SetDcTestStatus($"Running at {trkDcTestSpeed.Value}%" + (chkDcReversed.Checked ? " (reversed)" : ""), Theme.Success);
             }
-            catch (Exception ex) { SetDcTestStatus("Error: " + ex.Message, Color.FromArgb(220, 38, 38)); }
+            catch (Exception ex) { SetDcTestStatus("Error: " + ex.Message, Theme.Danger); }
         }
 
         private void StopDcTest()
@@ -289,7 +246,7 @@ namespace Phidgets2Prosim
             if (btnDcTest != null && !btnDcTest.IsDisposed)
             {
                 TestButtonStyle.SetRunning(btnDcTest, false);
-                if (motor != null) SetDcTestStatus("Stopped", Color.FromArgb(107, 114, 128));
+                if (motor != null) SetDcTestStatus("Stopped", Theme.Muted);
             }
         }
 
@@ -382,14 +339,8 @@ namespace Phidgets2Prosim
         private void ShowDcMotorPanel()
         {
             SetGeneralPropertiesVisibility(true); // common hub / hub port form
-            pnlAdvancedProperties_Inputs.Visible = false;
-            pnlAdvancedProperties_MultiInputs.Visible = false;
-            pnlAdvancedProperties_Outputs.Visible = false;
-            pnlAdvancedProperties_Motors.Visible = false;
-            pnlAdvancedProperties_Voltages.Visible = false;
-            pnlAdvancedProperties_DCMotors.Visible = true;
+            ShowEditorPanel(pnlAdvancedProperties_DCMotors);
             pnlDcGrid.Visible = true;
-            btnSaveDevice.Visible = true;
         }
 
         private void NewDcMotorEditor()
@@ -509,6 +460,7 @@ namespace Phidgets2Prosim
                 }
                 WriteConfig(cfg);
                 DisplayInfoLog("DC motor saved.");
+                ShowEditorStatus("✓ Saved");
 
                 // Reload the list and re-select the saved motor so further edits update it instead of adding a duplicate
                 LoadDeviceListForCategory(DcMotorCategory);

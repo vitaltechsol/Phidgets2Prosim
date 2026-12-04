@@ -7,7 +7,7 @@ namespace Phidgets2Prosim
     /// Hub port drop-down: "-- Select --", "USB" (-1), "0".."7".
     /// Exposes Value/Minimum/Maximum so it can replace a NumericUpDown.
     /// </summary>
-    public class HubPortComboBox : ComboBox
+    public class HubPortComboBox : ModernComboBox
     {
         private sealed class Item
         {

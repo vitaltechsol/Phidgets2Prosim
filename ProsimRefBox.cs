@@ -11,7 +11,7 @@ namespace Phidgets2Prosim
     /// Up/Down + Enter/Tab, or just paste a name. Text that is not in the list is accepted as-is.
     /// Set <see cref="Prefixes"/> to limit the suggestions to the DataRefs a mapping can use.
     /// </summary>
-    public class ProsimRefBox : TextBox
+    public class ProsimRefBox : ModernTextBox
     {
         private const int MaxItems = 100;
         private const int VisibleRows = 10;

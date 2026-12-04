@@ -11,7 +11,9 @@ namespace Phidgets2Prosim
     // Nothing is written to ProSim and nothing is saved.
     public partial class Form1
     {
-        private Button btnVoltagePreview;
+        private ModernButton btnVoltagePreview;
+        private Label lblVoltagePreviewStatus;
+        private Control sectionVoltagePreview;
         private Phidget22.VoltageRatioInput _previewRatio;
         private Phidget22.VoltageInput _previewRange;
         private bool _previewStarting;
@@ -20,16 +22,11 @@ namespace Phidgets2Prosim
 
         private void InitializeVoltagePreviewControls()
         {
-            btnVoltagePreview = new Button
-            {
-                Text = "▶  Preview", FlatStyle = FlatStyle.Flat, Size = new Size(250, 32),
-                Location = new Point(140, 272), Tag = "in",
-                BackColor = Color.FromArgb(16, 185, 129), ForeColor = Color.White,
-                Font = new Font("Segoe UI", 9F, FontStyle.Bold),
-                Anchor = AnchorStyles.Top | AnchorStyles.Left | AnchorStyles.Right,
-            };
-            btnVoltagePreview.FlatAppearance.BorderSize = 0;
-            pnlAdvancedProperties_Voltages.Controls.Add(btnVoltagePreview);
+            btnVoltagePreview = new ModernButton { Size = new Size(116, 28) };
+            SetPreviewButton(false);
+            lblVoltagePreviewStatus = new Label { Text = "Shows the live reading on the curve.", ForeColor = Theme.Muted, Font = Theme.Small, UseMnemonic = false };
+            sectionVoltagePreview = gridVoltage.Section("Preview (not saved)");
+            gridVoltage.AddTestRow(btnVoltagePreview, lblVoltagePreviewStatus, "Opens the input and moves a marker along the curve. Nothing is sent to ProSim or saved.");
 
             btnVoltagePreview.Click += async (s, e) => { if (PreviewRunning) StopVoltagePreview(); else await StartVoltagePreview(); };
             pnlAdvancedProperties_Voltages.VisibleChanged += (s, e) => { if (!pnlAdvancedProperties_Voltages.Visible) StopVoltagePreview(); };
@@ -38,6 +35,12 @@ namespace Phidgets2Prosim
         }
 
         private bool PreviewRunning => _previewRatio != null || _previewRange != null;
+
+        private void SetPreviewButton(bool running)
+        {
+            btnVoltagePreview.Text = running ? "■  Stop" : "▶  Preview";
+            btnVoltagePreview.Kind = running ? ButtonKind.DangerSolid : ButtonKind.Success;
+        }
 
         private async System.Threading.Tasks.Task StartVoltagePreview()
         {
@@ -96,15 +99,14 @@ namespace Phidgets2Prosim
                         try { OnPreviewValue(vr.VoltageRatio); } catch { }
                     }
                 });
-                btnVoltagePreview.Text = "■  Stop preview";
-                btnVoltagePreview.BackColor = Color.FromArgb(239, 68, 68);
+                SetPreviewButton(true);
             }
             catch (Exception ex)
             {
                 try { opened?.Close(); } catch { }
                 _previewRatio = null; _previewRange = null;
                 ReconnectVoltageInputsLive();
-                btnVoltagePreview.Text = "▶  Preview";
+                SetPreviewButton(false);
                 MessageBox.Show("Could not open input: " + ex.Message, "Preview", MessageBoxButtons.OK, MessageBoxIcon.Warning);
             }
             finally
@@ -123,10 +125,7 @@ namespace Phidgets2Prosim
             ReconnectVoltageInputsLive();
             curveEditor?.SetLive(null);
             if (btnVoltagePreview != null && !btnVoltagePreview.IsDisposed && !_previewStarting)
-            {
-                btnVoltagePreview.Text = "▶  Preview";
-                btnVoltagePreview.BackColor = Color.FromArgb(16, 185, 129);
-            }
+                SetPreviewButton(false);
         }
 
         // Hand the channel back to the running inputs once the preview is done

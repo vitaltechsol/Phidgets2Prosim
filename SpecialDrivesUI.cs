@@ -40,15 +40,7 @@ namespace Phidgets2Prosim
             if (!(sender is Button btn)) return;
             _activeSpecialTab = btn.Tag?.ToString() ?? btn.Text;
 
-            foreach (var cb in flowSpecialTabs.Controls.OfType<Button>())
-            {
-                cb.BackColor = Color.White;
-                cb.ForeColor = Color.FromArgb(51, 65, 85);
-                cb.FlatAppearance.BorderColor = Color.FromArgb(226, 232, 240);
-            }
-            btn.BackColor = Color.FromArgb(59, 130, 246);
-            btn.FlatAppearance.BorderColor = Color.FromArgb(59, 130, 246);
-            btn.ForeColor = Color.White;
+            Theme.Select(flowSpecialTabs, btn);
 
             pnlSpecialTrim.Visible  = _activeSpecialTab == TrimTab;
             pnlSpecialBrake.Visible = _activeSpecialTab == BrakeTab;
@@ -192,6 +184,7 @@ namespace Phidgets2Prosim
                 WriteConfig(cfg);
                 DisplayInfoLog(_activeSpecialTab + " saved. Restart the app to apply it.");
                 LoadSpecialEditor();
+                ShowSpecialStatus("✓ Saved (restart to apply)");
             }
             catch (Exception ex) { DisplayErrorLog("Save error: " + ex.Message); }
         }
@@ -206,7 +199,7 @@ namespace Phidgets2Prosim
                     : cfg?.CustomParkingBrakeInstance != null;
                 if (!exists) return;
 
-                if (MessageBox.Show("Remove the " + _activeSpecialTab + " configuration?", "Confirm", MessageBoxButtons.YesNo, MessageBoxIcon.Warning) != DialogResult.Yes)
+                if (MessageBox.Show("Delete the " + _activeSpecialTab + " configuration?", "Confirm", MessageBoxButtons.YesNo, MessageBoxIcon.Warning) != DialogResult.Yes)
                     return;
 
                 if (_activeSpecialTab == TrimTab) cfg.CustomTrimWheelInstance = null;
@@ -215,6 +208,7 @@ namespace Phidgets2Prosim
                 WriteConfig(cfg);
                 DisplayInfoLog(_activeSpecialTab + " removed. Restart the app to apply it.");
                 LoadSpecialEditor();
+                ShowSpecialStatus("Deleted (restart to apply)");
             }
             catch (Exception ex) { DisplayErrorLog("Delete error: " + ex.Message); }
         }

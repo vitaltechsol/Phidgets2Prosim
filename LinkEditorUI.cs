@@ -12,7 +12,7 @@ namespace Phidgets2Prosim
         private const string LinkCategory = "Links";
 
         private Panel pnlAdvancedProperties_Links;
-        private TableLayoutPanel pnlLinkGrid;
+        private FormGrid pnlLinkGrid;
         private TextBox txtLinkName, txtLinkFreq;
         private ComboBox cboLinkSource, cboLinkInHub, cboLinkOutHub;
         private HubPortComboBox nudLinkInPort, nudLinkOutPort;
@@ -22,7 +22,7 @@ namespace Phidgets2Prosim
         private readonly List<Control> _linkVoltageOnly = new List<Control>();
         private Label lblLinkInHint;
 
-        private Button btnLinkTest;
+        private ModernButton btnLinkTest;
         private Label lblLinkTestStatus;
         private PhidgetsLink _linkTest;
         private bool _linkTestStarting;
@@ -32,69 +32,70 @@ namespace Phidgets2Prosim
 
         private Panel BuildLinkEditor()
         {
-            var host = new Panel { Dock = DockStyle.Fill, Visible = false, AutoScroll = true };
-            var grid = new TableLayoutPanel { Dock = DockStyle.Top, AutoSize = true, ColumnCount = 2, Padding = new Padding(0, 0, 14, 0) };
-            grid.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, 170F));
-            grid.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100F));
+            var host = NewEditorPanel();
+            var grid = new FormGrid(_tips);
+            pnlLinkGrid = grid;
 
             DcSection(grid, "Link", "Drive an output directly from an input (no ProSim)");
-            txtLinkName = new TextBox();
-            DcRow(grid, "Name (optional)", txtLinkName, "A label for this link, e.g. Cabin light dimmer.");
+            txtLinkName = new ModernTextBox();
+            DcRow(grid, "Name (optional)", txtLinkName, "A label for this link, e.g. Cabin light dimmer.", full: true);
 
             // ── Input ──
             DcSection(grid, "Input", "What controls the output");
-            cboLinkSource = new ComboBox { DropDownStyle = ComboBoxStyle.DropDownList };
+            cboLinkSource = new ModernComboBox { DropDownStyle = ComboBoxStyle.DropDownList };
             cboLinkSource.Items.AddRange(new object[] { "Voltage Input (potentiometer / sensor)", "Digital Input (switch)" });
             cboLinkSource.SelectedIndex = 0;
             DcRow(grid, "Input type", cboLinkSource, "Voltage Input gives a smooth range; Digital Input is on/off.");
-            cboLinkInHub = new ComboBox { DropDownStyle = ComboBoxStyle.DropDownList };
+            cboLinkInHub = new ModernComboBox { DropDownStyle = ComboBoxStyle.DropDownList };
             DcRow(grid, "Hub", cboLinkInHub, "Phidgets hub the input is connected to.");
             nudLinkInPort = new HubPortComboBox();
             nudLinkInChannel = DcNumber(0, 63, 0, 0);
-            DcRow(grid, "Hub port / channel", BuildPortChannelCell(nudLinkInPort, nudLinkInChannel), "Hub port and channel of the input.");
+            DcRow(grid, "Hub port", nudLinkInPort, "Hub port of the input.");
+            DcRow(grid, "Channel", nudLinkInChannel, "Channel of the input.");
 
-            chkLinkUseRange = new CheckBox { Text = "Read volts instead of ratio (0–1)", AutoSize = true };
-            AddLinkVoltageRow(grid, "Units", chkLinkUseRange, "Check to use real volts (VoltageInput) instead of the 0–1 ratio.");
-            nudLinkInMin = new NumericUpDown { Minimum = -100, Maximum = 100, DecimalPlaces = 3, Increment = 0.01M, Value = 0 };
-            AddLinkVoltageRow(grid, "Input at minimum", nudLinkInMin, "Input reading that should give the minimum output (e.g. pot fully down).");
-            nudLinkInMax = new NumericUpDown { Minimum = -100, Maximum = 100, DecimalPlaces = 3, Increment = 0.01M, Value = 1 };
-            AddLinkVoltageRow(grid, "Input at maximum", nudLinkInMax, "Input reading that should give the maximum output (e.g. pot fully up).");
-            lblLinkInHint = new Label { Text = "Ratio: 0 – 1", AutoSize = false, Height = 20, TextAlign = ContentAlignment.MiddleLeft, ForeColor = Color.FromArgb(107, 114, 128), Font = new Font("Segoe UI", 8.5F) };
-            AddLinkVoltageRow(grid, "", lblLinkInHint, "");
-            nudLinkCurve = new NumericUpDown { Minimum = 0.1M, Maximum = 10, DecimalPlaces = 2, Increment = 0.1M, Value = 1 };
+            chkLinkUseRange = new CheckBox { Text = "Read volts instead of ratio (0–1)" };
+            AddLinkVoltageRow(grid, null, chkLinkUseRange, "Check to use real volts (VoltageInput) instead of the 0–1 ratio.", true);
+            nudLinkInMin = new ModernNumeric { Minimum = -100, Maximum = 100, DecimalPlaces = 3, Increment = 0.01M, Value = 0 };
+            AddLinkVoltageRow(grid, "Input at min", nudLinkInMin, "Input reading that should give the minimum output (e.g. pot fully down).");
+            nudLinkInMax = new ModernNumeric { Minimum = -100, Maximum = 100, DecimalPlaces = 3, Increment = 0.01M, Value = 1 };
+            AddLinkVoltageRow(grid, "Input at max", nudLinkInMax, "Input reading that should give the maximum output (e.g. pot fully up).");
+            nudLinkCurve = new ModernNumeric { Minimum = 0.1M, Maximum = 10, DecimalPlaces = 2, Increment = 0.1M, Value = 1 };
             AddLinkVoltageRow(grid, "Response curve", nudLinkCurve, "1 = linear. Above 1 the output starts slowly; below 1 it starts fast.");
+            lblLinkInHint = new Label { Text = "Ratio: 0 – 1", AutoSize = true, ForeColor = Theme.Muted, Font = Theme.Small, UseMnemonic = false };
+            lblLinkInHint.Margin = new Padding(0, 6, 0, 0);
+            AddLinkVoltageRow(grid, "Range", lblLinkInHint, "Unit of the two values above.");
 
-            chkLinkInvert = new CheckBox { Text = "Invert (high input = low output)", AutoSize = true };
-            DcRow(grid, "Direction", chkLinkInvert, "Swap which end of the input gives the minimum output.");
+            chkLinkInvert = new CheckBox { Text = "Invert (high input = low output)" };
+            DcRow(grid, null, chkLinkInvert, "Swap which end of the input gives the minimum output.", full: true);
 
             // ── Output ──
             DcSection(grid, "Output (PWM)", "Digital output driven by duty cycle");
-            cboLinkOutHub = new ComboBox { DropDownStyle = ComboBoxStyle.DropDownList };
+            cboLinkOutHub = new ModernComboBox { DropDownStyle = ComboBoxStyle.DropDownList };
             DcRow(grid, "Hub", cboLinkOutHub, "Phidgets hub the output is connected to.");
             nudLinkOutPort = new HubPortComboBox();
             nudLinkOutChannel = DcNumber(0, 63, 0, 0);
-            DcRow(grid, "Hub port / channel", BuildPortChannelCell(nudLinkOutPort, nudLinkOutChannel), "Hub port and channel of the output.");
-            nudLinkOutMin = new NumericUpDown { Minimum = 0, Maximum = 100, DecimalPlaces = 1, Value = 0 };
-            DcRow(grid, "Output at minimum (%)", nudLinkOutMin, "PWM duty cycle at the minimum input (0 = off).");
-            nudLinkOutMax = new NumericUpDown { Minimum = 0, Maximum = 100, DecimalPlaces = 1, Value = 100 };
-            DcRow(grid, "Output at maximum (%)", nudLinkOutMax, "PWM duty cycle at the maximum input (100 = fully on).");
-            txtLinkFreq = new TextBox();
+            DcRow(grid, "Hub port", nudLinkOutPort, "Hub port of the output.");
+            DcRow(grid, "Channel", nudLinkOutChannel, "Channel of the output.");
+            nudLinkOutMin = new ModernNumeric { Minimum = 0, Maximum = 100, DecimalPlaces = 1, Value = 0 };
+            DcRow(grid, "Output at min (%)", nudLinkOutMin, "PWM duty cycle at the minimum input (0 = off).");
+            nudLinkOutMax = new ModernNumeric { Minimum = 0, Maximum = 100, DecimalPlaces = 1, Value = 100 };
+            DcRow(grid, "Output at max (%)", nudLinkOutMax, "PWM duty cycle at the maximum input (100 = fully on).");
+            txtLinkFreq = new ModernTextBox();
             DcRow(grid, "Frequency (Hz)", txtLinkFreq, "Optional. PWM frequency, set once when the link starts and never changed. Empty keeps the device default.");
             txtLinkFreq.HandleCreated += (s, e) => SendMessage(txtLinkFreq.Handle, EM_SETCUEBANNER, (IntPtr)1, "optional");
 
             // ── Tuning (voltage only) ──
-            DcSection(grid, "Tuning", "How often the input is read");
-            nudLinkMinChange = new NumericUpDown { Minimum = 0, Maximum = 10, DecimalPlaces = 4, Increment = 0.001M, Value = 0.002M };
+            _linkVoltageOnly.Add(grid.Section("Tuning"));
+            nudLinkMinChange = new ModernNumeric { Minimum = 0, Maximum = 10, DecimalPlaces = 4, Increment = 0.001M, Value = 0.002M };
             AddLinkVoltageRow(grid, "Min change", nudLinkMinChange, "Ignore input changes smaller than this.");
             nudLinkInterval = DcNumber(8, 10000, 0, 50);
-            AddLinkVoltageRow(grid, "Update interval (ms)", nudLinkInterval, "How often the input is sampled.");
+            AddLinkVoltageRow(grid, "Interval (ms)", nudLinkInterval, "How often the input is sampled.");
 
             // ── Test ──
-            DcSection(grid, "Test", "Run this link live using the values above (not saved)");
-            btnLinkTest = new Button(); TestButtonStyle.Apply(btnLinkTest);
-            DcRow(grid, "Link", btnLinkTest, "Turn the potentiometer (or flip the switch) and watch the output follow. Stops when you switch item or page.");
-            lblLinkTestStatus = new Label { Text = "Stopped", AutoSize = false, Height = 20, TextAlign = ContentAlignment.MiddleLeft, ForeColor = Color.FromArgb(107, 114, 128), Font = new Font("Segoe UI", 8.5F) };
-            DcRow(grid, "Live", lblLinkTestStatus, "");
+            DcSection(grid, "Test (not saved)", "Run this link live using the values above");
+            btnLinkTest = new ModernButton(); TestButtonStyle.Apply(btnLinkTest);
+            lblLinkTestStatus = new Label { Text = "Stopped", ForeColor = Theme.Muted, Font = Theme.Small, UseMnemonic = false };
+            grid.AddTestRow(btnLinkTest, lblLinkTestStatus, "Turn the potentiometer (or flip the switch) and watch the output follow. Stops when you switch item or page.");
 
             cboLinkSource.SelectedIndexChanged += (s, e) => UpdateLinkSourceVisibility();
             chkLinkUseRange.CheckedChanged += (s, e) => UpdateLinkSourceVisibility();
@@ -102,25 +103,23 @@ namespace Phidgets2Prosim
             grid.VisibleChanged += (s, e) => { if (!grid.Visible) StopLinkTest(); };
             FormClosing += (s, e) => StopLinkTest();
 
-            pnlLinkGrid = grid;
             host.Controls.Add(grid);
             grid.Visible = false;
             pnlAdvancedProperties_Links = host;
             return host;
         }
 
-        // Adds a row and remembers its label + input so they can be hidden for digital inputs
-        private void AddLinkVoltageRow(TableLayoutPanel grid, string label, Control input, string tip)
+        // Adds a field and remembers it so it can be hidden for digital inputs
+        private void AddLinkVoltageRow(FormGrid grid, string label, Control input, string tip, bool full = false)
         {
-            int before = grid.Controls.Count;
-            DcRow(grid, label, input, tip);
-            for (int i = before; i < grid.Controls.Count; i++) _linkVoltageOnly.Add(grid.Controls[i]);
+            DcRow(grid, label, input, tip, full ? (bool?)true : null);
+            _linkVoltageOnly.Add(input);
         }
 
         private void UpdateLinkSourceVisibility()
         {
             bool voltage = LinkIsVoltage;
-            foreach (var c in _linkVoltageOnly) c.Visible = voltage;
+            foreach (var c in _linkVoltageOnly) pnlLinkGrid.SetVisible(c, voltage);
             if (voltage)
             {
                 chkLinkInvert.Text = "Invert (high input = low output)";
@@ -170,17 +169,8 @@ namespace Phidgets2Prosim
         private void ShowLinkPanel()
         {
             SetGeneralPropertiesVisibility(false); // Links have their own input + output hub selectors
-            pnlAdvancedProperties_Inputs.Visible = false;
-            pnlAdvancedProperties_MultiInputs.Visible = false;
-            pnlAdvancedProperties_Outputs.Visible = false;
-            pnlAdvancedProperties_Motors.Visible = false;
-            pnlAdvancedProperties_Voltages.Visible = false;
-            pnlAdvancedProperties_Simple.Visible = false;
-            if (pnlAdvancedProperties_DCMotors != null) pnlAdvancedProperties_DCMotors.Visible = false;
-            if (pnlAdvancedProperties_BLDCMotors != null) pnlAdvancedProperties_BLDCMotors.Visible = false;
-            pnlAdvancedProperties_Links.Visible = true;
+            ShowEditorPanel(pnlAdvancedProperties_Links);
             pnlLinkGrid.Visible = true;
-            btnSaveDevice.Visible = true;
             UpdateLinkSourceVisibility();
         }
 
@@ -289,6 +279,7 @@ namespace Phidgets2Prosim
                 StopLinkTest(); // release the test's channels before the link is (re)started
                 WriteConfig(cfg);
                 DisplayInfoLog("Link saved.");
+                ShowEditorStatus("✓ Saved");
                 ApplyDeviceChanges(LinkCategory);
 
                 LoadDeviceListForCategory(LinkCategory);
@@ -309,7 +300,7 @@ namespace Phidgets2Prosim
 
             _linkTestStarting = true;
             btnLinkTest.Enabled = false;
-            SetLinkTestStatus("Connecting…", Color.FromArgb(217, 119, 6));
+            SetLinkTestStatus("Connecting…", Theme.Warning);
             var test = new PhidgetsLink(inst);
             try
             {
@@ -325,25 +316,25 @@ namespace Phidgets2Prosim
                     string input = inst.SourceType == LinkSourceType.DigitalInput
                         ? (x >= 0.5 ? "ON" : "OFF")
                         : x.ToString("0.000") + (inst.UseRange ? " V" : "");
-                    BeginInvoke(new Action(() => SetLinkTestStatus($"Input {input}  →  Output {duty * 100:0.#}%", Color.FromArgb(5, 150, 105))));
+                    BeginInvoke(new Action(() => SetLinkTestStatus($"Input {input}  →  Output {duty * 100:0.#}%", Theme.Success)));
                 };
                 if (await test.Start())
                 {
                     _linkTest = test;
                     TestButtonStyle.SetRunning(btnLinkTest, true);
-                    SetLinkTestStatus("Running — waiting for input…", Color.FromArgb(5, 150, 105));
+                    SetLinkTestStatus("Running — waiting for input…", Theme.Success);
                 }
                 else
                 {
                     ReconnectLinksLive();
-                    SetLinkTestStatus("Could not open: " + test.LastError, Color.FromArgb(220, 38, 38));
+                    SetLinkTestStatus("Could not open: " + test.LastError, Theme.Danger);
                 }
             }
             catch (Exception ex)
             {
                 test.Stop();
                 ReconnectLinksLive();
-                SetLinkTestStatus("Test error: " + ex.Message, Color.FromArgb(220, 38, 38));
+                SetLinkTestStatus("Test error: " + ex.Message, Theme.Danger);
             }
             finally
             {
@@ -361,7 +352,7 @@ namespace Phidgets2Prosim
             if (btnLinkTest != null && !btnLinkTest.IsDisposed)
             {
                 TestButtonStyle.SetRunning(btnLinkTest, false);
-                if (t != null) SetLinkTestStatus("Stopped", Color.FromArgb(107, 114, 128));
+                if (t != null) SetLinkTestStatus("Stopped", Theme.Muted);
             }
         }
 

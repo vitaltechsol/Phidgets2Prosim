@@ -7,7 +7,7 @@ namespace Phidgets2Prosim
 {
     public partial class Form1
     {
-        private Button btnOutputTest;
+        private ModernButton btnOutputTest;
         private Label lblOutputTestStatus;
         private Phidget22.DigitalOutput _outputTest;
         private bool _outputTestStarting;
@@ -15,17 +15,11 @@ namespace Phidgets2Prosim
         // Builds the test button + status label at the bottom of the Outputs panel
         private void InitializeOutputTestControls()
         {
-            var lbl = new Label { Text = "Test (not saved):", AutoSize = true, Location = new Point(5, 250) };
-            btnOutputTest = new Button { Location = new Point(140, 246), Anchor = AnchorStyles.Top | AnchorStyles.Left };
+            btnOutputTest = new ModernButton();
             TestButtonStyle.Apply(btnOutputTest);
-            lblOutputTestStatus = new Label
-            {
-                Text = "Off", AutoSize = false, Size = new Size(250, 20), Location = new Point(140, 280),
-                ForeColor = Color.FromArgb(107, 114, 128), Font = new Font("Segoe UI", 8.5F),
-            };
-            pnlAdvancedProperties_Outputs.Controls.Add(lbl);
-            pnlAdvancedProperties_Outputs.Controls.Add(btnOutputTest);
-            pnlAdvancedProperties_Outputs.Controls.Add(lblOutputTestStatus);
+            lblOutputTestStatus = new Label { Text = "Off", ForeColor = Theme.Muted, Font = Theme.Small, UseMnemonic = false };
+            gridOutputs.Section("Test (not saved)");
+            gridOutputs.AddTestRow(btnOutputTest, lblOutputTestStatus, "Switches the output on with the brightness set above. Stops when you leave this mapping or page.");
 
             btnOutputTest.Click += async (s, e) => { if (_outputTest == null) await StartOutputTest(); else StopOutputTest(); };
             pnlAdvancedProperties_Outputs.VisibleChanged += (s, e) => { if (!pnlAdvancedProperties_Outputs.Visible) StopOutputTest(); };
@@ -44,11 +38,13 @@ namespace Phidgets2Prosim
 
             int port = (int)nudDeviceHubPort.Value;
             int channel = int.TryParse(cboDeviceChannel.Text, out int ch) ? ch : 0;
-            double duty = Math.Max(0, Math.Min(1, (double)txtValueOn.Value));
+            // gates and audio have no brightness setting: the test just switches them fully on
+            bool hasBrightness = _activeDeviceCategory == "Outputs";
+            double duty = hasBrightness ? Math.Max(0, Math.Min(1, (double)txtValueOn.Value)) : 1.0;
 
             _outputTestStarting = true;
             btnOutputTest.Enabled = false;
-            SetOutputTestStatus("Connecting…", Color.FromArgb(217, 119, 6));
+            SetOutputTestStatus("Connecting…", Theme.Warning);
             var output = new Phidget22.DigitalOutput();
             try
             {
@@ -66,13 +62,13 @@ namespace Phidgets2Prosim
                 });
                 _outputTest = output;
                 TestButtonStyle.SetRunning(btnOutputTest, true);
-                SetOutputTestStatus($"ON (duty {duty:0.##})", Color.FromArgb(5, 150, 105));
+                SetOutputTestStatus($"ON (duty {duty:0.##})", Theme.Success);
             }
             catch (Exception ex)
             {
                 try { output.Close(); } catch { }
                 ReconnectOutputsLive();
-                SetOutputTestStatus("Could not open output: " + ex.Message, Color.FromArgb(220, 38, 38));
+                SetOutputTestStatus("Could not open output: " + ex.Message, Theme.Danger);
             }
             finally
             {
@@ -94,7 +90,7 @@ namespace Phidgets2Prosim
             if (btnOutputTest != null && !btnOutputTest.IsDisposed)
             {
                 TestButtonStyle.SetRunning(btnOutputTest, false);
-                if (output != null) SetOutputTestStatus("Off", Color.FromArgb(107, 114, 128));
+                if (output != null) SetOutputTestStatus("Off", Theme.Muted);
             }
         }
 

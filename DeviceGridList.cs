@@ -32,35 +32,17 @@ namespace Phidgets2Prosim
             ReadOnly = true;
             MultiSelect = false;
             SelectionMode = DataGridViewSelectionMode.FullRowSelect;
-            RowHeadersVisible = false;
-            BorderStyle = BorderStyle.None;
-            BackgroundColor = Color.White;
-            GridColor = Color.FromArgb(238, 241, 245);
-            CellBorderStyle = DataGridViewCellBorderStyle.SingleHorizontal;
-            EnableHeadersVisualStyles = false;
-            ColumnHeadersBorderStyle = DataGridViewHeaderBorderStyle.None;
-            ColumnHeadersHeightSizeMode = DataGridViewColumnHeadersHeightSizeMode.DisableResizing;
-            ColumnHeadersHeight = 20;
-            RowTemplate.Height = 20;
+            Theme.StyleGrid(this);          // same look as every other table
+            Tag = "themed";                 // (so Theme.StyleInputs leaves these compact sizes alone)
+            ColumnHeadersHeight = 24;
+            RowTemplate.Height = 24;
             AutoSizeRowsMode = DataGridViewAutoSizeRowsMode.None;
             ScrollBars = ScrollBars.Vertical;
-            Font = new Font("Segoe UI", 9F);
+            ShowCellToolTips = true;
 
-            ColumnHeadersDefaultCellStyle = new DataGridViewCellStyle
-            {
-                BackColor = Color.FromArgb(248, 250, 252), ForeColor = Color.FromArgb(100, 116, 139),
-                Font = new Font("Segoe UI", 8F, FontStyle.Bold), SelectionBackColor = Color.FromArgb(248, 250, 252),
-                SelectionForeColor = Color.FromArgb(100, 116, 139), Padding = new Padding(4, 0, 0, 0),
-            };
-            DefaultCellStyle = new DataGridViewCellStyle
-            {
-                BackColor = Color.White, ForeColor = Color.FromArgb(30, 41, 59), Padding = new Padding(4, 0, 0, 0),
-                SelectionBackColor = Color.FromArgb(219, 234, 254), SelectionForeColor = Color.FromArgb(30, 58, 138),
-            };
-
-            AddColumn("Hub", 62, false);
-            AddColumn("Port", 20, false);
-            AddColumn("Ch", 24, false);
+            AddColumn("Hub", 58, false);
+            AddColumn("Port", 42, false);
+            AddColumn("Ch", 34, false);
             AddColumn("DataRef", 0, true);
 
             SelectionChanged += (s, e) => RaiseIfChanged();
@@ -123,7 +105,8 @@ namespace Phidgets2Prosim
                 var parts = (item.Label ?? "").Split('\t');
                 string[] cells = parts.Length >= 4 ? parts : new[] { "", "", "", item.Label ?? "" };
                 _items.Add(item);
-                Rows.Add(cells[0], cells[1], cells[2], cells[3]);
+                int row = Rows.Add(cells[0], cells[1], cells[2], cells[3]);
+                Rows[row].Cells[3].ToolTipText = cells[3];   // long DataRefs are cut off in the narrow column
                 ClearSelection();
                 CurrentCell = null;
             }

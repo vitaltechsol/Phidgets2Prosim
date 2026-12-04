@@ -20,38 +20,29 @@ namespace Phidgets2Prosim
         // ── UI construction ───────────────────────────────────────────────────────
         private Panel BuildBldcMotorEditor()
         {
-            var host = new Panel { Dock = DockStyle.Fill, Visible = false, AutoScroll = true };
-
-            var grid = new TableLayoutPanel
-            {
-                Dock = DockStyle.Top,
-                AutoSize = true,
-                ColumnCount = 2,
-                Padding = new Padding(0, 0, 14, 0),
-            };
-            grid.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, 170F));
-            grid.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100F));
+            var host = NewEditorPanel();
+            var grid = new FormGrid(_tips);
 
             // Hub and hub port come from the common form above (cboDeviceHub / nudDeviceHubPort)
 
             DcSection(grid, "ProSim", "DataRefs that drive the motor");
             txtBldcRefTurnOn = new ProsimRefBox { Prefixes = new[] { ProsimRefCatalog.Gates } };
-            DcRow(grid, "Turn-on ref", txtBldcRefTurnOn, "ProSim ref that activates the motor (RefTurnOn), e.g. system.gates.B_THROTTLE_SERVO_POWER_RIGHT.");
+            DcRow(grid, "Turn-on", txtBldcRefTurnOn, "ProSim ref that activates the motor (RefTurnOn), e.g. system.gates.B_THROTTLE_SERVO_POWER_RIGHT.");
             txtBldcRefTurnOn2 = new ProsimRefBox { Prefixes = new[] { ProsimRefCatalog.Gates } };
-            DcRow(grid, "Turn-on ref 2 (optional)", txtBldcRefTurnOn2, "Second ref that can also activate the motor (RefTurnOn2). The motor moves when either ref is true.");
+            DcRow(grid, "Turn-on 2 (optional)", txtBldcRefTurnOn2, "Second ref that can also activate the motor (RefTurnOn2). The motor moves when either ref is true.");
             txtBldcRefCurrentPos = new ProsimRefBox { Prefixes = new[] { ProsimRefCatalog.Analog } };
-            DcRow(grid, "Current position ref", txtBldcRefCurrentPos, "ProSim ref holding the current position (RefCurrentPos), e.g. system.analog.A_THROTTLE_RIGHT.");
+            DcRow(grid, "Current position", txtBldcRefCurrentPos, "ProSim ref holding the current position (RefCurrentPos), e.g. system.analog.A_THROTTLE_RIGHT.");
             txtBldcRefTargetPos = new ProsimRefBox { Prefixes = new[] { ProsimRefCatalog.Gauges } };
-            DcRow(grid, "Target position ref", txtBldcRefTargetPos, "ProSim ref the motor follows (RefTargetPos), e.g. system.gauge.G_THROTTLE_RIGHT.");
+            DcRow(grid, "Target position", txtBldcRefTargetPos, "ProSim ref the motor follows (RefTargetPos), e.g. system.gauge.G_THROTTLE_RIGHT.");
 
             DcSection(grid, "Motor", "Direction, offset and acceleration");
-            chkBldcReversed = new CheckBox { Text = "Reverse motor direction", AutoSize = true };
-            DcRow(grid, "Direction", chkBldcReversed, "Invert the motor direction (Reversed).");
             nudBldcOffset = DcNumber(-100000, 100000, 0, 0);
             DcRow(grid, "Offset", nudBldcOffset, "Position offset. If one motor is not in sync with another, a small offset can even them out.");
             nudBldcAccel = DcNumber(0.1M, 1.0M, 2, 0.8M);
             nudBldcAccel.Increment = 0.1M;
-            DcRow(grid, "Acceleration (0.1–1.0)", nudBldcAccel, "Speed acceleration (Acceleration).");
+            DcRow(grid, "Acceleration", nudBldcAccel, "Speed acceleration (Acceleration), 0.1–1.");
+            chkBldcReversed = new CheckBox { Text = "Reverse motor direction" };
+            DcRow(grid, null, chkBldcReversed, "Invert the motor direction (Reversed).");
 
             // Tuning (optional): same keys as the manual's PID section
             _bldcTuning.Clear();
@@ -62,7 +53,7 @@ namespace Phidgets2Prosim
                 DcSection(grid, group.Section, "Leave a field empty to use the built-in default");
                 foreach (var f in fields)
                 {
-                    var tb = new TextBox();
+                    var tb = new ModernTextBox();
                     DcRow(grid, f.Label, tb, f.Tip);
                     _bldcTuning[f.Prop] = tb;
                     tb.HandleCreated += (s, e) => SendMessage(tb.Handle, EM_SETCUEBANNER, (IntPtr)1, "default");
@@ -70,7 +61,7 @@ namespace Phidgets2Prosim
             }
 
             host.Controls.Add(grid);
-            pnlAdvancedProperties_BLDCMotors = host;
+            pnlAdvancedProperties_BLDCMotors = host;   // (the panel itself is shown / hidden by ShowEditorPanel)
             return host;
         }
 
@@ -89,15 +80,7 @@ namespace Phidgets2Prosim
         private void ShowBldcMotorPanel()
         {
             SetGeneralPropertiesVisibility(true); // common hub / hub port form
-            pnlAdvancedProperties_Inputs.Visible = false;
-            pnlAdvancedProperties_MultiInputs.Visible = false;
-            pnlAdvancedProperties_Outputs.Visible = false;
-            pnlAdvancedProperties_Motors.Visible = false;
-            pnlAdvancedProperties_Voltages.Visible = false;
-            pnlAdvancedProperties_Simple.Visible = false;
-            if (pnlAdvancedProperties_DCMotors != null) pnlAdvancedProperties_DCMotors.Visible = false;
-            pnlAdvancedProperties_BLDCMotors.Visible = true;
-            btnSaveDevice.Visible = true;
+            ShowEditorPanel(pnlAdvancedProperties_BLDCMotors);
         }
 
         private void NewBldcMotorEditor()
@@ -196,6 +179,7 @@ namespace Phidgets2Prosim
 
                 WriteConfig(cfg);
                 DisplayInfoLog("BL DC motor saved. Restart the app to apply it.");
+                ShowEditorStatus("✓ Saved (restart to apply)");
 
                 // Reload the list and re-select the saved motor so further edits update it instead of adding a duplicate
                 LoadDeviceListForCategory(BldcMotorCategory);
