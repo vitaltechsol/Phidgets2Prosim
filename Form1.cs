@@ -115,6 +115,7 @@
             lstDevices.KeyDown += (s, e) => { if (e.KeyCode == Keys.Delete) { BtnDeleteDevice_Click(s, EventArgs.Empty); e.Handled = true; } };
             UpdateEditorButtons();
             InitMultiInputEditor();
+            InitInputTest();
 
             // Show Dashboard first
             ShowPage(pnlPageDashboard, btnNavDashboard);

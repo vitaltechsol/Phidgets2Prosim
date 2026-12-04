@@ -126,6 +126,9 @@
     <Compile Include="OutputTestUI.cs">
       <SubType>Form</SubType>
     </Compile>
+    <Compile Include="InputTestUI.cs">
+      <SubType>Form</SubType>
+    </Compile>
     <Compile Include="LinkEditorUI.cs">
       <SubType>Form</SubType>
     </Compile>

@@ -326,12 +326,7 @@ namespace Phidgets2Prosim
 
             // A channel can only be opened once: release the running input devices (from the saved config) while testing.
             // They are re-created from the config when the test stops.
-            if (_configsInsLoaded)
-            {
-                await Task.Run(() => _devices.UnloadInputDevices());
-                _configsInsLoaded = false;
-                _testPausedInputs = true;
-            }
+            await PauseInputDevicesForTestAsync(nameof(StartMultiTest));
             if (session != _testSession) { _testStarting = false; CleanupMultiTest(_testRestoreRequested); return; }
             _testError = null; _testOpenError = null;
             _testChannels = channels;
@@ -392,14 +387,15 @@ namespace Phidgets2Prosim
         {
             if (!IsHandleCreated || IsDisposed) return false;
             bool wasPaused = false;
-            Action stop = () => { wasPaused = _testPausedInputs; StopMultiTest(restoreInputs: false); };
+            Action stop = () => { wasPaused = _testPausedInputs; StopMultiTest(restoreInputs: false); StopInputTest(restoreInputs: false); };
             if (InvokeRequired) Invoke(stop); else stop();
             return wasPaused;
         }
 
         private void CleanupMultiTest(bool restoreInputs)
         {
-            if (!_testRunning && _testInputs.Count == 0 && !_testPausedInputs) return;
+            // nothing of this test to clean up (a pause started by the Input test is that test's to restore)
+            if (!_testRunning && _testInputs.Count == 0 && _testPauseOwner != nameof(StartMultiTest)) return;
             _testRunning = false;
             _testTimer?.Stop();
             foreach (var di in _testInputs) { try { di.Close(); } catch { } }
@@ -413,23 +409,38 @@ namespace Phidgets2Prosim
             }
             HighlightMultiRow(null);
 
-            if (_testPausedInputs)
+            RestoreInputDevicesAfterTest(nameof(StartMultiTest), restoreInputs);
+        }
+
+        // Shared by the Multi-Input and Input tests: a channel can only be opened once, so the running input
+        // devices (from the saved config) are released while a test runs and re-created from the config afterwards.
+        // Only the test that released them (the owner) gives them back.
+        private string _testPauseOwner;
+        private async Task PauseInputDevicesForTestAsync(string owner)
+        {
+            if (!_configsInsLoaded) return;
+            await Task.Run(() => _devices.UnloadInputDevices());
+            _configsInsLoaded = false;
+            _testPausedInputs = true;
+            _testPauseOwner = owner;
+        }
+
+        private void RestoreInputDevicesAfterTest(string owner, bool restoreInputs)
+        {
+            if (!_testPausedInputs || _testPauseOwner != owner) return;
+            _testPausedInputs = false;
+            _testPauseOwner = null;
+            if (!restoreInputs || !_prosim.IsConnected) return;
+            Task.Run(() =>
             {
-                _testPausedInputs = false;
-                if (restoreInputs && _prosim.IsConnected)
+                try
                 {
-                    Task.Run(() =>
-                    {
-                        try
-                        {
-                            _devices.LoadInputDevices(_config.Load());
-                            _configsInsLoaded = true;
-                            if (!IsDisposed) BeginInvoke(new Action(UpdateTelemetryPanel));
-                        }
-                        catch (Exception ex) { DisplayErrorLog("Error restoring inputs after test: " + ex.Message); }
-                    });
+                    _devices.LoadInputDevices(_config.Load());
+                    _configsInsLoaded = true;
+                    if (!IsDisposed) BeginInvoke(new Action(UpdateTelemetryPanel));
                 }
-            }
+                catch (Exception ex) { DisplayErrorLog("Error restoring inputs after test: " + ex.Message); }
+            });
         }
 
         private void HighlightMultiRow(string key)

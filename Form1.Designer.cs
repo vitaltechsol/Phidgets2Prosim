@@ -534,6 +534,7 @@ namespace Phidgets2Prosim
             grid.Add("DataRef 2", this.txtInputRef2, "Optional second DataRef that receives the same value.", full: true);
             grid.Add("DataRef 3", this.txtInputRef3, "Optional third DataRef that receives the same value.", full: true);
             grid.Add("User variable", this.txtInputUserVar, "Optional ProSim user variable to update as well.", full: true);
+            InitializeInputTestControls(grid);
             this.pnlAdvancedProperties_Inputs.Controls.Add(grid);
         }
 
