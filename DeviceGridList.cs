@@ -1,12 +1,14 @@
 using System;
 using System.Collections.Generic;
 using System.Drawing;
+using System.Linq;
 using System.Windows.Forms;
 
 namespace Phidgets2Prosim
 {
     /// <summary>
-    /// The mapping list on the Devices page, shown as a grid (Hub / Port / Ch / DataRef).
+    /// The mapping list on the Devices page, shown as a grid (Hub / Pt / Ch / DataRef).
+    /// Sorted by DataRef name by default; clicking the Hub header sorts by hub, port, then channel.
     /// Exposes the small part of the ListBox API the page code uses (Items, SelectedItem, SelectedIndex,
     /// ClearSelected, IndexFromPoint, SelectedIndexChanged) so it is a drop-in replacement.
     /// Row text comes from <see cref="DeviceListItem.Label"/> split on tabs: hub, port, channel, value
@@ -17,6 +19,10 @@ namespace Phidgets2Prosim
         private readonly List<DeviceListItem> _items = new List<DeviceListItem>();
         private bool _suppress;
         private int _lastIndex = -1;
+        private SortMode _sort = SortMode.Ref;   // default: alphabetical by ProSim ref
+
+        private enum SortMode { Ref, Hub }
+        private const int ColHub = 0, ColPort = 1, ColCh = 2, ColRef = 3;
 
         public event EventHandler SelectedIndexChanged;
         public ItemCollection Items { get; }
@@ -41,11 +47,90 @@ namespace Phidgets2Prosim
             ShowCellToolTips = true;
 
             AddColumn("Hub", 58, false);
-            AddColumn("Port", 42, false);
-            AddColumn("Ch", 34, false);
+            AddColumn("Pt", 24, false);       // "Port", abbreviated; values are 0-5 or "USB"
+            AddColumn("Ch", 16, false);
             AddColumn("DataRef", 0, true);
 
+            // Tight padding for the short columns (the theme's default is 6px on the left)
+            foreach (int i in new[] { ColPort, ColCh })
+            {
+                var tight = new Padding(3, 0, 0, 0);
+                Columns[i].MinimumWidth = 20;
+                Columns[i].DefaultCellStyle.Padding = tight;
+                Columns[i].HeaderCell.Style = new DataGridViewCellStyle(ColumnHeadersDefaultCellStyle) { Padding = tight };
+            }
+
+            // Click Hub to sort by hub, port, channel; click DataRef to sort alphabetically by ref name
+            Columns[ColHub].SortMode = DataGridViewColumnSortMode.Programmatic;
+            Columns[ColRef].SortMode = DataGridViewColumnSortMode.Programmatic;
+            UpdateSortGlyphs();
+            ColumnHeaderMouseClick += (s, e) =>
+            {
+                if (e.ColumnIndex == ColHub) SetSort(SortMode.Hub);
+                else if (e.ColumnIndex == ColRef) SetSort(SortMode.Ref);
+            };
+
             SelectionChanged += (s, e) => RaiseIfChanged();
+        }
+
+        private void SetSort(SortMode mode)
+        {
+            if (mode == _sort) return;
+            _sort = mode;
+            UpdateSortGlyphs();
+
+            // Rebuild the rows in the new order, keeping the same entry selected
+            var selected = SelectedItem as DeviceListItem;
+            _suppress = true;
+            try
+            {
+                var sorted = _items.OrderBy(i => i, Comparer<DeviceListItem>.Create(Compare)).ToList();   // OrderBy is stable
+                _items.Clear(); Rows.Clear();
+                foreach (var item in sorted) InsertRow(_items.Count, item);
+                ClearSelection(); CurrentCell = null;
+                if (selected != null)
+                {
+                    int i = _items.IndexOf(selected);
+                    if (i >= 0) { Rows[i].Selected = true; CurrentCell = Rows[i].Cells[Columns.Count - 1]; }
+                }
+            }
+            finally { _suppress = false; }
+            _lastIndex = SelectedIndex;
+        }
+
+        private void UpdateSortGlyphs()
+        {
+            Columns[ColHub].HeaderCell.SortGlyphDirection = _sort == SortMode.Hub ? SortOrder.Ascending : SortOrder.None;
+            Columns[ColRef].HeaderCell.SortGlyphDirection = _sort == SortMode.Ref ? SortOrder.Ascending : SortOrder.None;
+        }
+
+        private static string[] CellsOf(DeviceListItem item)
+        {
+            var parts = (item.Label ?? "").Split('\t');
+            return parts.Length >= 4 ? parts : new[] { "", "", "", item.Label ?? "" };
+        }
+
+        // Hub is a serial ("?" = unknown), port is 0-5 or "USB", channel may be blank: all compared numerically
+        private static int Num(string text, int fallback) => int.TryParse(text, out int n) ? n : fallback;
+
+        private int Compare(DeviceListItem a, DeviceListItem b)
+        {
+            var x = CellsOf(a); var y = CellsOf(b);
+            int c = 0;
+            if (_sort == SortMode.Ref) c = string.Compare(x[ColRef], y[ColRef], StringComparison.OrdinalIgnoreCase);
+            if (c == 0) c = Num(x[ColHub], 0).CompareTo(Num(y[ColHub], 0));
+            if (c == 0) c = Num(x[ColPort], -1).CompareTo(Num(y[ColPort], -1));
+            if (c == 0) c = Num(x[ColCh], -1).CompareTo(Num(y[ColCh], -1));
+            if (c == 0 && _sort == SortMode.Hub) c = string.Compare(x[ColRef], y[ColRef], StringComparison.OrdinalIgnoreCase);
+            return c;
+        }
+
+        private void InsertRow(int at, DeviceListItem item)
+        {
+            var cells = CellsOf(item);
+            _items.Insert(at, item);
+            Rows.Insert(at, cells[0], cells[1], cells[2], cells[3]);
+            Rows[at].Cells[ColRef].ToolTipText = cells[3];   // long DataRefs are cut off in the narrow column
         }
 
         private void AddColumn(string header, int width, bool fill)
@@ -102,11 +187,10 @@ namespace Phidgets2Prosim
             _suppress = true;
             try
             {
-                var parts = (item.Label ?? "").Split('\t');
-                string[] cells = parts.Length >= 4 ? parts : new[] { "", "", "", item.Label ?? "" };
-                _items.Add(item);
-                int row = Rows.Add(cells[0], cells[1], cells[2], cells[3]);
-                Rows[row].Cells[3].ToolTipText = cells[3];   // long DataRefs are cut off in the narrow column
+                // Insert at its sorted position (after equal entries, so config order breaks ties)
+                int at = _items.Count;
+                while (at > 0 && Compare(_items[at - 1], item) > 0) at--;
+                InsertRow(at, item);
                 ClearSelection();
                 CurrentCell = null;
             }
