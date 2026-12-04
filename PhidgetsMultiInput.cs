@@ -34,16 +34,19 @@ namespace Phidgets2Prosim
 
             this.prosimDataRef = prosimDataRef;
             this.connection = connection;
-            this.inputsRefs = inputsRefs;
+            this.inputsRefs = inputsRefs ?? new Dictionary<string, int>();   // Mappings is optional in the config
             this.channels = channels;
+            Serial = serial;
+            HubPort = hubPort;
+            ProsimDataRef = prosimDataRef;
             allValues = new string('0', channels.Length);
-            multiInputs = new PhidgetsMultiInputItem[10];
+            multiInputs = new PhidgetsMultiInputItem[channels.Length];       // was a fixed 10
 
             var index = 0;
 
             foreach (var channel in channels)
             {
-                multiInputs[index] = new PhidgetsMultiInputItem(serial, hubPort, channel, index);
+                multiInputs[index] = new PhidgetsMultiInputItem(serial, hubPort, channel, index) { ProsimDataRef = prosimDataRef };
                 multiInputs[index].InputChanged += HandleInputChanged;
                 multiInputs[index].ErrorLog += SendErrorLog;
                 multiInputs[index].InfoLog += SendInfoLog;
@@ -140,6 +143,8 @@ namespace Phidgets2Prosim
             Index = index;
             this.hubPort = hubPort;
             this.serial = serial;
+            HubPort = hubPort;       // so log lines show the real port
+            Serial = serial;
                     }
 
         public async void Open()

@@ -52,6 +52,7 @@ namespace Phidgets2Prosim
         private int? pendingStateChange = null;
 
         private double _scaledValue = 0.0;
+        private bool _loggedBadPoints;
         private readonly DataRef _dataRef;
 
         public double ScaledValue
@@ -131,10 +132,25 @@ namespace Phidgets2Prosim
 
         private void UpdateValue(double value)
         {
-            double interpolated = Interpolate(value);
+            double interpolated;
+            try
+            {
+                interpolated = Interpolate(value);
+            }
+            catch (ArgumentException ex)
+            {
+                // Invalid InputPoints/OutputPoints (fewer than 2, or different lengths). This runs on Phidget22's event
+                // thread, so report it (once) instead of throwing on every reading.
+                if (!_loggedBadPoints)
+                {
+                    _loggedBadPoints = true;
+                    SendErrorLog($"Voltage Input [{HubPort}] Ch {Channel} Ref {ProsimDataRef}: {ex.Message}");
+                }
+                return;
+            }
             ScaledValue = interpolated;
 
-            var valueScaled = RoundUp ? Convert.ToInt32(Math.Round(interpolated)) : interpolated;
+            var valueScaled = RoundUp ? Convert.ToInt32(Math.Round(interpolated, MidpointRounding.AwayFromZero)) : interpolated;
 
             if (ProsimDataRef != null && ProsimDataRef != "")
             {

@@ -188,7 +188,7 @@ namespace Phidgets2Prosim
                 _latestMappedTarget = movingTo;
                 // Debug.WriteLine($"[Target] movingTo={movingTo:F3}");
                 // If a new target arrives while in deadband, force “wake up” by marking out-of-band
-                if (_inDeadband && Math.Abs(_latestMappedTarget - _smoothedRatio) > (Tuning.DeadbandExit ?? 0.015))
+                if (_inDeadband && Math.Abs(_latestMappedTarget - _smoothedRatio) > Math.Max((Tuning.DeadbandEnter ?? 0.01) + 1e-6, Tuning.DeadbandExit ?? 0.015))
                     _inDeadband = false;
 
                 if (!_loopRunning)
@@ -214,7 +214,7 @@ namespace Phidgets2Prosim
             var kd = Tuning.Kd ?? 0.0;
             var velBand = Tuning.VelocityBand ?? 0.3;
             var dbEnter = Tuning.DeadbandEnter ?? 0.01;
-            var dbExit = Tuning.DeadbandExit ?? 0.015;
+            var dbExit = Math.Max(dbEnter + 1e-6, Tuning.DeadbandExit ?? 0.015);   // exit below enter would flip-flop around a constant error (the sample config had 0.10 / 0.08)
             var maxStep = Tuning.MaxVelStepPerTick ?? 0.2;
             var vMax = Clamp01(Tuning.MaxVelocity ?? 1.0);
             var vMin = Clamp01(Tuning.MinVelocity ?? 0.0);

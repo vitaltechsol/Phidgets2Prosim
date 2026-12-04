@@ -100,7 +100,9 @@ namespace Phidgets2Prosim
 			_drToeL.onDataChange += d =>
 			{
 				var newVal = SafeInt(d.value);
-				if (Math.Abs(newVal - _toeLeft) >= ToeLogDelta)
+				// ToeLogDelta only limits how often a snapshot is LOGGED (see SendSnapshotIfChanged); every change must reach
+				// the engage decision, otherwise the effective threshold is off by up to ToeLogDelta.
+				if (newVal != _toeLeft)
 				{
 					_toeLeft = newVal;
 					Evaluate();
@@ -112,7 +114,7 @@ namespace Phidgets2Prosim
 			_drToeR.onDataChange += d =>
 			{
 				var newVal = SafeInt(d.value);
-				if (Math.Abs(newVal - _toeRight) >= ToeLogDelta)
+				if (newVal != _toeRight)
 				{
 					_toeRight = newVal;
 					Evaluate();
@@ -292,8 +294,8 @@ namespace Phidgets2Prosim
 
 			bool changed =
 				force ||
-				_toeLeft != _lastToeLeft ||
-				_toeRight != _lastToeRight ||
+				Math.Abs((long)_toeLeft - _lastToeLeft) >= ToeLogDelta ||
+				Math.Abs((long)_toeRight - _lastToeRight) >= ToeLogDelta ||
 				sw != _lastSw ||
 				_sMip != _lastSMip ||
 				_iMip != _lastIMipLogged ||

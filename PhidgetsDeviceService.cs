@@ -191,6 +191,14 @@ namespace Phidgets2Prosim
             }
         }
 
+        // PhidgetsOutputInst.ValueDim defaults to 0.7. An instance that still has that value is treated as "not set" and
+        // gets GeneralConfig.OutputDefaultDimValue (an instance that really wants exactly 0.7 while the general default is
+        // different cannot be distinguished from one that left it out).
+        private const double InstanceDefaultDim = 0.7;
+
+        private double ResolveDim(double instanceDim)
+            => instanceDim != InstanceDefaultDim ? instanceDim : DefaultDimValue;
+
         private void LoadOutputs(Config config)
         {
             if (config?.PhidgetsOutputInstances == null) return;
@@ -214,7 +222,7 @@ namespace Phidgets2Prosim
                     if (inst.MaxTimeOn != null && inst.MaxTimeOn > 0)   Outputs[idx].MaxTimeOn = (int)inst.MaxTimeOn;
                     if (inst.ValueOff  != 0)                            Outputs[idx].ValueOff  = inst.ValueOff;
                     if (inst.ValueOn   != 1)                            Outputs[idx].ValueOn   = inst.ValueOn;
-                    if (inst.ValueDim  != DefaultDimValue)              Outputs[idx].ValueDim  = inst.ValueDim;
+                    Outputs[idx].ValueDim = ResolveDim(inst.ValueDim);
                     if (!string.IsNullOrEmpty(inst.UserVariable))
                     {
                         Outputs[idx].UserVariable = inst.UserVariable;
@@ -237,13 +245,24 @@ namespace Phidgets2Prosim
                 {
                     AudioOutputs[idx] = new PhidgetsOutput(
                         inst.Serial, inst.HubPort, inst.Channel,
-                        "system.audio." + inst.ProsimDataRef, _connection, false,
+                        string.IsNullOrWhiteSpace(inst.ProsimDataRef) ? "test" : "system.audio." + inst.ProsimDataRef, _connection, false,
                         inst.ProsimDataRefOff != null ? "system.audio." + inst.ProsimDataRefOff : null);
                     AudioOutputs[idx].ErrorLog += RaiseError;
                     AudioOutputs[idx].InfoLog  += RaiseInfo;
                     if (inst.Inverse == true)                         AudioOutputs[idx].Inverse   = true;
                     if (inst.DelayOn   != null && inst.DelayOn   > 0) AudioOutputs[idx].Delay     = (int)inst.DelayOn;
                     if (inst.MaxTimeOn != null && inst.MaxTimeOn > 0) AudioOutputs[idx].MaxTimeOn = (int)inst.MaxTimeOn;
+                    // An audio instance accepts the same settings as an output (it derives from PhidgetsOutputInst), so honour them
+                    AudioOutputs[idx].BlinkFastIntervalMs = BlinkFastIntervalMs;
+                    AudioOutputs[idx].BlinkSlowIntervalMs = BlinkSlowIntervalMs;
+                    if (inst.ValueOff != 0)                           AudioOutputs[idx].ValueOff  = inst.ValueOff;
+                    if (inst.ValueOn  != 1)                           AudioOutputs[idx].ValueOn   = inst.ValueOn;
+                    AudioOutputs[idx].ValueDim = ResolveDim(inst.ValueDim);
+                    if (!string.IsNullOrEmpty(inst.UserVariable))
+                    {
+                        AudioOutputs[idx].UserVariable = inst.UserVariable;
+                        RaiseInfo($"[WIRING] Audio Hub:{inst.HubPort} Ch:{inst.Channel} UserVariable='{inst.UserVariable}'");
+                    }
                 }
                 catch (Exception ex) { RaiseError("Error loading audio config: " + ex.Message); }
                 idx++;
@@ -319,6 +338,9 @@ namespace Phidgets2Prosim
                         inst.Acceleration, opts, inst.RefTurnOn2);
                     BLDCMotors[idx].ErrorLog += RaiseError;
                     BLDCMotors[idx].InfoLog  += RaiseInfo;
+                    // The constructor cannot log (nobody is subscribed yet), so a failed start is reported here
+                    if (BLDCMotors[idx].StartupError != null)
+                        RaiseError($"BLDC motor {inst.Serial} port {inst.HubPort} failed to start: {BLDCMotors[idx].StartupError}");
                 }
                 catch (Exception ex) { RaiseError("Error loading BLDC motor config: " + ex.Message); }
                 idx++;
@@ -374,7 +396,12 @@ namespace Phidgets2Prosim
                             prosimDataRef:      "",
                             prosimDataRefOnOff: "",
                             inputPoints:        inst.VoltageInput.InputPoints.ToArray(),
-                            outputPoints:       inst.VoltageInput.OutputPoints.ToArray());
+                            outputPoints:       inst.VoltageInput.OutputPoints.ToArray(),
+                            interpolationMode:  inst.VoltageInput.InterpolationMode,
+                            curvePower:         inst.VoltageInput.CurvePower,
+                            dataInterval:       inst.VoltageInput.DataInterval,
+                            minChangeDetection: inst.VoltageInput.MinChangeTriggerValue,
+                            useRange:           inst.VoltageInput.UseRange);
                         voltageIn.MinChangeTriggerValue = inst.VoltageInput.MinChangeTriggerValue;
                         voltageIn.ErrorLog += RaiseError;
                         voltageIn.InfoLog  += RaiseInfo;
@@ -420,9 +447,9 @@ namespace Phidgets2Prosim
 
         private void LoadButtons(Config config)
         {
-            if (config?.PhidgetsButtonInstances == null) return;
             int idx = 0;
-            foreach (var inst in config.PhidgetsButtonInstances)
+            // (No early return when the section is missing: the Pause button below is added regardless.)
+            foreach (var inst in config?.PhidgetsButtonInstances ?? new List<PhidgetsButtonInst>())
             {
                 try
                 {
@@ -472,6 +499,8 @@ namespace Phidgets2Prosim
                     inst.Encoder);
                 TrimWheel.ErrorLog += RaiseError;
                 TrimWheel.InfoLog  += RaiseInfo;
+                // Errors raised inside the constructor (e.g. its DC motor failing to open) had no subscriber yet
+                foreach (var startupError in TrimWheel.StartupErrors) RaiseError(startupError);
                 RaiseInfo("TrimWheel loaded (serial " + inst.Serial + ").");
             }
             catch (Exception ex)

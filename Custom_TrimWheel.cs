@@ -73,7 +73,9 @@ namespace Phidgets2Prosim
                 Acceleration = 100,
                 TargetBrakingStrength = 1
             };
-            dcm.ErrorLog += SendErrorLog;
+            // Errors raised while the constructor runs (e.g. the motor cannot open) have no subscriber yet: keep them so the
+            // loader can report them once it has subscribed.
+            dcm.ErrorLog += m => { SendErrorLog(m); if (!_constructed) _startupErrors.Add(m); };
             dcm.InfoLog += SendInfoLog;
             dcm.InitializeAsync().Wait();
 
@@ -135,7 +137,15 @@ namespace Phidgets2Prosim
                 trimWheelEncoder.InfoLog += SendInfoLog;
                 trimWheelEncoder.ErrorLog += SendErrorLog;
             }
+
+            _constructed = true;
         }
+
+        private readonly System.Collections.Generic.List<string> _startupErrors = new System.Collections.Generic.List<string>();
+        private bool _constructed;
+
+        /// <summary>Errors that occurred while the constructor ran (before anyone could subscribe to ErrorLog).</summary>
+        public System.Collections.Generic.IReadOnlyList<string> StartupErrors => _startupErrors;
 
         /// <summary>
         /// Map a logical velocity in [-1, 1] to the physical motor range.
@@ -353,6 +363,7 @@ namespace Phidgets2Prosim
 
         public void Pause(bool isPaused)
         {
+            this.isPaused = isPaused;      // the gate handler ignores trim commands while paused
             // Use the mapped logical velocity so a [0,1] range doesn't turn "0" into full speed
             dcm.ApplyVelocity(MapVelocity(isPaused ? 0 : currentVel));
         }

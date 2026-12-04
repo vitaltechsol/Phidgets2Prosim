@@ -121,8 +121,16 @@ namespace Phidgets2Prosim
                         sb.AppendLine(line);
                     }
                 }
-                if (!found) sb.AppendLine("  ProSimIP: " + ip);
-                File.WriteAllText(ConfigFile, sb.ToString());
+                string text = sb.ToString();
+                if (!found)
+                {
+                    // Put the key inside GeneralConfig (appending at the end of the file landed it under whatever section came last)
+                    var rx = new System.Text.RegularExpressions.Regex(@"^GeneralConfig:[ \t]*\r?\n", System.Text.RegularExpressions.RegexOptions.Multiline);
+                    text = rx.IsMatch(text)
+                        ? rx.Replace(text, m => m.Value + "  ProSimIP: " + ip + Environment.NewLine, 1)
+                        : "GeneralConfig:" + Environment.NewLine + "  ProSimIP: " + ip + Environment.NewLine + Environment.NewLine + text;
+                }
+                File.WriteAllText(ConfigFile, text);
                 RaiseInfo("ProSim IP saved: " + ip);
             }
             catch (Exception ex)
@@ -198,7 +206,14 @@ namespace Phidgets2Prosim
                 string yaml = File.ReadAllText(ConfigFile);
                 var md = new DeserializerBuilder().IgnoreUnmatchedProperties().Build();
                 var sc = md.Deserialize<ConfigSchemaCheck>(yaml);
-                string schema = sc?.GeneralConfig?.Schema ?? "1.0";
+                string schema = sc?.GeneralConfig?.Schema;
+                if (string.IsNullOrWhiteSpace(schema))
+                {
+                    // No Schema line: only a real v1 file (hubs written as plain names) needs migrating. A file whose hubs are
+                    // already objects is v2 and must not be rejected.
+                    try { md.Deserialize<Config>(yaml); return true; }
+                    catch { schema = "1.0"; }
+                }
                 if (schema != "1.0") return true;
 
                 RaiseInfo("Config schema 1.0 detected – migrating to 2.0...");
@@ -273,13 +288,28 @@ namespace Phidgets2Prosim
 
         // ── Helpers ──────────────────────────────────────────────────────────────
 
+        /// <summary>
+        /// Writes a text value so it reads back unchanged: plain when that is safe, otherwise double-quoted
+        /// (names such as "MIP #1", "OH: panel" or "- x" would otherwise be truncated or break the file).
+        /// </summary>
+        private static string YamlScalar(string value)
+        {
+            if (string.IsNullOrEmpty(value)) return "";
+            bool plainSafe = value == value.Trim()
+                && System.Text.RegularExpressions.Regex.IsMatch(value, @"^[A-Za-z0-9_][A-Za-z0-9_ .()/+\-]*$")
+                && !System.Text.RegularExpressions.Regex.IsMatch(value, @"^(true|false|yes|no|null|on|off|~)$",
+                                                                  System.Text.RegularExpressions.RegexOptions.IgnoreCase);
+            if (plainSafe) return value;
+            return "\"" + value.Replace("\\", "\\\\").Replace("\"", "\\\"") + "\"";
+        }
+
         private static string BuildHubsBlock(List<PhidgetsHubInst> hubs)
         {
             var sb = new StringBuilder();
             sb.AppendLine("PhidgetsHubsInstances:");
             foreach (var h in hubs)
             {
-                sb.AppendLine("   - Name: "    + h.Name);
+                sb.AppendLine("   - Name: "    + YamlScalar(h.Name));
                 sb.AppendLine("     Serial: "  + h.Serial);
                 sb.AppendLine("     Enabled: " + h.Enabled.ToString().ToLower());
             }

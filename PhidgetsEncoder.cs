@@ -74,7 +74,10 @@ private readonly Func<bool> _shouldUpdate;
 
         try
         {
-            int value = (int)Math.Ceiling(e.PositionChange * ScaleFactor);
+            // Round away from zero so forward and backward turns are symmetric (Math.Ceiling alone rounds toward +infinity:
+            // with a fractional scale every backward click became 0 while every forward click became 1)
+            double scaled = e.PositionChange * ScaleFactor;
+            int value = (int)(Math.Sign(scaled) * Math.Ceiling(Math.Abs(scaled)));
             SendInfoLog($"Encoder > {ProsimDataRef} to {e.PositionChange} ({value}) - [{HubPort}] Ch {Channel}");
             _dataRef.value = value;
         }

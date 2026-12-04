@@ -1,0 +1,40 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <TargetFramework>net472</TargetFramework>
+    <IsPackable>false</IsPackable>
+    <IsTestProject>true</IsTestProject>
+    <LangVersion>latest</LangVersion>
+    <Nullable>disable</Nullable>
+    <RootNamespace>Phidgets2Prosim.Tests</RootNamespace>
+    <AssemblyName>Phidgets2Prosim.Tests</AssemblyName>
+    <PlatformTarget>AnyCPU</PlatformTarget>
+    <GenerateAssemblyInfo>true</GenerateAssemblyInfo>
+    <AutoGenerateBindingRedirects>true</AutoGenerateBindingRedirects>
+    <GenerateBindingRedirectsOutputType>true</GenerateBindingRedirectsOutputType>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <PackageReference Include="Microsoft.NET.Test.Sdk" Version="17.14.1" />
+    <PackageReference Include="xunit" Version="2.9.3" />
+    <PackageReference Include="xunit.runner.visualstudio" Version="3.1.4" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <!-- The app under test is a classic (non-SDK) WinExe project. Its internal types are exposed through InternalsVisibleTo. -->
+    <ProjectReference Include="..\Phidgets2Prosim.csproj" />
+
+    <!-- Binary dependencies of the app, referenced the same way the app references them. -->
+    <Reference Include="Phidget22.NET">
+      <HintPath>..\packages\Phidget22.NET.1.27.20261112\lib\net462\Phidget22.NET.dll</HintPath>
+    </Reference>
+    <Reference Include="YamlDotNet">
+      <HintPath>..\packages\YamlDotNet.15.1.0\lib\net47\YamlDotNet.dll</HintPath>
+    </Reference>
+    <Reference Include="ProSimSDK">
+      <HintPath>..\ProSimSDK.dll</HintPath>
+    </Reference>
+    <Reference Include="System.Windows.Forms" />
+  </ItemGroup>
+
+</Project>

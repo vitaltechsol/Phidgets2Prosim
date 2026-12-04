@@ -138,13 +138,21 @@ namespace Phidgets2Prosim
         public void Pause(bool isPaused)
         {
             this.isPaused = isPaused;
-            if (isPaused == true)
+            try
             {
-                _motor.TargetVelocity = 0;
+                if (isPaused == true)
+                {
+                    _motor.TargetVelocity = 0;
+                }
+                else
+                {
+                    _motor.TargetVelocity = CurrentVelocity;
+                }
             }
-            else
+            catch (Exception ex)
             {
-                _motor.TargetVelocity = CurrentVelocity;
+                // Not attached (or closed for a test): there is nothing to pause or resume
+                SendErrorLog("DC motor pause failed: " + ex.Message);
             }
         }
     }

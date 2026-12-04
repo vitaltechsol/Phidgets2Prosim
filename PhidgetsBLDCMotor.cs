@@ -75,6 +75,7 @@ namespace Phidgets2Prosim
         private double _lastError = 0.0;
         private bool _isSettled = true;
         private bool _disposed;
+        private volatile bool _paused;
 
         public PhidgetsBLDCMotor(
             int serial,
@@ -105,6 +106,8 @@ namespace Phidgets2Prosim
                     if (options.MaxVelStepPerTick.HasValue) MaxVelStepPerTick = options.MaxVelStepPerTick.Value;
                     if (options.Kp.HasValue) Kp = options.Kp.Value;
                     if (options.Ki.HasValue) Ki = options.Ki.Value;
+                    if (options.Kd.HasValue) Kd = options.Kd.Value;
+                    if (options.IOnBand.HasValue) IOnBand = options.IOnBand.Value;
                     if (options.IntegralLimit.HasValue) IntegralLimit = options.IntegralLimit.Value;
                     if (options.PositionFilterAlpha.HasValue) PositionFilterAlpha = options.PositionFilterAlpha.Value;
                     if (options.TickMs.HasValue) TickMs = options.TickMs.Value;
@@ -144,8 +147,13 @@ namespace Phidgets2Prosim
             catch (Exception ex)
             {
                 Debug.WriteLine(ex);
+                // Nobody can be subscribed to ErrorLog while the constructor runs; keep the reason so the loader can report it
+                StartupError = ex.Message;
             }
         }
+
+        /// <summary>Why construction failed (e.g. the hub could not be opened), or null when the motor started normally.</summary>
+        public string StartupError { get; private set; }
 
         private void DataRef_onCurrentPosChanged(DataRef dataRef)
         {
@@ -168,7 +176,7 @@ namespace Phidgets2Prosim
 
 		private void ApplyTurnOnState()
 		{
-			var newOn = _turnOnState1 || _turnOnState2;
+			var newOn = !_paused && (_turnOnState1 || _turnOnState2);
 			if (_motorOn && !newOn) StopMotor();
 			_motorOn = newOn;
 		}
@@ -201,7 +209,8 @@ namespace Phidgets2Prosim
             // hysteretic settle detection
             if (_isSettled)
             {
-                if (Math.Abs(error) > DeadbandExit) _isSettled = false;
+                // (exit must not be below enter, otherwise the two thresholds flip-flop around a constant error)
+                if (Math.Abs(error) > Math.Max(DeadbandExit, DeadbandEnter)) _isSettled = false;
             }
             else
             {
@@ -290,7 +299,9 @@ namespace Phidgets2Prosim
         ///Pause or resume the motor. If paused, sets velocity to 0
         public void Pause(bool isPaused)
         {
-            _motorOn = !isPaused;
+            _paused = isPaused;
+            // Un-pausing restores whatever the turn-on refs say; it must not enable a motor whose refs are false
+            _motorOn = !isPaused && (_turnOnState1 || _turnOnState2);
             if (isPaused)
             {
                 try { _motor.TargetVelocity = 0; } catch { }

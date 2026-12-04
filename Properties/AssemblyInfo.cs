@@ -19,6 +19,9 @@ using System.Runtime.InteropServices;
 // COM, set the ComVisible attribute to true on that type.
 [assembly: ComVisible(false)]
 
+// Lets the Phidgets2Prosim.Tests unit-test project exercise the internal device classes.
+[assembly: InternalsVisibleTo("Phidgets2Prosim.Tests")]
+
 // The following GUID is for the ID of the typelib if this project is exposed to COM
 [assembly: Guid("ceb59781-2b0c-4930-923d-3cb5ab23b026")]
 

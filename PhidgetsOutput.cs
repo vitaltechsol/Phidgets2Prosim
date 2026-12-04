@@ -25,6 +25,11 @@ namespace Phidgets2Prosim
         private bool _stateRef1 = false;
         private bool _stateRef2 = false;
 
+        // Bumped by every TurnOn / TurnOff. A delayed "on" or a MaxTimeOn timer that finds a newer command has been issued
+        // in the meantime is stale and does nothing (otherwise a gate that drops during DelayOn still turns on afterwards,
+        // and an old timer switches a newer activation off early).
+        private int _cmdGen;
+
 		public int Delay { get; set; } = 0;
         public double ValueOn { get; set; } = 1;
         public double ValueOff { get; set; } = 0;
@@ -37,6 +42,9 @@ namespace Phidgets2Prosim
 			get => _variable;
 			set
 			{
+				// Re-wiring to another variable must drop the old subscription (EnsureVariableSubscription never replaces one)
+				_variableSubscription?.Dispose();
+				_variableSubscription = null;
 				_variable = value;
 				SendInfoLog($"[WIRE:OUTPUT] Variable property set to '{_variable ?? "<null>"}'");
 				EnsureVariableSubscription();   // << subscribe now that we have a name
@@ -52,8 +60,7 @@ namespace Phidgets2Prosim
 				if (!digitalOutput.IsOpen || !digitalOutput.Attached)  // <-- only act when attached
 				{
 					SendInfoLog("[SUB:OUTPUT] Device not attached yet; will init on attach.");
-					TryInitFromVariable();
-					return;
+					return;            // (was a recursive call to itself: unbounded recursion / stack overflow)
 				}
 
 				if (string.IsNullOrWhiteSpace(_variable))
@@ -200,12 +207,19 @@ namespace Phidgets2Prosim
 
         public async Task TurnOn(double dutyCycle)
         {
+            int gen = Interlocked.Increment(ref _cmdGen);
+            await TurnOnCore(dutyCycle, gen);
+        }
+
+        private async Task TurnOnCore(double dutyCycle, int gen)
+        {
             try
             {
                 if (Delay > 0)
                 {
                     var taskDelay = Task.Delay(Delay);
                     await taskDelay;
+                    if (gen != Volatile.Read(ref _cmdGen)) return;   // superseded while waiting
                 }
 
 				digitalOutput.BeginSetDutyCycle(dutyCycle, delegate (IAsyncResult result)
@@ -229,6 +243,7 @@ namespace Phidgets2Prosim
                     SendInfoLog("Start OFF Delay " + MaxTimeOn + " for " + ProsimDataRef + " - Channel " + Channel);
                     var taskDelay2 = Task.Delay(MaxTimeOn);
                     await taskDelay2;
+                    if (gen != Volatile.Read(ref _cmdGen)) return;   // a newer on/off command owns the output now
                     await TurnOff(ValueOff);
                 }
             }
@@ -241,6 +256,12 @@ namespace Phidgets2Prosim
         }
 
         public async Task TurnOff(double dutyCycle)
+        {
+            Interlocked.Increment(ref _cmdGen);
+            await TurnOffCore(dutyCycle);
+        }
+
+        private async Task TurnOffCore(double dutyCycle)
         {
             try
             {
@@ -388,58 +409,29 @@ namespace Phidgets2Prosim
                     var value = Convert.ToInt32(refValue);
                     if (value == 4) //blink fast
                     {
-                        if (blinkCancellation == null)
-                        {
-                            blinkCancellation = new CancellationTokenSource();
-                            _ = BlinkAsyncFast(blinkCancellation.Token);
-                        }
+                        StartBlinking(fast: true);
                     }
                     else if (value == 3) //blink slow
                     {
-                        if (blinkCancellation == null)
-                        {
-                            blinkCancellation = new CancellationTokenSource();
-                            _ = BlinkAsyncSlow(blinkCancellation.Token);
-                        }
+                        StartBlinking(fast: false);
                     }
-                    else
+                    else if (value >= 0 && value <= 2)
                     {
+                        // Any steady state (off / dim / on) ends a running blink first, so the blinker cannot
+                        // keep toggling the duty cycle after the new level has been applied.
+                        await StopBlinking();
+
                         if (Inverse)
-                        {   // Dim
-                            if (value == 1)
-                            {
-                                await TurnOn(ValueDim);
-                            }
-                            // On
-                            if (value == 2)
-                            {
-                                await TurnOff(ValueOff);
-                                await StopBlinking();
-                            }
-                            // Off
-                            else if (value == 0)
-                            {
-                                 await TurnOn(ValueOn);
-                            }
+                        {
+                            if (value == 1) await TurnOn(ValueDim);        // dim
+                            else if (value == 2) await TurnOff(ValueOff);  // on  -> output off
+                            else await TurnOn(ValueOn);                    // off -> output on
                         }
                         else
                         {
-                            // Dim
-                            if (value == 1)
-                            {
-                                await TurnOn(ValueDim);
-                            }
-                            // On
-                            if (value == 2)
-                            {
-                                await TurnOn(ValueOn);
-                            }
-                            // Off
-                            else if (value == 0)
-                            {
-                                await TurnOff(ValueOff);
-                                await StopBlinking();
-                            }
+                            if (value == 1) await TurnOn(ValueDim);        // dim
+                            else if (value == 2) await TurnOn(ValueOn);    // on
+                            else await TurnOff(ValueOff);                  // off
                         }
                     }
                 }
@@ -452,41 +444,47 @@ namespace Phidgets2Prosim
             }
         }
 
-        private async Task BlinkAsyncSlow(CancellationToken token)
+        // Which blinker is running (true = fast). Switching between 3 (slow) and 4 (fast) restarts the loop at the new rate.
+        private bool _blinkFast;
+
+        private void StartBlinking(bool fast)
+        {
+            if (blinkCancellation != null)
+            {
+                if (_blinkFast == fast) return;      // already blinking at this rate
+                blinkCancellation.Cancel();          // different rate: replace the running loop
+            }
+
+            _blinkFast = fast;
+            blinkCancellation = new CancellationTokenSource();
+            _ = BlinkAsync(blinkCancellation.Token, fast);
+        }
+
+        private async Task BlinkAsync(CancellationToken token, bool fast)
         {
             try
             {
                 while (!token.IsCancellationRequested)
                 {
                     digitalOutput.DutyCycle = digitalOutput.DutyCycle == 1 ? 0 : 1;
-                    await Task.Delay(BlinkSlowIntervalMs, token);
+                    await Task.Delay(fast ? BlinkFastIntervalMs : BlinkSlowIntervalMs, token);
                 }
             }
-            catch (TaskCanceledException)
+            catch (OperationCanceledException)
             {
-                digitalOutput.DutyCycle = 0; // Ensure output is off when stopping
+                // Stopped. The caller applies the next steady level itself (writing a duty here would race with it).
+            }
+            catch (Exception ex)
+            {
+                SendErrorLog("Blink stopped for " + ProsimDataRef + " ch:" + Channel + ": " + ex.Message);
             }
         }
 
-        private async Task BlinkAsyncFast(CancellationToken token)
-        {
-            try
-            {
-                while (!token.IsCancellationRequested)
-                {
-                    digitalOutput.DutyCycle = digitalOutput.DutyCycle == 1 ? 0 : 1;
-                    await Task.Delay(BlinkFastIntervalMs, token);
-                }
-            }
-            catch (TaskCanceledException)
-            {
-                digitalOutput.DutyCycle = 0; // Ensure output is off when stopping
-            }
-        }
-        private async Task StopBlinking()
+        private Task StopBlinking()
         {
             blinkCancellation?.Cancel();
             blinkCancellation = null;
+            return Task.CompletedTask;
         }
     }
 }

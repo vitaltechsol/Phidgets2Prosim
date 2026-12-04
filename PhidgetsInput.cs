@@ -64,9 +64,11 @@ namespace Phidgets2Prosim
 					WriteState(currentState);
 					return;
 				}
-				catch (Phidget22.PhidgetException) when (attempt < maxAttempts)
+				catch (Phidget22.PhidgetException)
 				{
-					await Task.Delay(retryDelayMs);
+					// Value not available yet: wait and retry. After the last attempt fall out of the loop to the
+					// "gave up" message below (the last attempt used to hit the generic catch instead).
+					if (attempt < maxAttempts) await Task.Delay(retryDelayMs);
 				}
 				catch (System.Exception ex)
 				{
