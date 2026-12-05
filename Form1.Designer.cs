@@ -296,11 +296,16 @@ namespace Phidgets2Prosim
             var cl = NewLayout(1, 4);
             cl.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100F));
             cl.RowStyles.Add(new RowStyle(SizeType.Absolute, 34F));
+            cl.RowStyles.Add(new RowStyle(SizeType.Absolute, 22F));
             cl.RowStyles.Add(new RowStyle(SizeType.Percent, 100F));
-            cl.RowStyles.Add(new RowStyle(SizeType.AutoSize));
             cl.RowStyles.Add(new RowStyle(SizeType.Absolute, 48F));
 
-            cl.Controls.Add(NewCardTitle("Configured hubs"), 0, 0);
+            cl.Controls.Add(NewCardTitle("Your hubs"), 0, 0);
+            cl.Controls.Add(new Label
+            {
+                Text = "Hubs this app opens at startup. Untick one to keep it but not use it.", Font = Theme.Small, ForeColor = Theme.Muted,
+                AutoSize = false, Dock = DockStyle.Fill, TextAlign = ContentAlignment.MiddleLeft, UseMnemonic = false,
+            }, 0, 1);
 
             this.dgvConfiguredHubs = new DataGridView
             {
@@ -308,21 +313,20 @@ namespace Phidgets2Prosim
                 MultiSelect = false, Dock = DockStyle.Fill, AutoSizeColumnsMode = DataGridViewAutoSizeColumnsMode.Fill,
                 Margin = new Padding(0, 0, 0, 8),
             };
-            cl.Controls.Add(this.dgvConfiguredHubs, 0, 1);
+            this.lblNoHubs = new Label
+            {
+                Text = "No hubs yet.\nUse “Find hubs” on the right to add one.", Font = Theme.Body, ForeColor = Theme.Muted,
+                AutoSize = false, Dock = DockStyle.Fill, TextAlign = ContentAlignment.MiddleCenter, UseMnemonic = false, Visible = false,
+            };
+            var hubHost = NewLayout(1, 1);
+            hubHost.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100F));
+            hubHost.RowStyles.Add(new RowStyle(SizeType.Percent, 100F));
+            hubHost.Controls.Add(this.dgvConfiguredHubs, 0, 0);
+            hubHost.Controls.Add(this.lblNoHubs, 0, 0);
+            cl.Controls.Add(hubHost, 0, 2);
 
-            this.txtHubName = new ModernTextBox();
-            this.txtHubSerial = new ModernTextBox();
-            this.chkHubEnabled = new CheckBox { Text = "Use this hub" };
-            var hubForm = new FormGrid(_tips);
-            hubForm.Section("Add a hub");
-            hubForm.Add("Name", this.txtHubName, "A label for the hub, e.g. Cockpit left.", full: true);
-            hubForm.Add("Serial", this.txtHubSerial, "Serial number printed on the hub (use Scan to find it).", full: true);
-            hubForm.AddCheck(this.chkHubEnabled, "Disabled hubs stay in the list but are not opened at startup.");
-            cl.Controls.Add(hubForm, 0, 2);
-
-            this.btnDeleteHub = new ModernButton { Text = "Delete", Kind = ButtonKind.Danger, Size = new Size(88, 32) };
-            this.btnAddHub = new ModernButton { Text = "Add hub", Kind = ButtonKind.Primary, Size = new Size(104, 32) };
-            cl.Controls.Add(Theme.ActionBar(this.btnDeleteHub, this.btnAddHub), 0, 3);
+            this.btnDeleteHub = new ModernButton { Text = "Remove selected", Kind = ButtonKind.Danger, Size = new Size(140, 32), Enabled = false };
+            cl.Controls.Add(Theme.ActionBar(this.btnDeleteHub, null), 0, 3);
             cardConfigured.Controls.Add(cl);
             content.Controls.Add(cardConfigured, 0, 0);
 
@@ -339,16 +343,18 @@ namespace Phidgets2Prosim
             dh.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100F));
             dh.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
             dh.RowStyles.Add(new RowStyle(SizeType.Percent, 100F));
-            this.btnScan = new ModernButton { Text = "Scan network", Kind = ButtonKind.Secondary, Size = new Size(116, 28), Anchor = AnchorStyles.Right, Margin = new Padding(0) };
+            this.btnScan = new ModernButton { Text = "Find hubs", Kind = ButtonKind.Secondary, Size = new Size(100, 28), Anchor = AnchorStyles.Right, Margin = new Padding(0) };
+            _tips.SetToolTip(this.btnScan, "Search the network again for Phidgets hubs");
             dh.Controls.Add(NewCardTitle("Hubs on the network"), 0, 0);
             dh.Controls.Add(this.btnScan, 1, 0);
             dl.Controls.Add(dh, 0, 0);
 
-            dl.Controls.Add(new Label
+            this.lblScanStatus = new Label
             {
-                Text = "Hubs found by Scan. Greyed entries are already configured.", Font = Theme.Small, ForeColor = Theme.Muted,
+                Text = "", Font = Theme.Small, ForeColor = Theme.Muted,
                 AutoSize = false, Dock = DockStyle.Fill, TextAlign = ContentAlignment.MiddleLeft, UseMnemonic = false,
-            }, 0, 1);
+            };
+            dl.Controls.Add(this.lblScanStatus, 0, 1);
 
             this.lvDiscoveredHubs = new ListView
             {
@@ -356,12 +362,13 @@ namespace Phidgets2Prosim
                 HeaderStyle = ColumnHeaderStyle.Nonclickable, Font = Theme.Body, Margin = new Padding(0, 0, 0, 8),
                 SmallImageList = new ImageList { ImageSize = new Size(1, 26) },   // taller rows
             };
-            this.lvDiscoveredHubs.Columns.Add("Serial", 100);
-            this.lvDiscoveredHubs.Columns.Add("Model", 130);
-            this.lvDiscoveredHubs.Columns.Add("Network host", 190);
+            this.lvDiscoveredHubs.Columns.Add("Serial", 72);
+            this.lvDiscoveredHubs.Columns.Add("Model", 190);
+            this.lvDiscoveredHubs.Columns.Add("Network host", 140);
+            this.lvDiscoveredHubs.Columns.Add("Status", 80);
             dl.Controls.Add(this.lvDiscoveredHubs, 0, 2);
 
-            this.btnAddFromDiscovered = new ModernButton { Text = "Add selected", Kind = ButtonKind.Primary, Size = new Size(120, 32) };
+            this.btnAddFromDiscovered = new ModernButton { Text = "Add selected", Kind = ButtonKind.Primary, Size = new Size(120, 32), Enabled = false };
             dl.Controls.Add(Theme.ActionBar(null, this.btnAddFromDiscovered), 0, 3);
             cardDiscovery.Controls.Add(dl);
             content.Controls.Add(cardDiscovery, 1, 0);
@@ -852,12 +859,10 @@ namespace Phidgets2Prosim
         private DataGridView dgvConfiguredHubs;
         private ListView lvDiscoveredHubs;
         private ModernButton btnScan;
-        private ModernButton btnAddHub;
         private ModernButton btnDeleteHub;
         private ModernButton btnAddFromDiscovered;
-        private TextBox txtHubName;
-        private TextBox txtHubSerial;
-        private CheckBox chkHubEnabled;
+        private Label lblNoHubs;
+        private Label lblScanStatus;
 
         // (Devices Page Controls)
         private TabStrip flowCategories;

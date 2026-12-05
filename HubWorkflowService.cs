@@ -42,13 +42,15 @@ namespace Phidgets2Prosim
                     try
                     {
                         var ch = e.Channel;
+                        // Hub servers also expose other devices (e.g. a Dictionary): only hubs belong in the list
+                        if (ch.DeviceClass != DeviceClass.Hub) return;
                         int serial = ch.DeviceSerialNumber;
                         if (serial <= 0) return;
 
                         discovered.TryAdd(serial, new DiscoveredHubInfo
                         {
                             Serial = serial,
-                            DeviceName = ch.DeviceName ?? "Unknown",
+                            DeviceName = (ch.DeviceName ?? "Unknown").Replace(" Phidget", ""),
                             ServerName = ch.ServerName ?? "local"
                         });
                     }

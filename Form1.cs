@@ -28,6 +28,8 @@
         private readonly HubWorkflowService _hubWorkflow = new HubWorkflowService();
         private List<DiscoveredHubInfo> _discoveredHubs = new List<DiscoveredHubInfo>();
         private bool _isLoadingHubsGrid = false;
+        private bool _hubsScanned = false;
+        private bool _isScanningHubs = false;
         private object _currentEditingDeviceTag = null;
         private readonly UiLog _log = new UiLog();   // created first: services log into it before the controls exist
 
@@ -90,11 +92,12 @@
             btnConnectProsim.Click   += BtnConnectProsim_Click;
 
             // Wire Hubs page
-            btnAddHub.Click           += BtnAddHub_Click;
             btnDeleteHub.Click        += BtnDeleteHub_Click;
             btnScan.Click             += BtnScan_Click;
             btnAddFromDiscovered.Click += BtnAddFromDiscovered_Click;
-            dgvConfiguredHubs.SelectionChanged += (s, e) => LoadHubEditorFromSelection();
+            lvDiscoveredHubs.SelectedIndexChanged += (s, e) => UpdateHubButtons();
+            lvDiscoveredHubs.DoubleClick += (s, e) => BtnAddFromDiscovered_Click(s, e);
+            dgvConfiguredHubs.SelectionChanged += (s, e) => UpdateHubButtons();
             dgvConfiguredHubs.KeyDown += DgvConfiguredHubs_KeyDown;
             dgvConfiguredHubs.CurrentCellDirtyStateChanged += DgvConfiguredHubs_CurrentCellDirtyStateChanged;
             dgvConfiguredHubs.CellValueChanged += DgvConfiguredHubs_CellValueChanged;
@@ -141,7 +144,12 @@
             page.BringToFront();
 
             // Lazy-populate on first visit
-            if (page == pnlPageHubs)    LoadHubsGrid();
+            if (page == pnlPageHubs)
+            {
+                LoadHubsGrid();
+                // Hubs are only added from the network, so look for them as soon as the page is first opened
+                if (!_hubsScanned) BtnScan_Click(null, EventArgs.Empty);
+            }
             if (page == pnlPageDevices) LoadDeviceListForCategory(_activeDeviceCategory);
             if (page == pnlPageSettings) LoadSettingsPage();
         }
@@ -402,20 +410,19 @@
 
                 if (dgvConfiguredHubs.Columns.Count == 0)
                 {
-                    dgvConfiguredHubs.Columns.Add(new DataGridViewTextBoxColumn { Name = "colName", HeaderText = "Name", DataPropertyName = "Name", FillWeight = 50, ReadOnly = true });
+                    dgvConfiguredHubs.Columns.Add(new DataGridViewTextBoxColumn { Name = "colName", HeaderText = "Network host", DataPropertyName = "Name", FillWeight = 50, ReadOnly = true });
                     dgvConfiguredHubs.Columns.Add(new DataGridViewTextBoxColumn { Name = "colSerial", HeaderText = "Serial", DataPropertyName = "Serial", FillWeight = 30, ReadOnly = true });
                     dgvConfiguredHubs.Columns.Add(new DataGridViewCheckBoxColumn { Name = "colEnabled", HeaderText = "Enabled", DataPropertyName = "Enabled", FillWeight = 20, ReadOnly = false });
                 }
 
                 dgvConfiguredHubs.DataSource = new BindingList<PhidgetsHubInst>(hubs);
 
-                if (dgvConfiguredHubs.Rows.Count > 0)
-                {
-                    dgvConfiguredHubs.ClearSelection();
-                    dgvConfiguredHubs.Rows[dgvConfiguredHubs.Rows.Count - 1].Selected = true;
-                }
+                dgvConfiguredHubs.ClearSelection();
+                lblNoHubs.Visible = hubs.Count == 0;
+                dgvConfiguredHubs.Visible = hubs.Count > 0;
 
                 UpdateDiscoveredHubsDisplay();
+                UpdateHubButtons();
             }
             catch (Exception ex) { DisplayErrorLog("Error loading hubs: " + ex.Message); }
             finally { _isLoadingHubsGrid = false; }
@@ -438,33 +445,22 @@
             _hubs.SaveAll(bound.ToList());
         }
 
-        private void LoadHubEditorFromSelection()
+        // Remove is only possible with a hub selected; Add only with a not-yet-added hub selected
+        private void UpdateHubButtons()
         {
-            if (dgvConfiguredHubs.SelectedRows.Count == 0) return;
-            var row = dgvConfiguredHubs.SelectedRows[0];
-            txtHubName.Text   = row.Cells["colName"].Value?.ToString()   ?? "";
-            txtHubSerial.Text = row.Cells["colSerial"].Value?.ToString() ?? "";
-            chkHubEnabled.Checked = row.Cells["colEnabled"].Value is bool b && b;
-        }
+            btnDeleteHub.Enabled = dgvConfiguredHubs.SelectedRows.Count > 0;
 
-        private void BtnAddHub_Click(object sender, EventArgs e)
-        {
-            string name = txtHubName.Text.Trim();
-            if (string.IsNullOrWhiteSpace(name)) { MessageBox.Show("Enter a hub name.", "Validation", MessageBoxButtons.OK, MessageBoxIcon.Warning); return; }
-            if (!int.TryParse(txtHubSerial.Text.Trim(), out int serial))
-            {
-                MessageBox.Show("Enter a valid serial number.", "Validation", MessageBoxButtons.OK, MessageBoxIcon.Warning);
-                return;
-            }
-            _hubs.Add(new PhidgetsHubInst { Name = name, Serial = serial, Enabled = chkHubEnabled.Checked });
-            LoadHubsGrid();
+            var configured = _hubWorkflow.GetConfiguredSerials(_hubs.GetAll());
+            btnAddFromDiscovered.Enabled = lvDiscoveredHubs.SelectedItems.Cast<ListViewItem>()
+                .Any(i => i.Tag is DiscoveredHubInfo h && !configured.Contains(h.Serial));
         }
 
         private void BtnDeleteHub_Click(object sender, EventArgs e)
         {
             if (dgvConfiguredHubs.SelectedRows.Count == 0) return;
             var name = dgvConfiguredHubs.SelectedRows[0].Cells["colName"].Value?.ToString() ?? "";
-            if (MessageBox.Show($"Delete hub '{name}'?", "Confirm", MessageBoxButtons.YesNo, MessageBoxIcon.Warning) != DialogResult.Yes) return;
+            if (MessageBox.Show($"Remove hub '{name}'?\n\nMappings that use it keep their serial number; you can add the hub again later.",
+                    "Remove hub", MessageBoxButtons.YesNo, MessageBoxIcon.Question) != DialogResult.Yes) return;
             _hubs.Delete(name);
             LoadHubsGrid();
         }
@@ -479,10 +475,16 @@
 
         private async void BtnScan_Click(object sender, EventArgs e)
         {
+            if (_isScanningHubs) return;
+            _isScanningHubs = true;
+            _hubsScanned = true;
             btnScan.Enabled = false;
-            btnScan.Text = "Scanning...";
+            btnScan.Text = "Searching…";
+            lblScanStatus.ForeColor = Theme.Muted;
+            lblScanStatus.Text = "Searching the network for hubs… this takes a few seconds.";
             lvDiscoveredHubs.Items.Clear();
             _discoveredHubs = new List<DiscoveredHubInfo>();
+            bool failed = false;
 
             try
             {
@@ -490,12 +492,31 @@
             }
             catch (Exception ex)
             {
+                failed = true;
                 DisplayErrorLog("Error scanning for hubs: " + ex.Message);
             }
 
-            UpdateDiscoveredHubsDisplay();
+            _isScanningHubs = false;
             btnScan.Enabled = true;
-            btnScan.Text = "Scan network";
+            btnScan.Text = "Find hubs";
+            UpdateDiscoveredHubsDisplay();
+
+            if (failed)
+            {
+                lblScanStatus.ForeColor = Theme.Danger;
+                lblScanStatus.Text = "The search failed. Check the console log, then try again.";
+            }
+            else if (_discoveredHubs.Count == 0)
+            {
+                lblScanStatus.Text = "No hubs found. Make sure the hub is powered, on this network, then press Find hubs.";
+            }
+            else
+            {
+                int fresh = _discoveredHubs.Count(h => !_hubWorkflow.GetConfiguredSerials(_hubs.GetAll()).Contains(h.Serial));
+                lblScanStatus.Text = fresh == 0
+                    ? "All hubs found are already in your list."
+                    : $"{_discoveredHubs.Count} found. Select one and press Add selected (or double-click it).";
+            }
         }
 
         private void UpdateDiscoveredHubsDisplay()
@@ -511,49 +532,38 @@
                 var item = new ListViewItem(hub.Serial.ToString());
                 item.SubItems.Add(hub.DeviceName);
                 item.SubItems.Add(hub.ServerName);
+                bool added = configuredSerials.Contains(hub.Serial);
+                item.SubItems.Add(added ? "✓ Added" : "New");
                 item.Tag = hub;
-                if (configuredSerials.Contains(hub.Serial))
+                if (added)
                     item.ForeColor = Color.Gray;
                 lvDiscoveredHubs.Items.Add(item);
             }
 
             lvDiscoveredHubs.EndUpdate();
+            UpdateHubButtons();
         }
 
         private void BtnAddFromDiscovered_Click(object sender, EventArgs e)
         {
-            if (lvDiscoveredHubs.SelectedItems.Count == 0)
-            {
-                MessageBox.Show("Select a discovered hub to add.", "No Selection",
-                    MessageBoxButtons.OK, MessageBoxIcon.Information);
-                return;
-            }
-
+            // Already-added hubs are skipped silently: the Status column and the disabled button already say so
             bool anyAdded = false;
             var configuredHubs = _hubs.GetAll();
 
             foreach (ListViewItem item in lvDiscoveredHubs.SelectedItems)
             {
                 var hub = item.Tag as DiscoveredHubInfo;
-                if (hub == null) continue;
-
-                if (!_hubWorkflow.TryAddDiscoveredHub(configuredHubs, hub))
-                {
-                    MessageBox.Show("Hub " + hub.Serial + " is already configured.",
-                        "Already Configured", MessageBoxButtons.OK, MessageBoxIcon.Information);
-                    continue;
-                }
-
-                anyAdded = true;
+                if (hub != null && _hubWorkflow.TryAddDiscoveredHub(configuredHubs, hub))
+                    anyAdded = true;
             }
 
-            if (anyAdded)
-            {
-                _hubs.SaveAll(configuredHubs);
-                DisplayInfoLog("Hub(s) added from network scan.");
-                LoadHubsGrid();
-                UpdateDiscoveredHubsDisplay();
-            }
+            if (!anyAdded) return;
+
+            _hubs.SaveAll(configuredHubs);
+            DisplayInfoLog("Hub(s) added from network scan.");
+            LoadHubsGrid();
+            if (_discoveredHubs.All(h => _hubWorkflow.GetConfiguredSerials(configuredHubs).Contains(h.Serial)))
+                lblScanStatus.Text = "All hubs found are already in your list.";
         }
 
         // ── Devices / Mapping Studio page ─────────────────────────────────────────
