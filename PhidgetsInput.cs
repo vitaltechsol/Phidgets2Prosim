@@ -11,9 +11,9 @@ namespace Phidgets2Prosim
 		DigitalInput digitalInput = new DigitalInput();
 		public override System.Collections.Generic.IEnumerable<Phidget> GetChannels() { yield return digitalInput; }
 
-		public override bool ReopenMissing(System.Func<int, bool> onHub)
+		public override bool ReopenMissing(System.Func<int, int, bool> isBack)
 		{
-			if (!onHub(Serial) || !NeedsReopen(digitalInput)) return false;
+			if (!isBack(Serial, HubPort) || !NeedsReopen(digitalInput)) return false;
 			Open();
 			return true;
 		}

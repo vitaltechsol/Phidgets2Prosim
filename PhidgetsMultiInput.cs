@@ -62,11 +62,11 @@ namespace Phidgets2Prosim
                     foreach (var ch in item.GetChannels()) yield return ch;
         }
 
-        public override bool ReopenMissing(Func<int, bool> onHub)
+        public override bool ReopenMissing(Func<int, int, bool> isBack)
         {
             bool any = false;
             foreach (var item in multiInputs)
-                if (item != null && item.ReopenMissing(onHub)) any = true;
+                if (item != null && item.ReopenMissing(isBack)) any = true;
             return any;
         }
 
@@ -147,9 +147,9 @@ namespace Phidgets2Prosim
         int Index { get; set; } = -1;
         public override IEnumerable<Phidget> GetChannels() { yield return digitalInput; }
 
-        public override bool ReopenMissing(Func<int, bool> onHub)
+        public override bool ReopenMissing(Func<int, int, bool> isBack)
         {
-            if (!onHub(serial) || !NeedsReopen(digitalInput)) return false;
+            if (!isBack(serial, hubPort) || !NeedsReopen(digitalInput)) return false;
             Open();
             return true;
         }

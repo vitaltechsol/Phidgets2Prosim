@@ -159,11 +159,11 @@ namespace Phidgets2Prosim
             if (UseSinCos) await OpenCos();
         }
 
-        public override bool ReopenMissing(Func<int, bool> onHub)
+        public override bool ReopenMissing(Func<int, int, bool> isBack)
         {
             bool any = false;
-            if (onHub(Serial) && NeedsReopen(voltageOutput)) { _ = OpenSin(); any = true; }
-            if (UseSinCos && onHub(CosSerial ?? Serial) && NeedsReopen(cosVoltageOutput)) { _ = OpenCos(); any = true; }
+            if (isBack(Serial, HubPort) && NeedsReopen(voltageOutput)) { _ = OpenSin(); any = true; }
+            if (UseSinCos && isBack(CosSerial ?? Serial, CosHubPort ?? HubPort) && NeedsReopen(cosVoltageOutput)) { _ = OpenCos(); any = true; }
             return any;
         }
 

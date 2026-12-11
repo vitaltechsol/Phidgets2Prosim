@@ -545,37 +545,38 @@ namespace Phidgets2Prosim
         }
 
         /// <summary>
-        /// Re-opens every device on the hubs in <paramref name="hubSerials"/> whose open gave up: call it when those hubs
-        /// become visible again (e.g. after losing power). Devices that were attached before need nothing: Phidget22 keeps
-        /// their channels open and re-attaches them by itself. Motors go last, once the others have opened, as at startup
-        /// (a motor that does not answer holds up every other open). Returns how many devices were re-opened. Never throws.
+        /// Re-opens every device whose open gave up and that lives where <paramref name="back"/> says something came back:
+        /// a hub that became visible again (e.g. after losing power), or a device on a port of a hub that stayed (a motor
+        /// controller whose own power supply was switched back on). Devices that were attached before need nothing:
+        /// Phidget22 keeps their channels open and re-attaches them by itself. Motors go last, once the others have opened,
+        /// as at startup (a motor that does not answer holds up every other open). Returns how many devices were re-opened.
+        /// Never throws.
         /// </summary>
-        public async System.Threading.Tasks.Task<int> ReopenMissing(IReadOnlyCollection<int> hubSerials)
+        public async System.Threading.Tasks.Task<int> ReopenMissing(Arrivals back)
         {
-            if (hubSerials == null || hubSerials.Count == 0) return 0;
-            var onHub = new HashSet<int>(hubSerials);
-            string hubs = string.Join(", ", hubSerials);
+            if (back == null || back.IsEmpty) return 0;
+            string what = back.ToString();
 
-            int others = Reopen(NonMotorDevices(), onHub.Contains);
+            int others = Reopen(NonMotorDevices(), back.Includes);
             if (others > 0)
             {
-                RaiseInfo($"Hub {hubs} is back: re-opening {others} device(s) that had not opened.");
+                RaiseInfo($"{what} is back: re-opening {others} device(s) that had not opened.");
                 await PhidgetDevice.WaitForOpensToSettle(15000);
             }
 
-            int motors = Reopen(MotorDevices(), onHub.Contains);
-            if (motors > 0) RaiseInfo($"Hub {hubs} is back: re-opening {motors} motor(s) that had not opened.");
+            int motors = Reopen(MotorDevices(), back.Includes);
+            if (motors > 0) RaiseInfo($"{what} is back: re-opening {motors} motor(s) that had not opened.");
             return others + motors;
         }
 
-        private int Reopen(IEnumerable<PhidgetDevice> devices, Func<int, bool> onHub)
+        private int Reopen(IEnumerable<PhidgetDevice> devices, Func<int, int, bool> isBack)
         {
             int n = 0;
             lock (_reloadLock)   // not while a category is being reloaded / unloaded
             {
                 foreach (var d in devices)
                 {
-                    try { if (d != null && d.ReopenMissing(onHub)) n++; }
+                    try { if (d != null && d.ReopenMissing(isBack)) n++; }
                     catch (Exception ex) { RaiseError("Re-opening a device failed: " + ex.Message); }
                 }
             }

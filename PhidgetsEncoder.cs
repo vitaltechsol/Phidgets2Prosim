@@ -10,9 +10,9 @@ internal class PhidgetsEncoder : PhidgetDevice
     private readonly Phidget22.Encoder encoder = new Phidget22.Encoder();
     public override System.Collections.Generic.IEnumerable<Phidget22.Phidget> GetChannels() { yield return encoder; }
 
-    public override bool ReopenMissing(Func<int, bool> onHub)
+    public override bool ReopenMissing(Func<int, int, bool> isBack)
     {
-        if (!Enabled || !onHub(Serial) || !NeedsReopen(encoder)) return false;
+        if (!Enabled || !isBack(Serial, HubPort) || !NeedsReopen(encoder)) return false;
         _ = Open();
         return true;
     }

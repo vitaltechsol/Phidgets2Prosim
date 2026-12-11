@@ -149,10 +149,10 @@ namespace Phidgets2Prosim
             return dcm.InitializeAsync();
         }
 
-        public override bool ReopenMissing(Func<int, bool> onHub)
+        public override bool ReopenMissing(Func<int, int, bool> isBack)
         {
-            bool any = dcm.ReopenMissing(onHub);
-            if (Encoder != null && Encoder.ReopenMissing(onHub)) any = true;
+            bool any = dcm.ReopenMissing(isBack);
+            if (Encoder != null && Encoder.ReopenMissing(isBack)) any = true;
             return any;
         }
 

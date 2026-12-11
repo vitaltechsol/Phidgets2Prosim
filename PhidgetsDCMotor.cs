@@ -70,10 +70,10 @@ namespace Phidgets2Prosim
             }
         }
 
-        public override bool ReopenMissing(Func<int, bool> onHub)
+        public override bool ReopenMissing(Func<int, int, bool> isBack)
         {
-            bool any = VoltageInput?.ReopenMissing(onHub) ?? false;
-            if (onHub(Serial) && NeedsReopen(_motor)) { _ = ReopenMotorAsync(); any = true; }
+            bool any = VoltageInput?.ReopenMissing(isBack) ?? false;
+            if (isBack(Serial, HubPort) && NeedsReopen(_motor)) { _ = ReopenMotorAsync(); any = true; }
             return any;
         }
 

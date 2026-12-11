@@ -101,7 +101,7 @@
             _log.UnseenErrorsChanged += UpdateLogTabText;
             statusBoard.Navigate += OnStatusBoardNavigate;
             _hubMonitor.ErrorLog += DisplayErrorLog;
-            _hubMonitor.HubsAppeared += OnHubsAppeared;
+            _hubMonitor.Appeared += OnDevicesAppeared;
             _statusTimer.Tick += (s, e) => RefreshStatusBoard();
             ShowDashboardTab(false);
 
@@ -251,15 +251,16 @@
             catch (Exception ex) { DisplayErrorLog("Error starting motors: " + ex.Message); }
         }
 
-        // A hub became visible: it came back after losing power (or its network), or was switched on late. Whatever on it
-        // gave up opening is opened again. Driven by the Phidget22 Manager's attach events, so nothing is polled; the hubs
-        // that are there at startup arrive here too, which costs nothing (no open has given up yet).
-        private async void OnHubsAppeared(int[] serials)
+        // A hub became visible (it came back after losing power or its network, or was switched on late), or a device came
+        // back on a port of a hub that stayed (a motor controller whose own power supply was switched back on): whatever
+        // there gave up opening is opened again. Driven by the Phidget22 Manager's attach events, so nothing is polled; the
+        // hubs that are there at startup arrive here too, which costs nothing (no open has given up yet).
+        private async void OnDevicesAppeared(Arrivals back)
         {
             try
             {
                 if (IsDisposed) return;
-                int n = await _devices.ReopenMissing(serials);
+                int n = await _devices.ReopenMissing(back);
                 if (n > 0 && !IsDisposed) BeginInvoke(new Action(RefreshStatusBoard));
             }
             catch (Exception ex) { DisplayErrorLog("Re-opening devices after a hub came back failed: " + ex.Message); }

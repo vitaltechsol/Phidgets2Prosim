@@ -200,10 +200,10 @@ namespace Phidgets2Prosim
         private bool _released;
 
         /// <summary>A link that failed to start is started again when the hub of its input or its output comes back.</summary>
-        public override bool ReopenMissing(Func<int, bool> onHub)
+        public override bool ReopenMissing(Func<int, int, bool> isBack)
         {
             if (_running || _released || LastError == null) return false;
-            if (!onHub(_cfg.Serial) && !onHub(_cfg.OutSerial)) return false;
+            if (!isBack(_cfg.Serial, _cfg.HubPort) && !isBack(_cfg.OutSerial, _cfg.OutHubPort)) return false;
             _ = Start();
             return true;
         }

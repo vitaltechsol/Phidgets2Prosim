@@ -167,11 +167,11 @@ namespace Phidgets2Prosim
         }
 
         /// <summary>
-        /// Re-opens this device's channels that gave up opening and live on a hub for which <paramref name="onHub"/> is true
-        /// (a hub that just came back). Returns true when it started an open. Never throws. Device types that can give up
+        /// Re-opens this device's channels that gave up opening and live where <paramref name="isBack"/> (hub serial, hub port) is
+        /// true: a hub that just came back, or a device that came back on one of its ports. Returns true when it started an open. Never throws. Device types that can give up
         /// override this; an output opens without a timeout (Phidget22 keeps waiting for it), so it never needs it.
         /// </summary>
-        public virtual bool ReopenMissing(Func<int, bool> onHub) => false;
+        public virtual bool ReopenMissing(Func<int, int, bool> isBack) => false;
 
         protected static void SetQueued(Phidget22.Phidget channel)
         {

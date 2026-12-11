@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Linq;
 using System.Threading;
 using Phidget22;
 using Xunit;
@@ -18,12 +19,13 @@ namespace Phidgets2Prosim.Tests
 
         private sealed class Reports
         {
-            private readonly List<int[]> _all = new List<int[]>();
+            private readonly List<Arrivals> _all = new List<Arrivals>();
             private readonly SemaphoreSlim _signal = new SemaphoreSlim(0);
 
-            public Reports(HubPresenceMonitor m) => m.HubsAppeared += s => { lock (_all) _all.Add(s); _signal.Release(); };
+            public Reports(HubPresenceMonitor m) => m.Appeared += s => { lock (_all) _all.Add(s); _signal.Release(); };
 
-            public int[] Next(int ms = 2000) { Assert.True(_signal.Wait(ms), "no hub report"); lock (_all) return _all[_all.Count - 1]; }
+            public Arrivals NextArrivals(int ms = 2000) { Assert.True(_signal.Wait(ms), "no hub report"); lock (_all) return _all[_all.Count - 1]; }
+            public int[] Next(int ms = 2000) => NextArrivals(ms).Hubs.OrderBy(s => s).ToArray();
             public void None(int ms = 300) => Assert.False(_signal.Wait(ms), "unexpected hub report");
         }
 
@@ -90,6 +92,80 @@ namespace Phidgets2Prosim.Tests
             }
         }
 
+        // ── A device that comes back on a port of a hub that stayed ─────────────────
+
+        [Fact]
+        public void A_motor_card_powered_back_on_a_hub_that_stayed_is_reported_by_its_port()
+        {
+            using (var m = new HubPresenceMonitor(settleMs: 50))
+            {
+                var r = new Reports(m);
+                m.OnChannel(444, +1);        // the hub
+                m.OnChannel(444, +1, 1);     // an input board on port 1
+                r.NextArrivals();
+
+                m.OnChannel(444, +1, 3);     // the motor controller on port 3 gets its power supply: motor channel ...
+                m.OnChannel(444, +1, 3);     // ... and its other channels
+                var back = r.NextArrivals();
+                Assert.Empty(back.Hubs);
+                Assert.Equal(new[] { (444, 3) }, back.Ports.ToArray());
+                Assert.True(back.Includes(444, 3));
+                Assert.False(back.Includes(444, 1));
+                Assert.Equal("Hub 444 port 3", back.ToString());
+                r.None();
+            }
+        }
+
+        [Fact]
+        public void A_port_that_loses_power_and_comes_back_is_reported_again()
+        {
+            using (var m = new HubPresenceMonitor(settleMs: 50))
+            {
+                var r = new Reports(m);
+                m.OnChannel(555, +1);
+                m.OnChannel(555, +1, 2);
+                r.NextArrivals();
+
+                m.OnChannel(555, -1, 2);     // motor supply off: the card goes, the hub stays
+                Assert.True(m.IsPresent(555));
+                r.None();
+
+                m.OnChannel(555, +1, 2);
+                Assert.Equal(new[] { (555, 2) }, r.NextArrivals().Ports.ToArray());
+            }
+        }
+
+        [Fact]
+        public void The_ports_of_a_hub_that_comes_back_are_not_reported_on_their_own()
+        {
+            using (var m = new HubPresenceMonitor(settleMs: 50))
+            {
+                var r = new Reports(m);
+                m.OnChannel(666, +1, 0);     // a device can attach before the hub's own channel
+                m.OnChannel(666, +1);
+                m.OnChannel(666, +1, 4);
+
+                var back = r.NextArrivals();
+                Assert.Equal(new[] { 666 }, back.Hubs.ToArray());
+                Assert.Empty(back.Ports);
+                Assert.True(back.Includes(666, 4));   // the whole hub came back: every port counts
+            }
+        }
+
+        [Fact]
+        public void A_port_that_drops_out_again_before_settling_is_not_reported()
+        {
+            using (var m = new HubPresenceMonitor(settleMs: 100))
+            {
+                var r = new Reports(m);
+                m.OnChannel(777, +1);
+                r.NextArrivals();
+                m.OnChannel(777, +1, 5);
+                m.OnChannel(777, -1, 5);
+                r.None();
+            }
+        }
+
         // ── Which channels re-open ───────────────────────────────────────────────
 
         private sealed class Probe : PhidgetDevice
@@ -151,9 +227,42 @@ namespace Phidgets2Prosim.Tests
             Probe.Opening(ch.Current, false);   // the open the constructor started gave up
             Probe.GaveUp(ch.Current);
 
-            Assert.False(input.ReopenMissing(s => s == serial + 1));
-            Assert.True(Sim.Detached(() => input.ReopenMissing(s => s == serial)));
-            Assert.False(input.ReopenMissing(s => s == serial));   // its open is running again
+            Assert.False(input.ReopenMissing((s, p) => s == serial + 1));
+            Assert.True(Sim.Detached(() => input.ReopenMissing((s, p) => s == serial)));
+            Assert.False(input.ReopenMissing((s, p) => s == serial));   // its open is running again
+        }
+
+        [Fact]
+        public void A_device_that_gave_up_reopens_only_when_its_own_port_comes_back()
+        {
+            int serial = Sim.NextSerial();
+            var input = Sim.Detached(() => new PhidgetsInput(serial, 2, 3, Sim.Connection, "system.switches.S_TEST", 1, 0));
+            var ch = input.GetChannels().Single();
+            Probe.Opening(ch, false);
+            Probe.GaveUp(ch);
+
+            Assert.False(input.ReopenMissing(new Arrivals(null, new[] { (serial, 1) }).Includes));
+            Assert.True(Sim.Detached(() => input.ReopenMissing(new Arrivals(null, new[] { (serial, 2) }).Includes)));
+        }
+
+        [Fact]
+        public void A_motor_that_gave_up_is_not_retried_for_another_port_of_its_hub()
+        {
+            int serial = Sim.NextSerial();
+            var dc = new PhidgetsDCMotor(serial, 3, Sim.Connection);
+            var bldc = new PhidgetsBLDCMotor(serial, 4, Sim.Connection, false, 0, "a.b", "a.c", "a.d", 1.0);
+            try
+            {
+                Probe.GaveUp(dc.GetChannels().First());
+                Probe.GaveUp(bldc.GetChannels().Single());
+
+                // A card on port 1 of the same hub came back: the dead motors on ports 3 and 4 stay as they are
+                // (re-opening them would hold up every other open for 5 s each)
+                var other = new Arrivals(null, new[] { (serial, 1) });
+                Assert.False(dc.ReopenMissing(other.Includes));
+                Assert.False(bldc.ReopenMissing(other.Includes));
+            }
+            finally { bldc.Dispose(); }
         }
 
         [Fact]
@@ -161,20 +270,20 @@ namespace Phidgets2Prosim.Tests
         {
             var cfg = new PhidgetsLinkInst { Serial = Sim.NextSerial(), HubPort = 0, Channel = 0, OutSerial = Sim.NextSerial(), OutHubPort = 1, OutChannel = 0 };
             var link = new PhidgetsLink(cfg);
-            Assert.False(link.ReopenMissing(s => true));   // never started
+            Assert.False(link.ReopenMissing((s, p) => true));   // never started
 
             R.Set(link, "LastError", "Timed out");
             link.Disconnect();                               // editor test holds its channels
-            Assert.False(link.ReopenMissing(s => true));
-            Assert.False(link.ReopenMissing(s => s == 12345));
+            Assert.False(link.ReopenMissing((s, p) => true));
+            Assert.False(link.ReopenMissing((s, p) => s == 12345));
         }
 
         [Fact]
         public void The_service_reopens_nothing_for_an_empty_or_unknown_hub_list()
         {
             var service = new PhidgetsDeviceService(Sim.Connection);
-            Assert.Equal(0, service.ReopenMissing(new int[0]).GetAwaiter().GetResult());
-            Assert.Equal(0, service.ReopenMissing(new[] { 424242 }).GetAwaiter().GetResult());
+            Assert.Equal(0, service.ReopenMissing(new Arrivals(new int[0])).GetAwaiter().GetResult());
+            Assert.Equal(0, service.ReopenMissing(new Arrivals(new[] { 424242 }, new[] { (424243, 2) })).GetAwaiter().GetResult());
         }
     }
 }

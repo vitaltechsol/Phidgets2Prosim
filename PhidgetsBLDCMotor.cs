@@ -193,10 +193,10 @@ namespace Phidgets2Prosim
             }
         }
 
-        public override bool ReopenMissing(Func<int, bool> onHub)
+        public override bool ReopenMissing(Func<int, int, bool> isBack)
         {
             // Only a failed open marks the channel, never a failed construction (that one is never opened)
-            if (_disposed || !onHub(Serial) || !NeedsReopen(_motor)) return false;
+            if (_disposed || !isBack(Serial, HubPort) || !NeedsReopen(_motor)) return false;
             StartupError = null;
             _ = OpenAsync();
             return true;

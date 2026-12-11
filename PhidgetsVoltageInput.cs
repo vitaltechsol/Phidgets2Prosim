@@ -36,10 +36,10 @@ namespace Phidgets2Prosim
             if (UseRange) yield return voltageInput; else yield return voltageRatioInput;
         }
 
-        public override bool ReopenMissing(Func<int, bool> onHub)
+        public override bool ReopenMissing(Func<int, int, bool> isBack)
         {
             Phidget channel = UseRange ? (Phidget)voltageInput : voltageRatioInput;
-            if (!onHub(Serial) || !NeedsReopen(channel)) return false;
+            if (!isBack(Serial, HubPort) || !NeedsReopen(channel)) return false;
             if (UseRange) OpenRange(); else Open();
             return true;
         }
