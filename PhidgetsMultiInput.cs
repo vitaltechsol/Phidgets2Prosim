@@ -62,6 +62,14 @@ namespace Phidgets2Prosim
                     foreach (var ch in item.GetChannels()) yield return ch;
         }
 
+        public override bool ReopenMissing(Func<int, bool> onHub)
+        {
+            bool any = false;
+            foreach (var item in multiInputs)
+                if (item != null && item.ReopenMissing(onHub)) any = true;
+            return any;
+        }
+
         public void Close()
         {
             var index = 0;
@@ -139,6 +147,13 @@ namespace Phidgets2Prosim
         int Index { get; set; } = -1;
         public override IEnumerable<Phidget> GetChannels() { yield return digitalInput; }
 
+        public override bool ReopenMissing(Func<int, bool> onHub)
+        {
+            if (!onHub(serial) || !NeedsReopen(digitalInput)) return false;
+            Open();
+            return true;
+        }
+
         private int hubPort;
         private int serial;
 
@@ -153,7 +168,30 @@ namespace Phidgets2Prosim
             this.serial = serial;
             HubPort = hubPort;       // so log lines show the real port
             Serial = serial;
+            // A switch moved while the hub was off has no edge to report: read it again when the channel (re)attaches
+            RestoreOnAttach(digitalInput, $"Multi input {serial} [{hubPort}] Ch:{channel}", () => { _ = ResyncAsync(); }, logReattach: false);
+        }
+
+        // Right after attaching the state may not be known yet (PhidgetException 0x33): retry briefly, off the event thread
+        private async Task ResyncAsync()
+        {
+            for (int attempt = 1; attempt <= 5; attempt++)
+            {
+                try
+                {
+                    bool state = digitalInput.State;
+                    if (state != State)
+                    {
+                        State = state;
+                        SendInfoLog($"--> Multi [{HubPort}] Ch {Channel}: {state} (re-synced on attach) | Ref: {ProsimDataRef}");
+                        InputChanged?.Invoke(this, new InputChangedEventArgs(Index, Channel, state));
                     }
+                    return;
+                }
+                catch (PhidgetException) { await Task.Delay(100); }
+                catch (Exception ex) { SendErrorLog($"Multi input re-sync failed - {ProsimDataRef} Ch:{Channel}: {ex.Message}"); return; }
+            }
+        }
 
         public async void Open()
         {
@@ -165,6 +203,7 @@ namespace Phidgets2Prosim
                     digitalInput.IsRemote = true;
                 }
                 digitalInput.Channel = Channel;
+                digitalInput.StateChange -= StateChange;   // Open runs again when the hub comes back; never subscribe twice
                 digitalInput.StateChange += StateChange;
                 digitalInput.DeviceSerialNumber = serial;
                 await OpenWithRetry(digitalInput, 2000);
@@ -179,6 +218,7 @@ namespace Phidgets2Prosim
 
         public void Close()
         {
+            ForgetGaveUp();   // closed on purpose: not re-opened when the hub comes back
             try
             {
                 digitalInput.Close();

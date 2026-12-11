@@ -127,6 +127,13 @@ namespace Phidgets2Prosim
                 }
 
                 _motor.DeviceSerialNumber = serial;
+                // A controller that comes back after losing power has default acceleration and braking (the control loop
+                // sends the target velocity again on its next tick)
+                RestoreOnAttach(_motor, $"BLDC motor {serial} [{hubPort}]", () =>
+                {
+                    _motor.Acceleration = _acceleration;
+                    _motor.TargetBrakingStrength = 1.0;
+                });
                 // The channel is opened by OpenAsync (in the background, so a motor that does not answer holds up nothing).
                 // Until it attaches the control loop does nothing.
 
@@ -184,6 +191,15 @@ namespace Phidgets2Prosim
                 StartupError = ex.Message;
                 SendErrorLog($"BLDC motor {Serial} port {HubPort} failed to start: {ex.Message}");
             }
+        }
+
+        public override bool ReopenMissing(Func<int, bool> onHub)
+        {
+            // Only a failed open marks the channel, never a failed construction (that one is never opened)
+            if (_disposed || !onHub(Serial) || !NeedsReopen(_motor)) return false;
+            StartupError = null;
+            _ = OpenAsync();
+            return true;
         }
 
         private void DataRef_onCurrentPosChanged(DataRef dataRef)
@@ -324,6 +340,7 @@ namespace Phidgets2Prosim
         {
             if (_disposed) return;
             _disposed = true;
+            ForgetGaveUp();
             _loop?.Stop();
             _loop?.Dispose();
             try { _motor.TargetVelocity = 0; _motor.Close(); _motor.Dispose(); } catch { }

@@ -150,9 +150,12 @@ namespace Phidgets2Prosim
 
         public void UnloadInputDevices()
         {
-            UnloadInputs();
-            UnloadMultiInputs();
-            UnloadVoltageInputs();
+            lock (_reloadLock)   // not while ReopenMissing is going through them
+            {
+                UnloadInputs();
+                UnloadMultiInputs();
+                UnloadVoltageInputs();
+            }
         }
 
         // Links do not use ProSim, so they are loaded at startup and released on exit
@@ -538,6 +541,62 @@ namespace Phidgets2Prosim
                 lock (_motorOpens) _motorOpens.Add(t);
             }
             return queued.Length;
+        }
+
+        /// <summary>
+        /// Re-opens every device on the hubs in <paramref name="hubSerials"/> whose open gave up: call it when those hubs
+        /// become visible again (e.g. after losing power). Devices that were attached before need nothing: Phidget22 keeps
+        /// their channels open and re-attaches them by itself. Motors go last, once the others have opened, as at startup
+        /// (a motor that does not answer holds up every other open). Returns how many devices were re-opened. Never throws.
+        /// </summary>
+        public async System.Threading.Tasks.Task<int> ReopenMissing(IReadOnlyCollection<int> hubSerials)
+        {
+            if (hubSerials == null || hubSerials.Count == 0) return 0;
+            var onHub = new HashSet<int>(hubSerials);
+            string hubs = string.Join(", ", hubSerials);
+
+            int others = Reopen(NonMotorDevices(), onHub.Contains);
+            if (others > 0)
+            {
+                RaiseInfo($"Hub {hubs} is back: re-opening {others} device(s) that had not opened.");
+                await PhidgetDevice.WaitForOpensToSettle(15000);
+            }
+
+            int motors = Reopen(MotorDevices(), onHub.Contains);
+            if (motors > 0) RaiseInfo($"Hub {hubs} is back: re-opening {motors} motor(s) that had not opened.");
+            return others + motors;
+        }
+
+        private int Reopen(IEnumerable<PhidgetDevice> devices, Func<int, bool> onHub)
+        {
+            int n = 0;
+            lock (_reloadLock)   // not while a category is being reloaded / unloaded
+            {
+                foreach (var d in devices)
+                {
+                    try { if (d != null && d.ReopenMissing(onHub)) n++; }
+                    catch (Exception ex) { RaiseError("Re-opening a device failed: " + ex.Message); }
+                }
+            }
+            return n;
+        }
+
+        // Outputs (and gates / audio) are left out: they open without a timeout, so Phidget22 keeps waiting for them
+        private IEnumerable<PhidgetDevice> NonMotorDevices()
+        {
+            foreach (var d in VoltageOutputs) yield return d;
+            foreach (var d in Encoders)       yield return d;
+            foreach (var d in Inputs)         yield return d;
+            foreach (var d in MultiInputs)    yield return d;
+            foreach (var d in VoltageInputs)  yield return d;
+            foreach (var d in Links.ToArray()) yield return d;
+        }
+
+        private IEnumerable<PhidgetDevice> MotorDevices()
+        {
+            foreach (var d in BLDCMotors) yield return d;
+            foreach (var d in DCMotors)   yield return d;
+            yield return TrimWheel;   // its motor and encoder
         }
 
         /// <summary>Completes when every motor started by <see cref="StartMotors"/> has opened or given up.</summary>

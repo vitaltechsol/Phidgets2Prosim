@@ -40,6 +40,39 @@ namespace Phidgets2Prosim
         /// </summary>
         public virtual System.Collections.Generic.IEnumerable<Phidget22.Phidget> GetChannels() { yield break; }
 
+        /// <summary>
+        /// Runs <paramref name="restore"/> every time <paramref name="channel"/> attaches. A hub that lost power (or a device
+        /// that was unplugged) comes back with default settings and its outputs off; Phidget22 re-attaches the channel by
+        /// itself but does not put the settings back. Call once per channel (in the constructor). Runs on the Phidget22
+        /// event thread; errors are logged, never thrown. <paramref name="what"/> names the device in the log; a
+        /// re-attach (not the first one) is logged when <paramref name="logReattach"/> is true.
+        /// </summary>
+        protected void RestoreOnAttach(Phidget22.Phidget channel, string what, Action restore, bool logReattach = true)
+        {
+            if (channel == null || restore == null) return;
+            int attaches = 0;
+            channel.Attach += (s, e) =>
+            {
+                bool again = System.Threading.Interlocked.Increment(ref attaches) > 1;
+                try
+                {
+                    restore();
+                    if (again && logReattach) SendInfoLog($"[Reattach] {what} is back; settings restored.");
+                }
+                catch (Exception ex)
+                {
+                    SendErrorLog($"[Reattach] {what}: could not restore its settings: {ex.Message}");
+                }
+            };
+        }
+
+        /// <summary>True when the channel exists and is open (attached or still waiting for its device); never throws.</summary>
+        protected static bool IsOpenSafe(Phidget22.Phidget channel)
+        {
+            if (channel == null) return false;
+            try { return channel.IsOpen; } catch { return false; }
+        }
+
         /// <summary>True when the channel exists and is attached; never throws.</summary>
         public static bool IsAttached(Phidget22.Phidget channel)
         {
@@ -77,16 +110,68 @@ namespace Phidgets2Prosim
         private static readonly System.Collections.Generic.HashSet<Phidget22.Phidget> _queued =
             new System.Collections.Generic.HashSet<Phidget22.Phidget>(ReferenceComparer.Instance);
 
+        // Channels whose last open gave up (timed out or failed) and were left closed. Phidget22 re-attaches a channel that
+        // is open by itself when its hub comes back, but a closed one stays missing: these are re-opened by ReopenMissing.
+        private static readonly System.Collections.Generic.HashSet<Phidget22.Phidget> _gaveUp =
+            new System.Collections.Generic.HashSet<Phidget22.Phidget>(ReferenceComparer.Instance);
+
         protected static void SetOpening(Phidget22.Phidget channel, bool opening)
         {
             if (channel == null) return;
             lock (_opening)
             {
                 _queued.Remove(channel);   // an open that starts (or ends) is no longer just queued
-                if (opening) _opening.Add(channel);
+                if (opening) { _opening.Add(channel); _gaveUp.Remove(channel); }
                 else _opening.Remove(channel);
             }
         }
+
+        /// <summary>Records that the open of <paramref name="channel"/> failed and it is closed (see <see cref="NeedsReopen"/>).</summary>
+        protected static void MarkGaveUp(Phidget22.Phidget channel)
+        {
+            if (channel == null) return;
+            lock (_opening) _gaveUp.Add(channel);
+        }
+
+        /// <summary>Call when this device's channels are closed on purpose (unload, editor test), so they are not re-opened.</summary>
+        protected void ForgetGaveUp()
+        {
+            try
+            {
+                lock (_opening)
+                    foreach (var ch in GetChannels())
+                        if (ch != null) _gaveUp.Remove(ch);
+            }
+            catch { }
+        }
+
+        /// <summary>Same as <see cref="ForgetGaveUp()"/> for one channel.</summary>
+        protected static void ForgetGaveUp(Phidget22.Phidget channel)
+        {
+            if (channel == null) return;
+            lock (_opening) _gaveUp.Remove(channel);
+        }
+
+        /// <summary>
+        /// True when the open of <paramref name="channel"/> gave up, it is still closed and no open of it is running or
+        /// queued. A channel that was closed on purpose (unload, an editor test) never counts. Never throws.
+        /// </summary>
+        protected static bool NeedsReopen(Phidget22.Phidget channel)
+        {
+            if (channel == null) return false;
+            lock (_opening)
+            {
+                if (!_gaveUp.Contains(channel) || _opening.Contains(channel) || _queued.Contains(channel)) return false;
+            }
+            try { return !channel.IsOpen; } catch { return false; }
+        }
+
+        /// <summary>
+        /// Re-opens this device's channels that gave up opening and live on a hub for which <paramref name="onHub"/> is true
+        /// (a hub that just came back). Returns true when it started an open. Never throws. Device types that can give up
+        /// override this; an output opens without a timeout (Phidget22 keeps waiting for it), so it never needs it.
+        /// </summary>
+        public virtual bool ReopenMissing(Func<int, bool> onHub) => false;
 
         protected static void SetQueued(Phidget22.Phidget channel)
         {
@@ -137,6 +222,11 @@ namespace Phidgets2Prosim
                     channel.Open(timeoutMs);
                     configure?.Invoke();
                 });
+            }
+            catch
+            {
+                if (!IsOpenSafe(channel)) MarkGaveUp(channel);
+                throw;
             }
             finally
             {
@@ -223,6 +313,12 @@ namespace Phidgets2Prosim
                         await System.Threading.Tasks.Task.Delay(500 * attempt);
                     }
                 }
+            }
+            catch
+            {
+                // Out of attempts (or another error): remembered so it can be re-opened when its hub comes back
+                if (generation == _openGeneration && !IsOpenSafe(channel)) MarkGaveUp(channel);
+                throw;
             }
             finally
             {

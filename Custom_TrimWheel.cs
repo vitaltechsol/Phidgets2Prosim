@@ -149,6 +149,13 @@ namespace Phidgets2Prosim
             return dcm.InitializeAsync();
         }
 
+        public override bool ReopenMissing(Func<int, bool> onHub)
+        {
+            bool any = dcm.ReopenMissing(onHub);
+            if (Encoder != null && Encoder.ReopenMissing(onHub)) any = true;
+            return any;
+        }
+
         /// <summary>Shows the motor (and encoder) as "opening" on the dashboard until <see cref="OpenAsync"/> runs.</summary>
         public void MarkQueued() => dcm.MarkQueued();
 

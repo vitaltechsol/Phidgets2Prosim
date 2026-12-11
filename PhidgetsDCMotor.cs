@@ -45,6 +45,9 @@ namespace Phidgets2Prosim
             HubPort = hubPort;
             Channel = 0; // default DC motor channel
             TargetBrakingStrength = 1;
+            // A controller that comes back after losing power has default acceleration, current limit and braking. It is
+            // left stopped: the next target from ProSim moves it again (a remembered velocity could run it unattended).
+            RestoreOnAttach(_motor, $"DC motor {Serial} [{HubPort}]", ConfigureMotor);
         }
 
         public override async Task InitializeAsync()
@@ -64,6 +67,28 @@ namespace Phidgets2Prosim
             {
                 SendErrorLog($"Open Fail for DC Motor {Serial}: {HubPort} ch={Channel}");
                 SendErrorLog(ex.ToString());
+            }
+        }
+
+        public override bool ReopenMissing(Func<int, bool> onHub)
+        {
+            bool any = VoltageInput?.ReopenMissing(onHub) ?? false;
+            if (onHub(Serial) && NeedsReopen(_motor)) { _ = ReopenMotorAsync(); any = true; }
+            return any;
+        }
+
+        // Only the channel: InitializeAsync would subscribe to the voltage input a second time
+        private async Task ReopenMotorAsync()
+        {
+            try
+            {
+                PrepareMotor();
+                await OpenInBackground(_motor, 5000, ConfigureMotor);
+                SendInfoLog($"DCMotor reconnected: serial={Serial} hub={HubPort} ch={Channel}");
+            }
+            catch (Exception ex)
+            {
+                SendErrorLog($"Open Fail for DC Motor {Serial}: {HubPort} ch={Channel}: {ex.Message}");
             }
         }
 
@@ -102,6 +127,7 @@ namespace Phidgets2Prosim
         /// <summary>Stops and closes the channel so another handle (e.g. the editor test) can open it.</summary>
         public void Disconnect()
         {
+            ForgetGaveUp(_motor);   // released on purpose: not re-opened when the hub comes back
             try { if (_motor.Attached) _motor.TargetVelocity = 0; } catch { }
             try { _motor.Close(); } catch (Exception ex) { SendErrorLog("DC motor disconnect: " + ex.Message); }
             CurrentVelocity = 0;

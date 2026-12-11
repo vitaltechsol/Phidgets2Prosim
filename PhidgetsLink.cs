@@ -77,47 +77,63 @@ namespace Phidgets2Prosim
             LastError = null;
             try
             {
-                _out = new DigitalOutput();
-                Configure(_out, _cfg.OutSerial, _cfg.OutHubPort, _cfg.OutChannel);
-                await Task.Run(() => _out.Open(5000));
-                if (!_running) { Stop(); return false; } // stopped (e.g. config reloaded) while opening
-                if (_cfg.Frequency.HasValue)
+                string name = $"Link [{HubPort}] Ch:{Channel} -> [{_cfg.OutHubPort}] Ch:{_cfg.OutChannel}";
+
+                // Each channel gets its settings (and the current duty) back whenever it re-attaches: a hub that lost
+                // power comes back with the output off at its default frequency and the input at its default rate
+                var output = _out = new DigitalOutput();
+                Configure(output, _cfg.OutSerial, _cfg.OutHubPort, _cfg.OutChannel);
+                RestoreOnAttach(output, name + " (output)", () =>
                 {
-                    // One-time setting; clamped to what the device supports
-                    double hz = Math.Max(_out.MinFrequency, Math.Min(_out.MaxFrequency, _cfg.Frequency.Value));
-                    _out.Frequency = hz;
-                }
+                    ApplyFrequency(output);
+                    _lastDuty = -1;                       // write the duty again even if it did not change
+                    TryInitial(() => Update(ReadInput()));
+                });
+                await Task.Run(() => output.Open(5000));
+                if (!_running) { Stop(); return false; } // stopped (e.g. config reloaded) while opening
+                ApplyFrequency(output);
 
                 switch (_cfg.SourceType)
                 {
                     case LinkSourceType.DigitalInput:
-                        _digital = new DigitalInput();
-                        Configure(_digital, Serial, HubPort, Channel);
-                        _digital.StateChange += (s, e) => Update(e.State ? 1 : 0);
-                        await Task.Run(() => _digital.Open(5000));
-                        TryInitial(() => Update(_digital.State ? 1 : 0));
+                        var digital = _digital = new DigitalInput();
+                        Configure(digital, Serial, HubPort, Channel);
+                        digital.StateChange += (s, e) => Update(e.State ? 1 : 0);
+                        RestoreOnAttach(digital, name + " (input)", () => TryInitial(() => Update(digital.State ? 1 : 0)));
+                        await Task.Run(() => digital.Open(5000));
+                        TryInitial(() => Update(digital.State ? 1 : 0));
                         break;
 
                     default:
                         if (_cfg.UseRange)
                         {
-                            _volts = new VoltageInput();
-                            Configure(_volts, Serial, HubPort, Channel);
-                            _volts.VoltageChange += (s, e) => Update(e.Voltage);
-                            await Task.Run(() => _volts.Open(5000));
-                            _volts.VoltageChangeTrigger = _cfg.MinChangeTriggerValue;
-                            _volts.DataInterval = _cfg.DataInterval;
-                            TryInitial(() => Update(_volts.Voltage));
+                            var volts = _volts = new VoltageInput();
+                            Configure(volts, Serial, HubPort, Channel);
+                            volts.VoltageChange += (s, e) => Update(e.Voltage);
+                            Action configure = () =>
+                            {
+                                volts.VoltageChangeTrigger = _cfg.MinChangeTriggerValue;
+                                volts.DataInterval = _cfg.DataInterval;
+                            };
+                            RestoreOnAttach(volts, name + " (input)", () => { configure(); TryInitial(() => Update(volts.Voltage)); });
+                            await Task.Run(() => volts.Open(5000));
+                            configure();
+                            TryInitial(() => Update(volts.Voltage));
                         }
                         else
                         {
-                            _ratio = new VoltageRatioInput();
-                            Configure(_ratio, Serial, HubPort, Channel);
-                            _ratio.VoltageRatioChange += (s, e) => Update(e.VoltageRatio);
-                            await Task.Run(() => _ratio.Open(5000));
-                            _ratio.VoltageRatioChangeTrigger = _cfg.MinChangeTriggerValue;
-                            _ratio.DataInterval = _cfg.DataInterval;
-                            TryInitial(() => Update(_ratio.VoltageRatio));
+                            var ratio = _ratio = new VoltageRatioInput();
+                            Configure(ratio, Serial, HubPort, Channel);
+                            ratio.VoltageRatioChange += (s, e) => Update(e.VoltageRatio);
+                            Action configure = () =>
+                            {
+                                ratio.VoltageRatioChangeTrigger = _cfg.MinChangeTriggerValue;
+                                ratio.DataInterval = _cfg.DataInterval;
+                            };
+                            RestoreOnAttach(ratio, name + " (input)", () => { configure(); TryInitial(() => Update(ratio.VoltageRatio)); });
+                            await Task.Run(() => ratio.Open(5000));
+                            configure();
+                            TryInitial(() => Update(ratio.VoltageRatio));
                         }
                         break;
                 }
@@ -135,6 +151,22 @@ namespace Phidgets2Prosim
 
         // The first reading may not be available yet; the change events will deliver it
         private static void TryInitial(Action a) { try { a(); } catch { } }
+
+        // The PWM frequency, clamped to what the device supports (it resets to the default when the device restarts)
+        private void ApplyFrequency(DigitalOutput o)
+        {
+            if (!_cfg.Frequency.HasValue) return;
+            o.Frequency = Math.Max(o.MinFrequency, Math.Min(o.MaxFrequency, _cfg.Frequency.Value));
+        }
+
+        // The current input reading (0/1 for digital); throws when the input is not attached or has no reading yet
+        private double ReadInput()
+        {
+            if (_digital != null) return _digital.State ? 1 : 0;
+            if (_volts != null) return _volts.Voltage;
+            if (_ratio != null) return _ratio.VoltageRatio;
+            throw new InvalidOperationException("no input");
+        }
 
         private void Update(double x)
         {
@@ -163,7 +195,17 @@ namespace Phidgets2Prosim
         }
 
         // Used by the editor test to free the channels, then hand them back
-        public void Disconnect() => Stop();
-        public void Reconnect() { _ = Start(); }
+        public void Disconnect() { _released = true; Stop(); }
+        public void Reconnect() { _released = false; _ = Start(); }
+        private bool _released;
+
+        /// <summary>A link that failed to start is started again when the hub of its input or its output comes back.</summary>
+        public override bool ReopenMissing(Func<int, bool> onHub)
+        {
+            if (_running || _released || LastError == null) return false;
+            if (!onHub(_cfg.Serial) && !onHub(_cfg.OutSerial)) return false;
+            _ = Start();
+            return true;
+        }
     }
 }

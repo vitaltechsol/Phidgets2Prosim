@@ -36,6 +36,14 @@ namespace Phidgets2Prosim
             if (UseRange) yield return voltageInput; else yield return voltageRatioInput;
         }
 
+        public override bool ReopenMissing(Func<int, bool> onHub)
+        {
+            Phidget channel = UseRange ? (Phidget)voltageInput : voltageRatioInput;
+            if (!onHub(Serial) || !NeedsReopen(channel)) return false;
+            if (UseRange) OpenRange(); else Open();
+            return true;
+        }
+
         public string ProsimDataRefOnOff { get; set; } = "";
         public double[] InputPoints { get; set; }
         public double[] OutputPoints { get; set; }
@@ -98,6 +106,20 @@ namespace Phidgets2Prosim
             DataInterval = dataInterval;
             UseRange = useRange;
             _dataRef = new DataRef(ProsimDataRef, 200, Connection, true);
+
+            // A device that comes back after losing power reports at its default rate and sensitivity
+            if (UseRange)
+                RestoreOnAttach(voltageInput, $"Voltage input {ProsimDataRef} [{HubPort}] Ch:{Channel}", () =>
+                {
+                    voltageInput.VoltageChangeTrigger = MinChangeTriggerValue;
+                    voltageInput.DataInterval = DataInterval;
+                });
+            else
+                RestoreOnAttach(voltageRatioInput, $"Voltage input {ProsimDataRef} [{HubPort}] Ch:{Channel}", () =>
+                {
+                    voltageRatioInput.VoltageRatioChangeTrigger = MinChangeTriggerValue;
+                    voltageRatioInput.DataInterval = DataInterval;
+                });
 
             if (UseRange)
             {
@@ -209,6 +231,7 @@ namespace Phidgets2Prosim
 
         public void Close()
         {
+            ForgetGaveUp();   // closed on purpose (unload, editor preview): not re-opened when the hub comes back
             if (voltageRatioInput.IsOpen)
             {
                 voltageRatioInput.Close();

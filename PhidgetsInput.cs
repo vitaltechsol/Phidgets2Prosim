@@ -11,6 +11,13 @@ namespace Phidgets2Prosim
 		DigitalInput digitalInput = new DigitalInput();
 		public override System.Collections.Generic.IEnumerable<Phidget> GetChannels() { yield return digitalInput; }
 
+		public override bool ReopenMissing(System.Func<int, bool> onHub)
+		{
+			if (!onHub(Serial) || !NeedsReopen(digitalInput)) return false;
+			Open();
+			return true;
+		}
+
 		public int InputValue { get; set; }
 		public string ProsimDataRef2 { get; set; } = null;
 		public string ProsimDataRef3 { get; set; } = null;
@@ -124,6 +131,7 @@ namespace Phidgets2Prosim
 
 		public void Close()
 		{
+			ForgetGaveUp();   // closed on purpose: not re-opened when the hub comes back
 			try
 			{
 				if (digitalInput != null && digitalInput.IsOpen)
@@ -157,6 +165,10 @@ namespace Phidgets2Prosim
 					}
 
 					digitalInput.Channel = Channel;
+					// -= first: Open runs again when the hub comes back (ReopenMissing); never subscribe twice
+					digitalInput.StateChange -= StateChange;
+					digitalInput.Attach -= DigitalInput_Attach;
+					digitalInput.Detach -= DigitalInput_Detach;
 					digitalInput.StateChange += StateChange;
 					digitalInput.Attach += DigitalInput_Attach;
 					digitalInput.Detach += DigitalInput_Detach;

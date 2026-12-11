@@ -98,6 +98,7 @@
             _log.UnseenErrorsChanged += UpdateLogTabText;
             statusBoard.Navigate += OnStatusBoardNavigate;
             _hubMonitor.ErrorLog += DisplayErrorLog;
+            _hubMonitor.HubsAppeared += OnHubsAppeared;
             _statusTimer.Tick += (s, e) => RefreshStatusBoard();
             ShowDashboardTab(false);
 
@@ -245,6 +246,20 @@
                 _devices.StartMotors();   // no-op when they were already started
             }
             catch (Exception ex) { DisplayErrorLog("Error starting motors: " + ex.Message); }
+        }
+
+        // A hub became visible: it came back after losing power (or its network), or was switched on late. Whatever on it
+        // gave up opening is opened again. Driven by the Phidget22 Manager's attach events, so nothing is polled; the hubs
+        // that are there at startup arrive here too, which costs nothing (no open has given up yet).
+        private async void OnHubsAppeared(int[] serials)
+        {
+            try
+            {
+                if (IsDisposed) return;
+                int n = await _devices.ReopenMissing(serials);
+                if (n > 0 && !IsDisposed) BeginInvoke(new Action(RefreshStatusBoard));
+            }
+            catch (Exception ex) { DisplayErrorLog("Re-opening devices after a hub came back failed: " + ex.Message); }
         }
 
         private void OnProSimDisconnected()

@@ -10,6 +10,13 @@ internal class PhidgetsEncoder : PhidgetDevice
     private readonly Phidget22.Encoder encoder = new Phidget22.Encoder();
     public override System.Collections.Generic.IEnumerable<Phidget22.Phidget> GetChannels() { yield return encoder; }
 
+    public override bool ReopenMissing(Func<int, bool> onHub)
+    {
+        if (!Enabled || !onHub(Serial) || !NeedsReopen(encoder)) return false;
+        _ = Open();
+        return true;
+    }
+
     public bool Enabled { get; set; } = true;
 
     public double ScaleFactor { get; set; } = 1;
@@ -38,6 +45,8 @@ private readonly Func<bool> _shouldUpdate;
         _shouldUpdate = shouldUpdate ?? (() => true);
         _dataRef = new DataRef(ProsimDataRef, 200, Connection, true);
         encoder.PositionChange += Encoder_PositionChange;
+        RestoreOnAttach(encoder, $"Encoder {ProsimDataRef} [{HubPort}] Ch:{Channel}",
+            () => encoder.PositionChangeTrigger = PositionChangeTrigger);
         if (openNow) _ = Open();
         else SetQueued(encoder);   // opened later by the owner (trim wheel); "opening" on the dashboard until then
     }

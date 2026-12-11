@@ -46,9 +46,9 @@ namespace Phidgets2Prosim
             ScrollBars = ScrollBars.Vertical;
             ShowCellToolTips = true;
 
-            AddColumn("Hub", 58, false);
-            AddColumn("Pt", 24, false);       // "Port", abbreviated; values are 0-5 or "USB"
-            AddColumn("Ch", 16, false);
+            AddColumn("Hub", 54, false);
+            AddColumn("Port", 16, false);       // "Port", abbreviated; values are 0-5 or "USB"
+            AddColumn("Channel", 24, false);
             AddColumn("DataRef", 0, true);
 
             // Tight padding for the short columns (the theme's default is 6px on the left)
