@@ -34,6 +34,44 @@ namespace Phidgets2Prosim
 
         public event Action<string> InfoLog;
 
+        // ── ProSim refs this device writes to ─────────────────────────────────────
+        // A DataRef registers with ProSim when it is created and stays registered (and subscribed at ProSim, and
+        // re-subscribed on every reconnect) until it is disposed. So a device keeps one per name and reuses it: creating
+        // one per write (per switch flip) piled up thousands of them.
+        private readonly object _refsLock = new object();
+        private System.Collections.Generic.Dictionary<string, DataRef> _refs;
+
+        /// <summary>
+        /// The ref named <paramref name="name"/> to write to, created (and registered) on first use and kept until
+        /// <see cref="ReleaseRefs"/>. <paramref name="connection"/> defaults to <see cref="Connection"/>.
+        /// </summary>
+        protected DataRef WriteRef(string name, int interval = 100, ProSimConnect connection = null)
+        {
+            lock (_refsLock)
+            {
+                if (_refs == null) _refs = new System.Collections.Generic.Dictionary<string, DataRef>();
+                if (!_refs.TryGetValue(name, out var d))
+                    _refs[name] = d = new DataRef(name, interval, connection ?? Connection, true);
+                return d;
+            }
+        }
+
+        /// <summary>Lets go of the refs from <see cref="WriteRef"/> (call when the device is closed or unloaded).</summary>
+        protected void ReleaseRefs()
+        {
+            System.Collections.Generic.List<DataRef> refs;
+            lock (_refsLock)
+            {
+                if (_refs == null) return;
+                refs = new System.Collections.Generic.List<DataRef>(_refs.Values);
+                _refs = null;
+            }
+            foreach (var d in refs) { try { d.Dispose(); } catch { } }
+        }
+
+        /// <summary>How many refs <see cref="WriteRef"/> holds (for tests).</summary>
+        internal int WriteRefCount { get { lock (_refsLock) return _refs?.Count ?? 0; } }
+
         /// <summary>
         /// The Phidget channels this runtime object opened (for the dashboard status). A method, not a property, so the
         /// config classes that share this base never serialize it.

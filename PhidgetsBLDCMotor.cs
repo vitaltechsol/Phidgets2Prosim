@@ -119,20 +119,31 @@ namespace Phidgets2Prosim
                 // The channel is opened by OpenAsync (in the background, so a motor that does not answer holds up nothing).
                 // Until it attaches the control loop does nothing.
 
+                // Each ref is let go in Dispose: an editor test makes a new motor every run, and a ref left registered with
+                // ProSim keeps receiving updates (and keeps the old motor alive)
                 var drCurrent = new DataRef(refCurrentPos, 100, connection);
                 drCurrent.onDataChange += DataRef_onCurrentPosChanged;
+                _release.Add(() => { drCurrent.onDataChange -= DataRef_onCurrentPosChanged; drCurrent.Dispose(); });
                 _drCurrent = drCurrent;
 
                 // (the editor test drives the motor without these two: see BeginTest)
                 if (!string.IsNullOrWhiteSpace(refTurnOn))
-                    new DataRef(refTurnOn, 100, connection).onDataChange += DataRef_onTurnOnChanged;
+                {
+                    var drTurnOn = new DataRef(refTurnOn, 100, connection);
+                    drTurnOn.onDataChange += DataRef_onTurnOnChanged;
+                    _release.Add(() => { drTurnOn.onDataChange -= DataRef_onTurnOnChanged; drTurnOn.Dispose(); });
+                }
                 if (!string.IsNullOrWhiteSpace(refTargetPos))
-                    new DataRef(refTargetPos, 100, connection).onDataChange += DataRef_onTargetChanged;
-
+                {
+                    var drTarget = new DataRef(refTargetPos, 100, connection);
+                    drTarget.onDataChange += DataRef_onTargetChanged;
+                    _release.Add(() => { drTarget.onDataChange -= DataRef_onTargetChanged; drTarget.Dispose(); });
+                }
 				if (!string.IsNullOrWhiteSpace(refTurnOn2))
 				{
 					var drTurnOn2 = new DataRef(refTurnOn2, 100, connection);
 					drTurnOn2.onDataChange += DataRef_onTurnOn2Changed;
+					_release.Add(() => { drTurnOn2.onDataChange -= DataRef_onTurnOn2Changed; drTurnOn2.Dispose(); });
 				}
 
 				_loop = new Timer(TickMs) { AutoReset = true, Enabled = true };
@@ -450,7 +461,12 @@ namespace Phidgets2Prosim
             _loop?.Stop();
             _loop?.Dispose();
             try { _motor.TargetVelocity = 0; _motor.Close(); _motor.Dispose(); } catch { }
+            foreach (var release in _release) { try { release(); } catch { } }
+            _release.Clear();
         }
+
+        // Unsubscribes and unregisters each ProSim ref (see the constructor)
+        private readonly System.Collections.Generic.List<Action> _release = new System.Collections.Generic.List<Action>();
 
         ///Pause or resume the motor. If paused, sets velocity to 0
         public void Pause(bool isPaused)

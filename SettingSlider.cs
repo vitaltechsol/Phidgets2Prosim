@@ -79,6 +79,9 @@ namespace Phidgets2Prosim
             set => Set(value, raise: true);
         }
 
+        /// <summary>Shows <paramref name="value"/> without raising <see cref="ValueChanged"/> (e.g. a test following the motor).</summary>
+        public void SetQuietly(double value) => Set(value, raise: false);
+
         public bool IsDefault => Math.Abs(_value - Default) < Step / 2;
 
         /// <summary>The value, or null when it is the default (so a saved config only lists what was changed).</summary>

@@ -627,7 +627,8 @@
             }
             else
             {
-                int fresh = _discoveredHubs.Count(h => !_hubWorkflow.GetConfiguredSerials(_hubs.GetAll()).Contains(h.Serial));
+                var configured = _hubWorkflow.GetConfiguredSerials(_hubs.GetAll());   // (once, not once per hub found)
+                int fresh = _discoveredHubs.Count(h => !configured.Contains(h.Serial));
                 lblScanStatus.Text = fresh == 0
                     ? "All hubs found are already in your list."
                     : $"{_discoveredHubs.Count} found. Select one and press Add selected (or double-click it).";
@@ -677,7 +678,8 @@
             _hubs.SaveAll(configuredHubs);
             DisplayInfoLog("Hub(s) added from network scan.");
             LoadHubsGrid();
-            if (_discoveredHubs.All(h => _hubWorkflow.GetConfiguredSerials(configuredHubs).Contains(h.Serial)))
+            var nowConfigured = _hubWorkflow.GetConfiguredSerials(configuredHubs);
+            if (_discoveredHubs.All(h => nowConfigured.Contains(h.Serial)))
                 lblScanStatus.Text = "All hubs found are already in your list.";
         }
 
@@ -696,7 +698,7 @@
 
             // Hubs are app-wide and may have changed on the Hubs page: refresh the shared dropdown, keep the selection
             string selected = cboDeviceHub.Text;
-            PopulateHubDropdown(cboDeviceHub, _hubs.GetAll());
+            PopulateHubDropdown(cboDeviceHub, Hubs());
             if (cboDeviceHub.Items.Contains(selected)) cboDeviceHub.Text = selected;
         }
 
@@ -901,7 +903,7 @@
         {
             _currentEditingDeviceTag = item?.Tag;
             ClearDeviceEditor();
-            var hubs = _hubs.GetAll();
+            var hubs = Hubs();
             PopulateHubDropdown(cboDeviceHub, hubs);
 
             switch (item.Tag)
@@ -1047,6 +1049,25 @@
 
         private static string HubText(PhidgetsHubInst h) => $"{h.Name} ({h.Serial})";
 
+        // The hubs for the editors (to read, not to change): config.yaml is parsed again only after it was written. The Hubs
+        // page, which edits hubs, reads them with _hubs.GetAll().
+        private List<PhidgetsHubInst> _hubsCache;
+        private DateTime _hubsCacheStamp;
+
+        private List<PhidgetsHubInst> Hubs()
+        {
+            var stamp = _config.LastWriteUtc;
+            if (_hubsCache == null || stamp != _hubsCacheStamp)
+            {
+                _hubsCache = _hubs.GetAll() ?? new List<PhidgetsHubInst>();
+                _hubsCacheStamp = stamp;
+            }
+            return new List<PhidgetsHubInst>(_hubsCache);
+        }
+
+        /// <summary>The hub picked in the mapping editor's hub dropdown, or null.</summary>
+        private PhidgetsHubInst SelectedHub() => Hubs().FirstOrDefault(h => HubText(h) == cboDeviceHub.Text);
+
         // Hub list is app-wide (configured on the Hubs page); every category shares the same dropdown
         private void PopulateHubDropdown(ComboBox cbo, List<PhidgetsHubInst> hubs)
         {
@@ -1114,7 +1135,7 @@
 
         private void NewMapping()
         {
-            var hubs = _hubs.GetAll();
+            var hubs = Hubs();
             lstDevices.ClearSelected();
             ClearDeviceEditor();
             PopulateHubDropdown(cboDeviceHub, hubs);
@@ -1175,7 +1196,7 @@
             if (_activeDeviceCategory == LinkCategory) { SaveLink(); return; }
 
             // Common fields (shared form)
-            var hub = _hubs.GetAll().FirstOrDefault(h => HubText(h) == cboDeviceHub.Text);
+            var hub = SelectedHub();
             int serial  = hub?.Serial ?? 0;
             int hubPort = (int)nudDeviceHubPort.Value;
             int channel = int.TryParse(cboDeviceChannel.Text, out int ch) ? ch : 0;

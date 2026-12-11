@@ -53,7 +53,7 @@ namespace Phidgets2Prosim
 
         private async Task StartInputTest()
         {
-            var hub = _hubs.GetAll().FirstOrDefault(h => HubText(h) == cboDeviceHub.Text);
+            var hub = SelectedHub();
             if (hub == null)
             {
                 MessageBox.Show("Select a hub first.", "Test", MessageBoxButtons.OK, MessageBoxIcon.Information);

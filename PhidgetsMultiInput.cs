@@ -72,6 +72,7 @@ namespace Phidgets2Prosim
 
         public void Close()
         {
+            ReleaseRefs();
             var index = 0;
             foreach (var channel in channels)
             {
@@ -88,17 +89,13 @@ namespace Phidgets2Prosim
 
             // Update value based on index
             allValues = UpdateStringAtIndex(allValues, index, state);
-            SendInfoLog($"State received: {e.State} new values {allValues}");
-
-
             //Update ref
             int dataRefVal;
             if (!inputsRefs.TryGetValue(allValues, out dataRefVal))
             {
                 // the key isn't in the dictionary.
-                return; 
+                return;
             }
-            SendInfoLog($"Update values: {allValues} REF: {dataRefVal} VAL: {dataRefVal}");
             UpdateRef(dataRefVal);
         }
 
@@ -123,12 +120,10 @@ namespace Phidgets2Prosim
         private void UpdateRef(int inputValue)
         {
 
-            DataRef dataRef = new DataRef(prosimDataRef, 100, connection);
-
             try
             {
-                dataRef.value = inputValue;
-                SendInfoLog($"--> Multi - {prosimDataRef} | val: {inputValue}");
+                WriteRef(prosimDataRef, 100, connection).value = inputValue;
+                SendInfoLog($"--> Multi - {prosimDataRef} | channels {allValues} | val: {inputValue}");   // one line per change
 
             }
             catch (System.Exception ex)

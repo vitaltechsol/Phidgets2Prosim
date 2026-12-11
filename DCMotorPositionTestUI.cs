@@ -1,6 +1,5 @@
 using System;
 using System.Collections.Generic;
-using System.Drawing;
 using System.Linq;
 using System.Windows.Forms;
 
@@ -16,11 +15,9 @@ namespace Phidgets2Prosim
         private SettingSlider sldDcTestPosition;
         private ModernButton btnDcPosTest;
         private Label lblDcPosTestStatus;
-        private Timer _dcPosTestTimer;
-        private PhidgetsDCMotor _dcPosTestMotor;
-        private PhidgetsDCMotor _dcPosTestReleased;   // the running motor on that port, lending its motor and sensor
-        private bool _dcPosTestStarting, _dcPosTestCancelled, _dcPosTestMoved, _dcPosTestSnapping;
-        private string _dcPosTestHubText;
+        private LiveTest _dcPosTest;
+        private PhidgetsDCMotor _dcPosTestMotor;   // set while the test runs
+        private bool _dcPosTestMoved;
 
         private void BuildDcPositionTest(FormGrid grid)
         {
@@ -30,21 +27,22 @@ namespace Phidgets2Prosim
             SliderRow(grid, "Target position", sldDcTestPosition,
                 "Where the motor should go, on the scale of the output points. It gets there with the tuning above, using the position sensor.");
             _dcPosLabel = grid.LabelOf(sldDcTestPosition);
-            btnDcPosTest = new ModernButton(); TestButtonStyle.Apply(btnDcPosTest);
+            btnDcPosTest = new ModernButton();
             lblDcPosTestStatus = new Label { Text = "Stopped", ForeColor = Theme.Muted, Font = Theme.Small, UseMnemonic = false };
             grid.AddTestRow(btnDcPosTest, lblDcPosTestStatus,
                 "Starts/stops the motor following the slider with its position sensor. Tuning, acceleration, current limit and " +
                 "direction apply live. It also stops when you switch motor or page, or change the sensor's points.");
+            _dcPosTest = new LiveTest(btnDcPosTest, lblDcPosTestStatus);
+            _dcPosTest.Refresh += ShowDcPositionTestState;
+            _dcPosTest.StopWhenHidden(grid, this);
 
             sldDcTestPosition.ValueChanged += (s, e) =>
             {
-                if (_dcPosTestSnapping || _dcPosTestMotor == null) return;
+                if (_dcPosTestMotor == null) return;
                 _dcPosTestMoved = true;
                 _ = _dcPosTestMotor.OnTargetMoving(sldDcTestPosition.Value);
             };
-            btnDcPosTest.Click += async (s, e) => { if (_dcPosTestMotor == null) await StartDcPositionTest(); else StopDcPositionTest(); };
-            grid.VisibleChanged += (s, e) => { if (!grid.Visible) StopDcPositionTest(); };
-            FormClosing += (s, e) => StopDcPositionTest();
+            btnDcPosTest.Click += async (s, e) => { if (_dcPosTest.Running) StopDcPositionTest(); else await StartDcPositionTest(); };
 
             // Live tweaking
             _dcTuning.Changed += (s, e) => _dcPosTestMotor?.SetTuning(_dcTuning.Read());
@@ -52,10 +50,10 @@ namespace Phidgets2Prosim
             sldDcCurrentLimit.ValueChanged += (s, e) => _dcPosTestMotor?.SetCurrentLimit(sldDcCurrentLimit.Value);
             chkDcReversed.CheckedChanged += (s, e) => { if (_dcPosTestMotor != null) _dcPosTestMotor.Reversed = chkDcReversed.Checked; };
 
-            _dcPosTestTimer = new Timer { Interval = 200 };
-            _dcPosTestTimer.Tick += (s, e) => ShowDcPositionTestState();
             ShowDcPositionTestRows(false);
         }
+
+        private void StopDcPositionTest() => _dcPosTest?.Stop();
 
         private void ShowDcPositionTestRows(bool show)
         {
@@ -91,8 +89,7 @@ namespace Phidgets2Prosim
 
         private async System.Threading.Tasks.Task StartDcPositionTest()
         {
-            if (_dcPosTestStarting || _dcPosTestMotor != null) return;
-            var hub = _hubs.GetAll().FirstOrDefault(h => HubText(h) == cboDeviceHub.Text);
+            var hub = SelectedHub();
             bool pointsOk = TryParseDoubleList(txtDcViInPts.Text, out var inPts) & TryParseDoubleList(txtDcViOutPts.Text, out var outPts)
                 && inPts.Count >= 2 && inPts.Count == outPts.Count;
             double minChange = 0;
@@ -109,97 +106,53 @@ namespace Phidgets2Prosim
             }
 
             StopDcTest();   // one test at a time
-            _dcPosTestStarting = true;
-            _dcPosTestCancelled = false;
-            btnDcPosTest.Enabled = false;
-            SetDcPositionTestStatus("Connecting…", Theme.Warning);
-
             int port = DcHubPort;
+            string hubText = HubText(hub);
             var saved = ((lstDevices.SelectedItem as DeviceListItem)?.Tag as DcMotorRef)?.Inst?.VoltageInput;   // settings the form does not show
-            var motor = new PhidgetsDCMotor(hub.Serial, port, _prosim.Connection, _dcTuning.Read())
+            _dcPosTest.StillValid = () => cboDeviceHub.Text == hubText && DcHubPort == port;   // else: another motor
+            await _dcPosTest.StartAsync(async undo =>
             {
-                Reversed = chkDcReversed.Checked,
-                CurrentLimit = sldDcCurrentLimit.Value,
-                Acceleration = sldDcAccel.Value,
-                TargetBrakingStrength = 1,
-            };
-            motor.ErrorLog += DisplayErrorLog;
-            try
-            {
-                // Free the channels: the running motor on this port (if any) lends its motor and its sensor
+                // Free the channels: the running motor on this port (if any) lends its motor and its sensor. They are handed
+                // back in the background (opening waits up to 5 s for a motor that does not answer).
                 var live = _devices?.DCMotors.FirstOrDefault(m => m != null && m.Serial == hub.Serial && m.HubPort == port);
                 if (live != null)
                 {
-                    _dcPosTestReleased = live;
                     await System.Threading.Tasks.Task.Run(() => { live.Disconnect(); live.VoltageInput?.Close(); });
+                    undo(() => System.Threading.Tasks.Task.Run(() =>
+                    {
+                        try { live.VoltageInput?.Reconnect(); } catch { }
+                        live.Reconnect();
+                    }));
                 }
 
+                var motor = new PhidgetsDCMotor(hub.Serial, port, _prosim.Connection, _dcTuning.Read())
+                {
+                    Reversed = chkDcReversed.Checked,
+                    CurrentLimit = sldDcCurrentLimit.Value,
+                    Acceleration = sldDcAccel.Value,
+                    TargetBrakingStrength = 1,
+                };
+                motor.ErrorLog += DisplayErrorLog;
                 var sensor = new PhidgetsVoltageInput(hub.Serial, (int)nudDcViHubPort.Value, (int)nudDcViChannel.Value, _prosim.Connection,
                     prosimDataRef: "", prosimDataRefOnOff: "", inputPoints: inPts.ToArray(), outputPoints: outPts.ToArray(),
                     interpolationMode: saved?.InterpolationMode ?? InterpolationMode.Linear, curvePower: saved?.CurvePower ?? 2.0,
                     dataInterval: saved?.DataInterval ?? 50, minChangeDetection: minChange, useRange: saved?.UseRange ?? false);
                 sensor.ErrorLog += DisplayErrorLog;
                 motor.VoltageInput = sensor;
+                undo(() =>
+                {
+                    _dcPosTestMotor = null;
+                    try { motor.Dispose(); } catch { }      // stops the chase loop (and closes the sensor)
+                    try { motor.Disconnect(); } catch { }   // stops and closes the motor
+                    sensor.Dispose();                       // and lets go of the sensor's ProSim ref
+                });
 
                 await motor.InitializeAsync();   // opens the motor (up to 5 s); the sensor opens on its own
                 if (!motor.MotorAttached) throw new Exception("the motor did not answer");
-                if (_dcPosTestCancelled) throw new OperationCanceledException();   // switched away while it was connecting
 
                 _dcPosTestMotor = motor;
-                _dcPosTestHubText = HubText(hub);
                 _dcPosTestMoved = false;
                 ShowDcLimitsFor(hub.Serial, port, motor.ReadLimits());
-                TestButtonStyle.SetRunning(btnDcPosTest, true);
-                _dcPosTestTimer.Start();
-                ShowDcPositionTestState();
-            }
-            catch (Exception ex)
-            {
-                EndDcPositionMotor(motor);
-                ReconnectDcPositionLive();
-                if (ex is OperationCanceledException) SetDcPositionTestStatus("Stopped", Theme.Muted);
-                else SetDcPositionTestStatus("Could not open motor: " + ex.Message, Theme.Danger);
-            }
-            finally
-            {
-                _dcPosTestStarting = false;
-                if (!btnDcPosTest.IsDisposed) btnDcPosTest.Enabled = true;
-            }
-        }
-
-        private void StopDcPositionTest()
-        {
-            if (_dcPosTestStarting) _dcPosTestCancelled = true;
-            _dcPosTestTimer?.Stop();
-            var motor = _dcPosTestMotor;
-            _dcPosTestMotor = null;
-            if (motor != null) EndDcPositionMotor(motor);
-            ReconnectDcPositionLive();
-            if (btnDcPosTest != null && !btnDcPosTest.IsDisposed)
-            {
-                TestButtonStyle.SetRunning(btnDcPosTest, false);
-                if (motor != null) SetDcPositionTestStatus("Stopped", Theme.Muted);
-            }
-        }
-
-        // Stops the chase loop and closes the sensor, then stops and closes the motor
-        private static void EndDcPositionMotor(PhidgetsDCMotor m)
-        {
-            try { m.Dispose(); } catch { }
-            try { m.Disconnect(); } catch { }
-        }
-
-        // Hand the motor and its sensor back to the running motor once the test is done (in the background: opening the
-        // motor waits up to 5 s for it)
-        private void ReconnectDcPositionLive()
-        {
-            var live = _dcPosTestReleased;
-            _dcPosTestReleased = null;
-            if (live == null) return;
-            System.Threading.Tasks.Task.Run(() =>
-            {
-                try { live.VoltageInput?.Reconnect(); } catch { }
-                live.Reconnect();
             });
         }
 
@@ -208,30 +161,20 @@ namespace Phidgets2Prosim
         {
             var m = _dcPosTestMotor;
             if (m == null) return;
-            if (cboDeviceHub.Text != _dcPosTestHubText || DcHubPort != m.HubPort) { StopDcPositionTest(); return; }   // another motor picked
-            if (!m.MotorAttached) { SetDcPositionTestStatus("Motor not attached (check its power supply)", Theme.Danger); return; }
+            if (!m.MotorAttached) { _dcPosTest.SetStatus("Motor not attached (check its power supply)", Theme.Danger); return; }
 
             double? pos = m.Position;
-            if (pos == null) { SetDcPositionTestStatus("Waiting for the position sensor…", Theme.Warning); return; }
+            if (pos == null) { _dcPosTest.SetStatus("Waiting for the position sensor…", Theme.Warning); return; }
 
             var s = sldDcTestPosition;
             if (!_dcPosTestMoved)
             {
                 // Start the slider where the motor is, so the first move is a small one
-                _dcPosTestSnapping = true;
-                try { s.Value = Math.Max(s.RangeMin, Math.Min(s.RangeMax, pos.Value)); }
-                finally { _dcPosTestSnapping = false; }
-                SetDcPositionTestStatus($"Ready: move the slider · position {s.Format(pos.Value)}", Theme.Success);
+                s.SetQuietly(Math.Max(s.RangeMin, Math.Min(s.RangeMax, pos.Value)));
+                _dcPosTest.SetStatus($"Ready: move the slider · position {s.Format(pos.Value)}", Theme.Success);
                 return;
             }
-            SetDcPositionTestStatus($"Target {s.Format(s.Value)} · position {s.Format(pos.Value)} · speed {m.Velocity * 100:0}%", Theme.Success);
-        }
-
-        private void SetDcPositionTestStatus(string text, Color color)
-        {
-            if (lblDcPosTestStatus == null || lblDcPosTestStatus.IsDisposed) return;
-            if (lblDcPosTestStatus.Text != text) lblDcPosTestStatus.Text = text;
-            lblDcPosTestStatus.ForeColor = color;
+            _dcPosTest.SetStatus($"Target {s.Format(s.Value)} · position {s.Format(pos.Value)} · speed {m.Velocity * 100:0}%", Theme.Success);
         }
     }
 }

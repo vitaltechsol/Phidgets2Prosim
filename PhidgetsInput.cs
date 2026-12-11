@@ -109,10 +109,9 @@ namespace Phidgets2Prosim
 				return;
 			}
 
-			DataRef dataRef = new DataRef(ProsimDataRef, 1000, Connection, true);
 			try
 			{
-				dataRef.value = on ? InputValue : OffInputValue;
+				WriteRef(ProsimDataRef, 1000).value = on ? InputValue : OffInputValue;
 
 				// Mirror to Variable too (when configured)
 				if (!string.IsNullOrEmpty(UserVariable))
@@ -132,6 +131,7 @@ namespace Phidgets2Prosim
 		public void Close()
 		{
 			ForgetGaveUp();   // closed on purpose: not re-opened when the hub comes back
+			ReleaseRefs();    // (made again on the next write if it is re-opened, e.g. after an editor test)
 			try
 			{
 				if (digitalInput != null && digitalInput.IsOpen)

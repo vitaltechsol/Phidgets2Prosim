@@ -184,11 +184,16 @@ namespace Phidgets2Prosim
 
             if (ProsimDataRef != null && ProsimDataRef != "")
             {
+                // ProSim gets whole numbers: a reading that rounds to what it already has is not sent again (a lever
+                // reports up to 20 readings a second; most change only the decimals). Not logged per reading either: each
+                // log line is a disk write, and this runs on the Phidget event thread.
+                int toWrite = Convert.ToInt32(valueScaled);
+                if (toWrite == _lastWritten) return;
                 try
                 {
-                    SendInfoLog($"~~> [{HubPort}] Ch {Channel}: {value} | scaled: {valueScaled} | Ref: {ProsimDataRef} " +
-                        $"| Use Range: {UseRange}");
-                    _dataRef.value = Convert.ToInt32(valueScaled);
+                    ValueSent?.Invoke(toWrite);
+                    _dataRef.value = toWrite;
+                    _lastWritten = toWrite;
                 }
                 catch (Exception ex)
                 {
@@ -211,11 +216,10 @@ namespace Phidgets2Prosim
         // Turn switch on off after voltage changes have stopped
         private void debouncedSwitch(int state)
         {
-            DataRef dataRef = new DataRef(ProsimDataRefOnOff, 200, Connection, true);
             try
             {
                 SendInfoLog($"~~> [{HubPort}] Ch {Channel}: {state} || OnOffRef: {ProsimDataRefOnOff}");
-                dataRef.value = state;
+                WriteRef(ProsimDataRefOnOff, 200).value = state;   // one ref kept, not one per switch
             }
             catch (Exception ex)
             {
@@ -232,6 +236,23 @@ namespace Phidgets2Prosim
         {
             if (UseRange) OpenRange(); else Open();
         }
+
+        /// <summary>
+        /// Closes the channel for good and lets go of its ProSim ref (an editor test makes a new input every run; a ref
+        /// left registered keeps receiving updates). Use <see cref="Close"/> to release the channel for a while.
+        /// </summary>
+        public void Dispose()
+        {
+            Close();
+            try { _dataRef?.Dispose(); } catch { }
+            ReleaseRefs();
+            try { debounceTimer?.Dispose(); } catch { }
+        }
+
+        private int? _lastWritten;   // the value ProSim last got (see UpdateValue)
+
+        /// <summary>Raised with each value about to be sent to <see cref="PhidgetDevice.ProsimDataRef"/> (for tests).</summary>
+        internal event Action<int> ValueSent;
 
         public void Close()
         {

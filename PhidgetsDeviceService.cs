@@ -96,12 +96,21 @@ namespace Phidgets2Prosim
             lock (_statusLock)
             {
                 var entries = _status.Values.SelectMany(l => l).ToList();
+                // The planned ones are built once per config (this runs every second while ProSim is not connected)
+                if (!ReferenceEquals(cfg, _plannedFor)) { _planned.Clear(); _plannedFor = cfg; }
                 foreach (var cat in DeviceCategories.All)
                     if (DeviceCategories.NeedsProSim(cat) && !_status.ContainsKey(cat))
-                        entries.AddRange(StatusEntry.PlannedFromConfig(cfg, cat));
+                    {
+                        if (!_planned.TryGetValue(cat, out var planned))
+                            _planned[cat] = planned = StatusEntry.PlannedFromConfig(cfg, cat).ToList();
+                        entries.AddRange(planned);
+                    }
                 return entries;
             }
         }
+
+        private Config _plannedFor;
+        private readonly Dictionary<string, List<StatusEntry>> _planned = new Dictionary<string, List<StatusEntry>>();
 
         // ── Constructor ──────────────────────────────────────────────────────────
 
@@ -169,7 +178,7 @@ namespace Phidgets2Prosim
 
         private void UnloadInputs()      { PhidgetDevice.CancelPendingOpens(); for (int i = 0; i < Inputs.Length; i++)        { Inputs[i]?.Close();        Inputs[i] = null; } EndStatus(DeviceCategories.Inputs); }
         private void UnloadMultiInputs() { PhidgetDevice.CancelPendingOpens(); for (int i = 0; i < MultiInputs.Length; i++)   { MultiInputs[i]?.Close();   MultiInputs[i] = null; } EndStatus(DeviceCategories.MultiInput); }
-        private void UnloadVoltageInputs() { PhidgetDevice.CancelPendingOpens(); for (int i = 0; i < VoltageInputs.Length; i++) { VoltageInputs[i]?.Close(); VoltageInputs[i] = null; } EndStatus(DeviceCategories.VoltageIn); }
+        private void UnloadVoltageInputs() { PhidgetDevice.CancelPendingOpens(); for (int i = 0; i < VoltageInputs.Length; i++) { VoltageInputs[i]?.Dispose(); VoltageInputs[i] = null; } EndStatus(DeviceCategories.VoltageIn); }
 
         private readonly object _reloadLock = new object();
 
@@ -424,24 +433,7 @@ namespace Phidgets2Prosim
             {
                 try
                 {
-                    var opts = new MotorTuningOptions
-                    {
-                        MaxVelocity         = inst.Options?.MaxVelocity,
-                        MinVelocity         = inst.Options?.MinVelocity,
-                        VelocityBand        = inst.Options?.VelocityBand,
-                        CurveGamma          = inst.Options?.CurveGamma,
-                        DeadbandEnter       = inst.Options?.DeadbandEnter,
-                        DeadbandExit        = inst.Options?.DeadbandExit,
-                        MaxVelStepPerTick   = inst.Options?.MaxVelStepPerTick,
-                        Kp                  = inst.Options?.Kp,
-                        Ki                  = inst.Options?.Ki,
-                        Kd                  = inst.Options?.Kd,
-                        IOnBand             = inst.Options?.IOnBand,
-                        IntegralLimit       = inst.Options?.IntegralLimit,
-                        PositionFilterAlpha = inst.Options?.PositionFilterAlpha,
-                        TickMs              = inst.Options?.TickMs,
-                        SetpointSlewPerTick = inst.Options?.SetpointSlewPerTick,
-                    };
+                    var opts = inst.Options;   // every tuning value; the ones left out get the built-in defaults
 
                     DCMotors[idx] = new PhidgetsDCMotor(
                         inst.Serial, inst.HubPort, _connection, options: opts)

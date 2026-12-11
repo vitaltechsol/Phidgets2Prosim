@@ -74,8 +74,28 @@ namespace Phidgets2Prosim.Tests
         public void The_value_sent_to_ProSim_is_the_rounded_scaled_value()
         {
             Make();
+            var sent = Sent();
             Reading(0.5);                       // 127.5
-            Assert.True(_log.Any("scaled: 128 | Ref: system.analog.A_TEST"), _log.ToString());
+            Assert.Equal(new[] { 128 }, sent);
+        }
+
+        private List<int> Sent()
+        {
+            var sent = new List<int>();
+            _vi.ValueSent += sent.Add;
+            return sent;
+        }
+
+        [Fact]
+        public void A_reading_that_rounds_to_the_value_ProSim_has_is_not_sent_again()
+        {
+            Make(new[] { 0.0, 1.0 }, new[] { 0.0, 100.0 });
+            var sent = Sent();
+            R.Set(_vi, "_lastWritten", (int?)50);   // ProSim has 50
+            Reading(0.501);                         // 50.1 -> 50: not sent
+            Reading(0.503);                         // 50.3 -> 50: not sent
+            Reading(0.512);                         // 51.2 -> 51: sent
+            Assert.Equal(new[] { 51 }, sent);
         }
 
         [Fact]
@@ -84,16 +104,19 @@ namespace Phidgets2Prosim.Tests
         {
             // RoundUp uses Math.Round(x) which is banker's rounding: 2.5 -> 2, 0.5 -> 0, but 1.5 -> 2 and 3.5 -> 4.
             Make(new[] { 0.0, 10.0 }, new[] { 0.0, 10.0 });
+            var sent = Sent();
             Reading(2.5);
-            Assert.True(_log.Any("scaled: 3 |"), "2.5 was sent as something other than 3:\n" + _log);
+            Assert.Equal(new[] { 3 }, sent);
         }
 
         [Fact]
-        public void The_reading_and_scaled_value_are_logged_with_hub_port_and_channel()
+        public void Readings_are_not_logged_one_by_one()
         {
+            // A lever reports up to 20 readings a second and every log line is a disk write on the Phidget event thread
             Make();
             Reading(0.25);
-            Assert.True(_log.Any("~~> [-1] Ch 0: 0.25 | scaled: 64"), _log.ToString());
+            Reading(0.75);
+            Assert.False(_log.Any("~~>"), _log.ToString());
         }
 
         // ── ScaledValue event ─────────────────────────────────────────────────

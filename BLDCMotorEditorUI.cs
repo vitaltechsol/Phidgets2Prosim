@@ -1,7 +1,5 @@
 using System;
 using System.Collections.Generic;
-using System.Drawing;
-using System.Globalization;
 using System.Linq;
 using System.Windows.Forms;
 
@@ -83,30 +81,28 @@ namespace Phidgets2Prosim
             DcSection(grid, "Test (not saved)", "Run the motor with the values above; changes apply while it runs");
             sldBldcTestTarget = new SettingSlider(0, 254, 1, 127, showReset: false);
             SliderRow(grid, "Target", sldBldcTestTarget, "Stands in for the target ref (0–254): the motor follows it, using the current position from ProSim.");
-            btnBldcTest = new ModernButton(); TestButtonStyle.Apply(btnBldcTest);
-            lblBldcTestStatus = new Label { Text = "Stopped", ForeColor = Theme.Muted, Font = Theme.Small, UseMnemonic = false };
+            var btnBldcTest = new ModernButton();
+            var lblBldcTestStatus = new Label { Text = "Stopped", ForeColor = Theme.Muted, Font = Theme.Small, UseMnemonic = false };
             grid.AddTestRow(btnBldcTest, lblBldcTestStatus,
                 "Starts/stops the motor following the slider. Needs ProSim connected (the current position is its feedback). " +
                 "Acceleration, offset, direction and tuning apply live. It also stops when you switch motor or page.");
+            _bldcTest = new LiveTest(btnBldcTest, lblBldcTestStatus);
+            _bldcTest.Refresh += ShowBldcTestState;
+            _bldcTest.StopWhenHidden(grid, this);
 
             sldBldcTestTarget.ValueChanged += (s, e) =>
             {
-                if (_bldcTestSnapping || _bldcTestMotor == null) return;
+                if (_bldcTestMotor == null) return;
                 _bldcTestMoved = true;
                 _bldcTestMotor.SetTestTarget(sldBldcTestTarget.Value);
             };
-            btnBldcTest.Click += async (s, e) => { if (_bldcTestMotor == null) await StartBldcTest(); else StopBldcTest(); };
-            grid.VisibleChanged += (s, e) => { if (!grid.Visible) StopBldcTest(); };
-            FormClosing += (s, e) => StopBldcTest();
+            btnBldcTest.Click += async (s, e) => { if (_bldcTest.Running) StopBldcTest(); else await StartBldcTest(); };
             _prosim.Disconnected += () => { if (IsHandleCreated && !IsDisposed) BeginInvoke(new Action(StopBldcTest)); };
             // Live tweaking: every setting above goes to the running test straight away
             sldBldcAccel.ValueChanged += (s, e) => _bldcTestMotor?.SetAcceleration(sldBldcAccel.Value);
             sldBldcOffset.ValueChanged += (s, e) => { if (_bldcTestMotor != null) _bldcTestMotor.Offset = (int)sldBldcOffset.Value; };
             chkBldcReversed.CheckedChanged += (s, e) => { if (_bldcTestMotor != null) _bldcTestMotor.Reversed = chkBldcReversed.Checked; };
             _bldcTuning.Changed += (s, e) => _bldcTestMotor?.ApplyTuning(_bldcTuning.Read());
-
-            _bldcTestTimer = new Timer { Interval = 200 };
-            _bldcTestTimer.Tick += (s, e) => ShowBldcTestState();
 
             host.Controls.Add(grid);
             pnlAdvancedProperties_BLDCMotors = host;   // (the panel itself is shown / hidden by ShowEditorPanel)
@@ -136,18 +132,15 @@ namespace Phidgets2Prosim
         // Runs its own motor with the values on screen (the running one on that port lends its channel meanwhile). The
         // slider stands in for the target ref; the position comes from ProSim, as in the sim.
         private SettingSlider sldBldcTestTarget;
-        private Label lblBldcTestStatus;
-        private ModernButton btnBldcTest;
-        private Timer _bldcTestTimer;
-        private PhidgetsBLDCMotor _bldcTestMotor;
-        private PhidgetsBLDCMotor _bldcTestReleased;
-        private bool _bldcTestStarting, _bldcTestCancelled, _bldcTestMoved, _bldcTestSnapping;
-        private string _bldcTestHubText;
+        private LiveTest _bldcTest;
+        private PhidgetsBLDCMotor _bldcTestMotor;   // set while the test runs
+        private bool _bldcTestMoved;
+
+        private void StopBldcTest() => _bldcTest?.Stop();
 
         private async System.Threading.Tasks.Task StartBldcTest()
         {
-            if (_bldcTestStarting || _bldcTestMotor != null) return;
-            var hub = _hubs.GetAll().FirstOrDefault(h => HubText(h) == cboDeviceHub.Text);
+            var hub = SelectedHub();
             string refCurrent = txtBldcRefCurrentPos.Text.Trim();
             string problem =
                 hub == null ? "Select a Phidgets hub first." :
@@ -159,74 +152,33 @@ namespace Phidgets2Prosim
                 return;
             }
 
-            _bldcTestStarting = true;
-            _bldcTestCancelled = false;
-            btnBldcTest.Enabled = false;
-            SetBldcTestStatus("Connecting…", Theme.Warning);
             int port = (int)nudDeviceHubPort.Value;
-            var motor = new PhidgetsBLDCMotor(hub.Serial, port, _prosim.Connection, chkBldcReversed.Checked, (int)sldBldcOffset.Value,
-                null, refCurrent, null, sldBldcAccel.Value, _bldcTuning.Read());
-            motor.ErrorLog += DisplayErrorLog;
-            try
+            string hubText = HubText(hub);
+            _bldcTest.StillValid = () => cboDeviceHub.Text == hubText && (int)nudDeviceHubPort.Value == port;   // else: another motor
+            await _bldcTest.StartAsync(async undo =>
             {
-                if (motor.StartupError != null) throw new Exception(motor.StartupError);
-                motor.BeginTest();
-
                 // Free the channel: the running motor on this port (if any) lends it until the test stops
                 var live = _devices?.BLDCMotors.FirstOrDefault(m => m != null && m.Serial == hub.Serial && m.HubPort == port);
                 if (live != null)
                 {
-                    _bldcTestReleased = live;
                     await System.Threading.Tasks.Task.Run(() => live.Release());
+                    undo(live.Reacquire);
                 }
 
+                var motor = new PhidgetsBLDCMotor(hub.Serial, port, _prosim.Connection, chkBldcReversed.Checked, (int)sldBldcOffset.Value,
+                    null, refCurrent, null, sldBldcAccel.Value, _bldcTuning.Read());
+                motor.ErrorLog += DisplayErrorLog;
+                undo(() => { _bldcTestMotor = null; motor.Dispose(); });   // stops the motor, closes the channel, lets go of the refs
+                if (motor.StartupError != null) throw new Exception(motor.StartupError);
+
+                motor.BeginTest();
                 await motor.OpenAsync();
                 if (!motor.Attached) throw new Exception(motor.StartupError ?? "the motor did not answer");
-                if (_bldcTestCancelled) throw new OperationCanceledException();   // switched away while it was connecting
 
                 _bldcTestMotor = motor;
-                _bldcTestHubText = HubText(hub);
-                ShowBldcLimitsFor(hub.Serial, port, motor.ReadLimits());   // now the controller can say what it accepts
                 _bldcTestMoved = false;
-                TestButtonStyle.SetRunning(btnBldcTest, true);
-                _bldcTestTimer.Start();
-                ShowBldcTestState();
-            }
-            catch (Exception ex)
-            {
-                motor.Dispose();
-                ReconnectBldcLive();
-                if (ex is OperationCanceledException) SetBldcTestStatus("Stopped", Theme.Muted);
-                else SetBldcTestStatus("Could not open motor: " + ex.Message, Theme.Danger);
-            }
-            finally
-            {
-                _bldcTestStarting = false;
-                if (!btnBldcTest.IsDisposed) btnBldcTest.Enabled = true;
-            }
-        }
-
-        private void StopBldcTest()
-        {
-            if (_bldcTestStarting) _bldcTestCancelled = true;
-            _bldcTestTimer?.Stop();
-            var motor = _bldcTestMotor;
-            _bldcTestMotor = null;
-            motor?.Dispose();   // stops the motor and closes the channel
-            ReconnectBldcLive();
-            if (btnBldcTest != null && !btnBldcTest.IsDisposed)
-            {
-                TestButtonStyle.SetRunning(btnBldcTest, false);
-                if (motor != null) SetBldcTestStatus("Stopped", Theme.Muted);
-            }
-        }
-
-        // Hand the channel back to the running motor once the test is done
-        private void ReconnectBldcLive()
-        {
-            var live = _bldcTestReleased;
-            _bldcTestReleased = null;
-            live?.Reacquire();
+                ShowBldcLimitsFor(hub.Serial, port, motor.ReadLimits());   // now the controller can say what it accepts
+            });
         }
 
         // Several times a second while the test runs: where the motor is and what it is doing
@@ -234,31 +186,19 @@ namespace Phidgets2Prosim
         {
             var m = _bldcTestMotor;
             if (m == null) return;
-            // Another hub or port picked: the test was for the motor that was there
-            if (cboDeviceHub.Text != _bldcTestHubText || (int)nudDeviceHubPort.Value != m.HubPort) { StopBldcTest(); return; }
-            if (!m.Attached) { SetBldcTestStatus("Motor not attached (check its power supply)", Theme.Danger); return; }
+            if (!m.Attached) { _bldcTest.SetStatus("Motor not attached (check its power supply)", Theme.Danger); return; }
 
             double? pos = m.Position;
-            if (pos == null) { SetBldcTestStatus("Waiting for the current position from ProSim…", Theme.Warning); return; }
+            if (pos == null) { _bldcTest.SetStatus("Waiting for the current position from ProSim…", Theme.Warning); return; }
 
             if (!_bldcTestMoved)
             {
                 // Start the slider where the motor is, so the first move is a small one
-                int at = (int)Math.Round(pos.Value + m.Offset);
-                _bldcTestSnapping = true;
-                try { sldBldcTestTarget.Value = Math.Max(0, Math.Min(254, at)); }
-                finally { _bldcTestSnapping = false; }
-                SetBldcTestStatus($"Ready: move the slider · position {pos.Value:0.0}", Theme.Success);
+                sldBldcTestTarget.SetQuietly(Math.Max(0, Math.Min(254, Math.Round(pos.Value + m.Offset))));
+                _bldcTest.SetStatus($"Ready: move the slider · position {pos.Value:0.0}", Theme.Success);
                 return;
             }
-            SetBldcTestStatus($"Target {sldBldcTestTarget.Value:0} · position {pos.Value:0.0} · speed {m.Velocity * 100:0}%", Theme.Success);
-        }
-
-        private void SetBldcTestStatus(string text, Color color)
-        {
-            if (lblBldcTestStatus == null || lblBldcTestStatus.IsDisposed) return;
-            if (lblBldcTestStatus.Text != text) lblBldcTestStatus.Text = text;
-            lblBldcTestStatus.ForeColor = color;
+            _bldcTest.SetStatus($"Target {sldBldcTestTarget.Value:0} · position {pos.Value:0.0} · speed {m.Velocity * 100:0}%", Theme.Success);
         }
 
         // ── List / editor wiring ──────────────────────────────────────────────────
@@ -290,7 +230,7 @@ namespace Phidgets2Prosim
 
         private void NewBldcMotorEditor()
         {
-            var hubs = _hubs.GetAll();
+            var hubs = Hubs();
             ResetBldcMotorEditor();
             PopulateHubDropdown(cboDeviceHub, hubs);
             SetHubAndPortChannel(0, 0, 0, hubs);
@@ -322,7 +262,7 @@ namespace Phidgets2Prosim
         // ── Save ──────────────────────────────────────────────────────────────────
         private void SaveBldcMotor()
         {
-            var hub = _hubs.GetAll().FirstOrDefault(h => HubText(h) == cboDeviceHub.Text);
+            var hub = SelectedHub();
             if (hub == null)
             {
                 MessageBox.Show("Select a Phidgets hub for this motor.", "BL DC Motor", MessageBoxButtons.OK, MessageBoxIcon.Warning);

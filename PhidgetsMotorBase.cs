@@ -1,26 +1,13 @@
 ﻿using Phidget22;
-using Phidget22.Events;
 using System;
 using System.Diagnostics;
 using System.Threading;
 using System.Threading.Tasks;
-using static System.Windows.Forms.VisualStyles.VisualStyleElement.TrackBar;
 
 namespace Phidgets2Prosim
 {
     internal abstract class MotorBase : PhidgetDevice, IDisposable
     {
-        // ---- Phidgets Voltage Input (target feedback) ----
-        public int TargetVoltageInputHub { get; set; } = -1;
-        public int TargetVoltageInputPort { get; set; } = -1;
-        public int TargetVoltageInputChannel { get; set; } = -1;
-
-        /// <summary>Phidgets VoltageRatioInput.VoltageRatioChangeTrigger (ratio units). Typical: 0.0005 ~ 0.002</summary>
-        public double VoltageRatioChangeTrigger { get; set; } = 0.001;
-
-        /// <summary>If true, the incoming VoltageRatio will be transformed as 1 - ratio.</summary>
-        public bool InvertInput { get; set; } = false;
-
         /// <summary>Milliseconds between safety ticks that keep the loop responsive even if no input events fire.</summary>
         public int TickMsSafety { get; set; } = 25;
 
@@ -50,10 +37,6 @@ namespace Phidgets2Prosim
         /// <summary>Acceleration to apply to the concrete motor (if supported).</summary>
         public double Acceleration { get; set; } = 100;
 
-        /// <summary>Mapping from real-world target values to a normalized 0..1 scale to chase.</summary>
-        public double[] TargetPosMap { get; set; } = Array.Empty<double>();
-        public double[] TargetPosScaleMap { get; set; } = Array.Empty<double>();
-
         public PhidgetsVoltageInput VoltageInput;
 
         // Loop state
@@ -70,55 +53,6 @@ namespace Phidgets2Prosim
         private double _tgtSlewed = 0.0;
         private bool _tgtInit = false;
 
-        // ----- Exposed read-only state for subclasses / diagnostics -----
-        protected double CurrentSmoothed => _smoothedRatio;
-        protected double CurrentRaw => _rawRatio;
-        protected double CurrentVelCmd => _currentVelCmd;
-        protected bool InDeadband => _inDeadband;
-
-        protected double VelCmd
-        {
-            get => _currentVelCmd;
-            set
-            {
-                double vMax = Clamp01(Tuning.MaxVelocity ?? 1.0);
-                _currentVelCmd = Clamp(value, -vMax, +vMax);
-            }
-        }
-
-        protected int TickMs => Tuning.TickMs ?? 20;
-
-        // Expose MinVelocity as a protected convenience property in [0..1]
-        protected double MinVelocity => Clamp01(Tuning.MinVelocity ?? 0.0);
-
-        // Expose a proxy for the private velocity command so subclasses can reuse _velCmd
-        protected double _velCmd
-        {
-            get => _currentVelCmd;
-            set
-            {
-                // Clamp to [-MaxVelocity .. +MaxVelocity]
-                double vMax = Clamp01(Tuning.MaxVelocity ?? 1.0);
-                _currentVelCmd = Clamp(value, -vMax, +vMax);
-            }
-        }
-        protected bool _isSettled
-        {
-            get => _inDeadband;
-            set => _inDeadband = value;
-        }
-
-        protected double _integralState
-        {
-            get => _integral;
-            set => _integral = value;
-        }
-
-        protected double _lastError
-        {
-            get => _prevErr;
-            set => _prevErr = value;
-        }
         protected MotorBase(MotorTuningOptions options = null)
         {
             ApplyTuning(options);
@@ -417,83 +351,12 @@ namespace Phidgets2Prosim
         // ---- Mapping / Math helpers ----------------------------------------
 
         protected static double Clamp01(double v) => v < 0 ? 0 : (v > 1 ? 1 : v);
-        protected static double Clamp(double v, double lo, double hi) => v < lo ? lo : (v > hi ? v = hi : v);
+        protected static double Clamp(double v, double lo, double hi) => v < lo ? lo : (v > hi ? hi : v);
         protected static double Slew(double from, double to, double maxStep)
         {
             double d = to - from;
             if (Math.Abs(d) <= maxStep) return to;
             return from + Math.Sign(d) * maxStep;
-        }
-        protected static double SignKeep(double signSource, double mag) => (signSource >= 0) ? mag : -mag;
-
-        /// <summary>Shared low-pass filter helper (alpha in [0..1]).</summary>
-        protected double LowPass(double prev, double latest)
-        {
-            double alpha = Math.Max(0.0, Math.Min(1.0, Tuning.PositionFilterAlpha ?? 0.15));
-            return (alpha * latest) + ((1.0 - alpha) * prev);
-        }
-
-        /// <summary>Update _inDeadband using enter/exit hysteresis.</summary>
-        protected void UpdateHysteresis(double absError)
-        {
-            double enter = Math.Max(0.0, Tuning.DeadbandEnter ?? 0.01);
-            double exit = Math.Max(enter + 1e-6, Tuning.DeadbandExit ?? 0.015);
-
-            if (_inDeadband)
-            {
-                if (absError > exit) _inDeadband = false;
-            }
-            else
-            {
-                if (absError <= enter) _inDeadband = true;
-            }
-        }
-
-        /// <summary>
-        /// Nonlinear error→velocity with PID correction (sign from error).
-        /// Returns a velocity in [-MaxVelocity..+MaxVelocity].
-        /// </summary>
-        protected double VelocityFromError(double error, double dtSeconds)
-        {
-            double vMax = Clamp01(Tuning.MaxVelocity ?? 1.0);
-            double vMin = Clamp01(Tuning.MinVelocity ?? 0.0);
-            double vb = Math.Max(1e-6, Tuning.VelocityBand ?? 0.3);
-            double gamma = Math.Max(0.01, Tuning.CurveGamma ?? 1.0);
-
-            double sign = Math.Sign(error);
-            double absErr = Math.Abs(error);
-
-            // Base curve
-            double norm = Math.Min(1.0, absErr / vb);
-            double shaped = Math.Pow(norm, gamma);
-            double baseVel = _inDeadband ? 0.0 : shaped * vMax;
-            if (!_inDeadband && baseVel < vMin) baseVel = vMin;
-
-            // PID
-            double kp = Tuning.Kp ?? 0.0;
-            double ki = Tuning.Ki ?? 0.0;
-            double kd = Tuning.Kd ?? 0.0;
-            double iBand = Math.Max(0.0, Tuning.IOnBand ?? 0.15);
-            double iLim = Math.Max(0.0, Tuning.IntegralLimit ?? 0.5);
-
-            if (absErr <= iBand) _integral += error * dtSeconds;
-            else _integral *= 0.9;
-            _integral = Clamp(_integral, -iLim, iLim);
-
-            double deriv = dtSeconds > 0 ? (error - _prevErr) / dtSeconds : 0.0;
-            _prevErr = error;
-
-            double pid = (kp * error) + (ki * _integral) + (kd * deriv);
-
-            double vel = (baseVel + Math.Abs(pid)) * sign;
-            return Math.Max(-vMax, Math.Min(vMax, vel));
-        }
-
-        /// <summary>Slew limiter that uses Tuning.MaxVelStepPerTick.</summary>
-        protected double SlewTowards(double current, double desired)
-        {
-            double step = Math.Max(0.0, Tuning.MaxVelStepPerTick ?? 0.2);
-            return Slew(current, desired, step);
         }
     }
 

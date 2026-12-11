@@ -45,7 +45,7 @@ namespace Phidgets2Prosim
         private async System.Threading.Tasks.Task StartVoltagePreview()
         {
             if (_previewStarting || PreviewRunning) return;
-            var hub = _hubs.GetAll().FirstOrDefault(h => HubText(h) == cboDeviceHub.Text);
+            var hub = SelectedHub();
             if (hub == null)
             {
                 MessageBox.Show("Select a Phidgets hub first.", "Preview", MessageBoxButtons.OK, MessageBoxIcon.Warning);

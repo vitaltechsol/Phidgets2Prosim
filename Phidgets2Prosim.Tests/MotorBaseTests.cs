@@ -120,13 +120,13 @@ namespace Phidgets2Prosim.Tests
             await m.InitializeAsync();
 
             R.Call(m.VoltageInput, "UpdateValue", 1.0);      // scaled 10: the filter starts from the first reading
-            Assert.Equal(10.0, R.Get<double>(m, "CurrentSmoothed"), 9);
+            Assert.Equal(10.0, R.Get<double>(m, "_smoothedRatio"), 9);
             R.Call(m.VoltageInput, "UpdateValue", 1.0);      // same value: no change event -> no further smoothing
-            Assert.Equal(10.0, R.Get<double>(m, "CurrentSmoothed"), 9);
+            Assert.Equal(10.0, R.Get<double>(m, "_smoothedRatio"), 9);
             R.Call(m.VoltageInput, "UpdateValue", 0.5);      // scaled 5 -> 10 + 0.5*(5-10)
             R.Call(m.VoltageInput, "UpdateValue", 0.0);      // scaled 0 -> 7.5 + 0.5*(0-7.5)
-            Assert.Equal(3.75, R.Get<double>(m, "CurrentSmoothed"), 9);
-            Assert.Equal(0.0, R.Get<double>(m, "CurrentRaw"), 9);
+            Assert.Equal(3.75, R.Get<double>(m, "_smoothedRatio"), 9);
+            Assert.Equal(0.0, R.Get<double>(m, "_rawRatio"), 9);
         }
 
         // ── Control loop ──────────────────────────────────────────────────────
@@ -260,9 +260,9 @@ namespace Phidgets2Prosim.Tests
         [Trait("Category", "Regression")]
         public async Task A_deadband_exit_smaller_than_the_enter_does_not_make_the_motor_chatter()
         {
-            // config_sample.yaml ships "DeadbandEnter: 0.10 / DeadbandExit: 0.08". The loop uses both values as given, so a
-            // steady error of 0.09 flips "in band" / "out of band" every tick and the motor alternates stop / start.
-            // (The helper UpdateHysteresis guards against this with Math.Max(enter + eps, exit); the loop does not.)
+            // config_sample.yaml ships "DeadbandEnter: 0.10 / DeadbandExit: 0.08". Used as given, a steady error of 0.09
+            // would flip "in band" / "out of band" every tick and the motor would alternate stop / start.
+            // (The loop guards against this with Math.Max(enter + eps, exit).)
             var m = Fast(o => { o.DeadbandEnter = 0.10; o.DeadbandExit = 0.08; o.MinVelocity = 0.12; o.MaxVelocity = 0.45; });
             m.SetPosition(0.0);
             await m.OnTargetMoving(0.09);

@@ -26,7 +26,7 @@ namespace Phidgets2Prosim
 
         public void StateChangeOn(object sender, EventArgs e)
         {
-            DataRef dataRef = new DataRef(ProsimDataRef, 100, Connection);
+            var dataRef = WriteRef(ProsimDataRef);   // one per button, kept: not one per press
             try
             {
                 SendInfoLog($"--> Button Ref On: {ProsimDataRef} - inputValue: {InputValue}");
@@ -42,7 +42,7 @@ namespace Phidgets2Prosim
         }
         public void StateChangeOff(object sender, EventArgs e)
         {
-            DataRef dataRef = new DataRef(ProsimDataRef, 100, Connection);
+            var dataRef = WriteRef(ProsimDataRef);   // one per button, kept: not one per press
             try
             {
                 SendInfoLog($"--> Button Ref Off: {ProsimDataRef} - offInputValue {OffInputValue}");

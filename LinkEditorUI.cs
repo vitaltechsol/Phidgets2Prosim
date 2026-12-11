@@ -162,7 +162,7 @@ namespace Phidgets2Prosim
 
         private void SelectHub(ComboBox cbo, int serial)
         {
-            var hub = _hubs.GetAll().FirstOrDefault(h => h.Serial == serial);
+            var hub = Hubs().FirstOrDefault(h => h.Serial == serial);
             if (hub != null) cbo.Text = HubText(hub);
         }
 
@@ -176,7 +176,7 @@ namespace Phidgets2Prosim
 
         private void NewLinkEditor()
         {
-            var hubs = _hubs.GetAll();
+            var hubs = Hubs();
             ResetLinkEditor();
             PopulateHubDropdown(cboLinkInHub, hubs);
             PopulateHubDropdown(cboLinkOutHub, hubs);
@@ -186,7 +186,7 @@ namespace Phidgets2Prosim
 
         private void LoadLinkEditor(PhidgetsLinkInst l)
         {
-            var hubs = _hubs.GetAll();
+            var hubs = Hubs();
             ResetLinkEditor();
             PopulateHubDropdown(cboLinkInHub, hubs);
             PopulateHubDropdown(cboLinkOutHub, hubs);
@@ -216,7 +216,7 @@ namespace Phidgets2Prosim
         // Fills `l` from the form; returns false (with a message) when something is invalid
         private bool TryReadLinkEditor(PhidgetsLinkInst l)
         {
-            var hubs = _hubs.GetAll();
+            var hubs = Hubs();
             var inHub = hubs.FirstOrDefault(h => HubText(h) == cboLinkInHub.Text);
             var outHub = hubs.FirstOrDefault(h => HubText(h) == cboLinkOutHub.Text);
             if (inHub == null || outHub == null)
@@ -364,11 +364,6 @@ namespace Phidgets2Prosim
             foreach (var l in released) l.Reconnect();
         }
 
-        private void SetLinkTestStatus(string text, Color color)
-        {
-            if (lblLinkTestStatus == null || lblLinkTestStatus.IsDisposed) return;
-            lblLinkTestStatus.Text = text;
-            lblLinkTestStatus.ForeColor = color;
-        }
+        private void SetLinkTestStatus(string text, Color color) => LiveTest.SetStatus(lblLinkTestStatus, text, color);
     }
 }

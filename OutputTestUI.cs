@@ -29,7 +29,7 @@ namespace Phidgets2Prosim
         private async System.Threading.Tasks.Task StartOutputTest()
         {
             if (_outputTestStarting || _outputTest != null) return;
-            var hub = _hubs.GetAll().FirstOrDefault(h => HubText(h) == cboDeviceHub.Text);
+            var hub = SelectedHub();
             if (hub == null)
             {
                 MessageBox.Show("Select a Phidgets hub first.", "Test", MessageBoxButtons.OK, MessageBoxIcon.Warning);
@@ -104,11 +104,6 @@ namespace Phidgets2Prosim
             foreach (var o in released) o.Reconnect();
         }
 
-        private void SetOutputTestStatus(string text, Color color)
-        {
-            if (lblOutputTestStatus == null || lblOutputTestStatus.IsDisposed) return;
-            lblOutputTestStatus.Text = text;
-            lblOutputTestStatus.ForeColor = color;
-        }
+        private void SetOutputTestStatus(string text, Color color) => LiveTest.SetStatus(lblOutputTestStatus, text, color);
     }
 }

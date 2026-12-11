@@ -216,6 +216,35 @@ namespace Phidgets2Prosim
         public int Running { get; set; }
         /// <summary>The health of each mapping by its <see cref="StatusEntry.Key"/> (Failed wins when two share a key).</summary>
         public Dictionary<string, Health> HealthByKey { get; } = new Dictionary<string, Health>();
+
+        /// <summary>
+        /// Everything the dashboard shows, as one string: equal for two snapshots that would look the same, so the board
+        /// can skip redrawing when nothing changed (it is refreshed every second).
+        /// </summary>
+        public string Fingerprint()
+        {
+            var sb = new System.Text.StringBuilder();
+            sb.Append(Overall).Append('|').Append(Headline).Append('|').Append(Total).Append('/').Append(Running);
+            foreach (var d in Details) sb.Append('|').Append(d);
+            foreach (var c in Categories) Add(sb, c);
+            foreach (var h in Hubs)
+            {
+                sb.Append("|H").Append(h.Serial).Append(',').Append(h.Name).Append(',').Append(h.Health).Append(',').Append(h.StateText)
+                  .Append(',').Append(h.Hint).Append(',').Append(h.Total).Append(',').Append(h.Running).Append(',').Append(h.Checked);
+                foreach (var c in h.Categories) Add(sb, c);
+                foreach (var d in h.Drives) Add(sb, 'D', d);
+                foreach (var d in h.Problems) Add(sb, 'P', d);
+            }
+            return sb.ToString();
+        }
+
+        private static void Add(System.Text.StringBuilder sb, CategoryStatus c) =>
+            sb.Append("|C").Append(c.Category).Append(',').Append(c.Total).Append(',').Append(c.Running).Append(',').Append(c.Failed)
+              .Append(',').Append(c.Starting).Append(',').Append(c.Waiting).Append(',').Append(c.Health);
+
+        private static void Add(System.Text.StringBuilder sb, char kind, DeviceLine d) =>
+            sb.Append('|').Append(kind).Append(d.Category).Append(',').Append(d.Name).Append(',').Append(d.HubPort)
+              .Append(',').Append(d.Channel).Append(',').Append(d.Health);
     }
 
     /// <summary>

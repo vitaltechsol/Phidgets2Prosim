@@ -84,7 +84,6 @@
     <Compile Include="ConfigYaml.cs" />
     <Compile Include="Custom_TrimWheel.cs" />
     <Compile Include="Custom_ParkingBrake.cs" />
-    <Compile Include="DefaultIntput.cs" />
     <Compile Include="HubPortComboBox.cs">
       <SubType>Component</SubType>
     </Compile>
@@ -100,6 +99,7 @@
     <Compile Include="ModernInputs.cs" />
     <Compile Include="MotorTuningSliders.cs" />
     <Compile Include="ErrorBadgeState.cs" />
+    <Compile Include="LiveTest.cs" />
     <Compile Include="SettingSlider.cs">
       <SubType>UserControl</SubType>
     </Compile>

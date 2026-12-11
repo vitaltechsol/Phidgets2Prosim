@@ -40,10 +40,17 @@ namespace Phidgets2Prosim
 
         public void SetSnapshot(StatusSnapshot snapshot)
         {
+            // Called every second: measuring and drawing only when something it shows changed
+            string print = snapshot?.Fingerprint();
+            bool same = _snap != null && print == _fingerprint;
             _snap = snapshot;
+            _fingerprint = print;
+            if (same) return;
             UpdateHeight();
             Invalidate();
         }
+
+        private string _fingerprint;
 
         protected override void OnSizeChanged(EventArgs e)
         {

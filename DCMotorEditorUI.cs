@@ -180,18 +180,19 @@ namespace Phidgets2Prosim
             DcSection(grid, "Test (not saved)", "Run the motor manually using the values above");
             sldDcTestSpeed = new SettingSlider(-100, 100, 1, 30, showReset: false);
             SliderRow(grid, "Speed (%)", sldDcTestSpeed, "Negative = backward. Moves live while the test is running.");
-            btnDcTest = new ModernButton(); TestButtonStyle.Apply(btnDcTest);
-            lblDcTestStatus = new Label { Text = "Stopped", ForeColor = Theme.Muted, Font = Theme.Small, UseMnemonic = false };
+            var btnDcTest = new ModernButton();
+            var lblDcTestStatus = new Label { Text = "Stopped", ForeColor = Theme.Muted, Font = Theme.Small, UseMnemonic = false };
             grid.AddTestRow(btnDcTest, lblDcTestStatus, "Starts/stops the motor at the selected speed. Acceleration and current limit " +
                 "apply live. It also stops when you switch motor or page.");
+            _dcTest = new LiveTest(btnDcTest, lblDcTestStatus);
+            _dcTest.Refresh += ShowDcTestState;
+            _dcTest.StopWhenHidden(grid, this);
 
             sldDcTestSpeed.ValueChanged += (s, e) => ApplyDcTestVelocity();
             chkDcReversed.CheckedChanged += (s, e) => ApplyDcTestVelocity();
             sldDcAccel.ValueChanged += (s, e) => ApplyDcTestSetting(m => m.Acceleration = Math.Max(m.MinAcceleration, Math.Min(m.MaxAcceleration, sldDcAccel.Value)));
             sldDcCurrentLimit.ValueChanged += (s, e) => ApplyDcTestSetting(m => m.CurrentLimit = Math.Max(m.MinCurrentLimit, Math.Min(m.MaxCurrentLimit, sldDcCurrentLimit.Value)));
-            btnDcTest.Click += async (s, e) => { StopDcPositionTest(); if (_dcTestMotor == null) await StartDcTest(); else StopDcTest(); };
-            grid.VisibleChanged += (s, e) => { if (!grid.Visible) StopDcTest(); };
-            FormClosing += (s, e) => StopDcTest();
+            btnDcTest.Click += async (s, e) => { if (_dcTest.Running) StopDcTest(); else await StartDcTest(); };
 
             BuildDcPositionTest(grid);
 
@@ -264,35 +265,47 @@ namespace Phidgets2Prosim
         }
 
         // ── Manual test ───────────────────────────────────────────────────────────
+        // Runs the motor at the slider's speed (the running motor on that port lends its channel meanwhile)
         private SettingSlider sldDcTestSpeed;
-        private Label lblDcTestStatus;
-        private ModernButton btnDcTest;
-        private Phidget22.DCMotor _dcTestMotor;
-        private bool _dcTestStarting;
+        private LiveTest _dcTest;
+        private Phidget22.DCMotor _dcTestMotor;   // set while the test runs
+
+        private void StopDcTest() => _dcTest?.Stop();
 
         private async System.Threading.Tasks.Task StartDcTest()
         {
-            if (_dcTestStarting || _dcTestMotor != null) return;
-            var hub = _hubs.GetAll().FirstOrDefault(h => HubText(h) == cboDeviceHub.Text);
+            var hub = SelectedHub();
             if (hub == null)
             {
                 MessageBox.Show("Select a Phidgets hub first.", "Test", MessageBoxButtons.OK, MessageBoxIcon.Warning);
                 return;
             }
 
-            _dcTestStarting = true;
-            btnDcTest.Enabled = false;
-            SetDcTestStatus("Connecting…", Theme.Warning);
+            StopDcPositionTest();   // one test at a time
             int port = DcHubPort;
+            string hubText = HubText(hub);
             double accel = sldDcAccel.Value, limit = sldDcCurrentLimit.Value;
-            var motor = new Phidget22.DCMotor();
-            try
+            _dcTest.StillValid = () => cboDeviceHub.Text == hubText && DcHubPort == port;   // else: another motor
+            await _dcTest.StartAsync(async undo =>
             {
-                // Release the running instance (if any) so the channel is free for the test
+                // Free the channel: the running motor on this port (if any) lends it until the test stops. It is handed back
+                // in the background (opening waits up to 5 s for a motor that does not answer).
                 var live = _devices?.DCMotors.FirstOrDefault(m => m != null && m.Serial == hub.Serial && m.HubPort == port);
+                if (live != null)
+                {
+                    await System.Threading.Tasks.Task.Run(() => live.Disconnect());
+                    undo(() => System.Threading.Tasks.Task.Run(() => live.Reconnect()));
+                }
+
+                var motor = new Phidget22.DCMotor();
+                undo(() =>
+                {
+                    _dcTestMotor = null;
+                    try { motor.TargetVelocity = 0; } catch { }
+                    try { motor.Close(); } catch { }
+                });
                 await System.Threading.Tasks.Task.Run(() =>
                 {
-                    if (live != null) { live.Disconnect(); _dcTestReleased = live; }
                     motor.DeviceSerialNumber = hub.Serial;
                     motor.HubPort = port;
                     motor.Channel = 0;
@@ -302,21 +315,9 @@ namespace Phidgets2Prosim
                     motor.CurrentLimit = Math.Max(motor.MinCurrentLimit, Math.Min(motor.MaxCurrentLimit, limit));
                 });
                 _dcTestMotor = motor;
-                TestButtonStyle.SetRunning(btnDcTest, true);
                 ShowDcLimitsFor(hub.Serial, port, MotorLimits.Read(motor));   // now the controller can say what it accepts
                 ApplyDcTestVelocity();
-            }
-            catch (Exception ex)
-            {
-                try { motor.Close(); } catch { }
-                ReconnectDcLive();
-                SetDcTestStatus("Could not open motor: " + ex.Message, Theme.Danger);
-            }
-            finally
-            {
-                _dcTestStarting = false;
-                btnDcTest.Enabled = true;
-            }
+            });
         }
 
         private void ApplyDcTestVelocity()
@@ -327,9 +328,9 @@ namespace Phidgets2Prosim
                 double v = sldDcTestSpeed.Value / 100.0;
                 if (chkDcReversed.Checked) v = -v;
                 _dcTestMotor.TargetVelocity = v;
-                SetDcTestStatus($"Running at {sldDcTestSpeed.Value:0}%" + (chkDcReversed.Checked ? " (reversed)" : ""), Theme.Success);
+                ShowDcTestState();
             }
-            catch (Exception ex) { SetDcTestStatus("Error: " + ex.Message, Theme.Danger); }
+            catch (Exception ex) { _dcTest.SetStatus("Error: " + ex.Message, Theme.Danger); }
         }
 
         // Acceleration / current limit changed while the test runs: straight to the controller
@@ -337,41 +338,15 @@ namespace Phidgets2Prosim
         {
             if (_dcTestMotor == null) return;
             try { apply(_dcTestMotor); }
-            catch (Exception ex) { SetDcTestStatus("Error: " + ex.Message, Theme.Danger); }
+            catch (Exception ex) { _dcTest.SetStatus("Error: " + ex.Message, Theme.Danger); }
         }
 
-        private void StopDcTest()
+        private void ShowDcTestState()
         {
-            var motor = _dcTestMotor;
-            _dcTestMotor = null;
-            if (motor != null)
-            {
-                try { motor.TargetVelocity = 0; } catch { }
-                try { motor.Close(); } catch { }
-            }
-            ReconnectDcLive();
-            if (btnDcTest != null && !btnDcTest.IsDisposed)
-            {
-                TestButtonStyle.SetRunning(btnDcTest, false);
-                if (motor != null) SetDcTestStatus("Stopped", Theme.Muted);
-            }
-        }
-
-        private PhidgetsDCMotor _dcTestReleased;
-
-        // Hand the channel back to the running motor once the test is done
-        private void ReconnectDcLive()
-        {
-            var live = _dcTestReleased;
-            _dcTestReleased = null;
-            live?.Reconnect();
-        }
-
-        private void SetDcTestStatus(string text, Color color)
-        {
-            if (lblDcTestStatus == null || lblDcTestStatus.IsDisposed) return;
-            lblDcTestStatus.Text = text;
-            lblDcTestStatus.ForeColor = color;
+            var m = _dcTestMotor;
+            if (m == null) return;
+            if (!PhidgetDevice.IsAttached(m)) { _dcTest.SetStatus("Motor not attached (check its power supply)", Theme.Danger); return; }
+            _dcTest.SetStatus($"Running at {sldDcTestSpeed.Value:0}%" + (chkDcReversed.Checked ? " (reversed)" : ""), Theme.Success);
         }
 
         // ── List / editor wiring ──────────────────────────────────────────────────
@@ -458,7 +433,7 @@ namespace Phidgets2Prosim
 
         private void NewDcMotorEditor()
         {
-            var hubs = _hubs.GetAll();
+            var hubs = Hubs();
             ResetDcMotorEditor();
             PopulateHubDropdown(cboDeviceHub, hubs);
             SetHubAndPortChannel(0, 0, 0, hubs);
@@ -481,7 +456,7 @@ namespace Phidgets2Prosim
         private bool TryBuildDcMotorFromEditor(PhidgetsDCMotorInst existing, out PhidgetsDCMotorInst inst)
         {
             inst = null;
-            var hubs = _hubs.GetAll();
+            var hubs = Hubs();
             var hub = hubs.FirstOrDefault(h => HubText(h) == cboDeviceHub.Text);
             if (hub == null)
             {
