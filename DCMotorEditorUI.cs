@@ -24,12 +24,72 @@ namespace Phidgets2Prosim
         private FormGrid pnlDcGrid;
         private int DcHubPort => (int)nudDeviceHubPort.Value;
         private TextBox txtDcRefTarget, txtDcRefFwd, txtDcRefBwd;
-        private NumericUpDown nudDcAccel, nudDcCurrentLimit;
+        private SettingSlider sldDcAccel, sldDcCurrentLimit;
         private CheckBox chkDcReversed, chkDcFeedback;
         private HubPortComboBox nudDcViHubPort;
         private NumericUpDown nudDcViChannel;
         private TextBox txtDcViInPts, txtDcViOutPts, txtDcViMinChange;
-        private readonly Dictionary<string, TextBox> _dcTuning = new Dictionary<string, TextBox>();
+        private Label lblDcLimits;
+        private MotorTuningSliders _dcTuning;
+
+        private const double DcDefaultAcceleration = 50, DcDefaultCurrentLimit = 4;   // (what PhidgetsDCMotor uses for 0)
+
+        // The DC loop works in the units of the feedback's output points (e.g. 0–17): settings in position units are
+        // fractions of that span (OfSpan). Speeds are duty cycles: their hard limits come from the controller.
+        private static readonly MotorTuningSliders.Range[] DcTuningRanges =
+        {
+            new MotorTuningSliders.Range("MaxVelocity",         0.05,  1.0,  0.01,  0,     1),
+            new MotorTuningSliders.Range("MinVelocity",         0,     0.8,  0.01,  0,     1),
+            new MotorTuningSliders.Range("VelocityBand",        0,     1,    0.001, 0,     10000, ofSpan: true),
+            new MotorTuningSliders.Range("CurveGamma",          0.2,   3,    0.05,  0.05,  5),
+            new MotorTuningSliders.Range("MaxVelStepPerTick",   0.005, 1,    0.005, 0.001, 1),
+            new MotorTuningSliders.Range("SetpointSlewPerTick", 0,     0.2,  0.001, 0,     10000, ofSpan: true),
+            new MotorTuningSliders.Range("Kp",                  0,     1,    0.005, 0,     100),
+            new MotorTuningSliders.Range("Ki",                  0,     1,    0.005, 0,     100),
+            new MotorTuningSliders.Range("Kd",                  0,     0.5,  0.001, 0,     100),
+            new MotorTuningSliders.Range("IOnBand",             0,     0.5,  0.001, 0,     10000, ofSpan: true),
+            new MotorTuningSliders.Range("IntegralLimit",       0,     1,    0.01,  0,     1),
+            new MotorTuningSliders.Range("DeadbandEnter",       0,     0.1,  0.001, 0,     10000, ofSpan: true),
+            new MotorTuningSliders.Range("DeadbandExit",        0,     0.15, 0.001, 0,     10000, ofSpan: true),
+            new MotorTuningSliders.Range("PositionFilterAlpha", 0.01,  1,    0.01,  0.01,  1),
+            new MotorTuningSliders.Range("TickMs",              10,    100,  1,     5,     1000),
+        };
+
+        // Until the controller reports its own (the range the editor always offered)
+        private static readonly MotorLimits TypicalDcLimits = new MotorLimits
+        {
+            MinAcceleration = 0.1, MaxAcceleration = 100, MinVelocity = 0, MaxVelocity = 1, MinCurrentLimit = 0.1, MaxCurrentLimit = 20,
+        };
+
+        private void ShowDcLimitsFor(int serial, int port, MotorLimits read = null)
+        {
+            if (read == null)
+                read = _devices?.DCMotors.FirstOrDefault(m => m != null && m.Serial == serial && m.HubPort == port)?.ReadLimits();
+            ApplyDcLimits(MotorLimits.Remember(serial, port, read));
+        }
+
+        /// <summary>Fits acceleration, current limit and speed sliders to the controller (<paramref name="hw"/>; null = not known yet).</summary>
+        private void ApplyDcLimits(MotorLimits hw)
+        {
+            var l = hw ?? TypicalDcLimits;
+            ApplyAccelerationLimits(sldDcAccel, l);
+            double cMin = l.MinCurrentLimit ?? TypicalDcLimits.MinCurrentLimit.Value, cMax = Math.Max(cMin, l.MaxCurrentLimit ?? TypicalDcLimits.MaxCurrentLimit.Value);
+            sldDcCurrentLimit.SetLimits(cMin, cMax);
+            sldDcCurrentLimit.SetRange(cMin, cMax);
+            _dcTuning.SetVelocityLimits(l.MinVelocity, l.MaxVelocity);
+            lblDcLimits.Text = LimitsText(sldDcAccel, l, hw != null);
+        }
+
+        // Position settings follow the output points' span (0–1 without feedback)
+        private void UpdateDcPositionSpan()
+        {
+            double span = 1;
+            bool ok = TryParseDoubleList(txtDcViOutPts.Text, out var pts) && pts.Count >= 2;
+            if (chkDcFeedback.Checked && ok)
+                span = pts.Max() - pts.Min();
+            _dcTuning.SetPositionSpan(span);
+            UpdateDcPositionTestScale(ok ? pts : null);   // the position test's target uses the same scale
+        }
 
         [DllImport("user32.dll", CharSet = CharSet.Unicode)]
         private static extern IntPtr SendMessage(IntPtr hWnd, int msg, IntPtr wParam, string lParam);
@@ -80,13 +140,16 @@ namespace Phidgets2Prosim
 
             // Motor
             DcSection(grid, "Motor", "Electrical limits and direction");
-            nudDcAccel = DcNumber(1, 100, 0, 50);
-            DcRow(grid, "Acceleration", nudDcAccel, "How quickly the controller ramps speed up/down (1–100).");
-            nudDcCurrentLimit = DcNumber(0.1M, 20, 1, 4);
-            nudDcCurrentLimit.Increment = 0.5M;
-            DcRow(grid, "Current limit (A)", nudDcCurrentLimit, "Maximum motor current in amps.");
+            sldDcAccel = new SettingSlider(TypicalDcLimits.MinAcceleration, TypicalDcLimits.MaxAcceleration, 0.01, DcDefaultAcceleration,
+                TypicalDcLimits.MinAcceleration, TypicalDcLimits.MaxAcceleration, logarithmic: true);
+            SliderRow(grid, "Acceleration", sldDcAccel, "How quickly the controller ramps the speed up/down (duty cycle per second). " +
+                "The slider is logarithmic and spans what the controller accepts.");
+            sldDcCurrentLimit = new SettingSlider(TypicalDcLimits.MinCurrentLimit.Value, TypicalDcLimits.MaxCurrentLimit.Value, 0.1, DcDefaultCurrentLimit,
+                TypicalDcLimits.MinCurrentLimit, TypicalDcLimits.MaxCurrentLimit);
+            SliderRow(grid, "Current limit (A)", sldDcCurrentLimit, "Maximum motor current in amps, within what the controller accepts.");
             chkDcReversed = new CheckBox { Text = "Reverse motor direction" };
             DcRow(grid, null, chkDcReversed, "Flip the motor's rotation direction.");
+            lblDcLimits = grid.AddHint("");
 
             // Feedback
             DcSection(grid, "Position feedback", "Optional potentiometer / sensor on a Voltage Input");
@@ -104,36 +167,33 @@ namespace Phidgets2Prosim
             DcRow(grid, "Output points", txtDcViOutPts, "Position values matching each input point (e.g. 0,5,10).", full: true);
             DcRow(grid, "Min change", txtDcViMinChange, "Ignore sensor changes smaller than this.");
             var feedbackFields = new Control[] { nudDcViHubPort, nudDcViChannel, txtDcViInPts, txtDcViOutPts, txtDcViMinChange };
-            chkDcFeedback.CheckedChanged += (s, e) => { foreach (var c in feedbackFields) c.Enabled = chkDcFeedback.Checked; };
+            chkDcFeedback.CheckedChanged += (s, e) => { foreach (var c in feedbackFields) c.Enabled = chkDcFeedback.Checked; UpdateDcPositionSpan(); };
+            txtDcViOutPts.TextChanged += (s, e) => UpdateDcPositionSpan();
             foreach (var c in feedbackFields) c.Enabled = false;
 
-            // Tuning
-            _dcTuning.Clear();
-            foreach (var group in DcTuningLayout)
-            {
-                DcSection(grid, group.Section, "Leave a field empty to use the built-in default");
-                foreach (var f in group.Fields)
-                {
-                    var tb = new ModernTextBox();
-                    DcRow(grid, f.Label, tb, f.Tip);
-                    _dcTuning[f.Prop] = tb;
-                    tb.HandleCreated += (s, e) => SendMessage(tb.Handle, EM_SETCUEBANNER, (IntPtr)1, "default");
-                }
-            }
+            // Tuning: the settings in position units follow the span of the output points (the loop works in those units)
+            _dcTuning = new MotorTuningSliders(DcTuningRanges, MotorBase.DefaultTuning);
+            AddTuningSliders(grid, _dcTuning);
+            ApplyDcLimits(null);
 
             // Test
             DcSection(grid, "Test (not saved)", "Run the motor manually using the values above");
-            trkDcTestSpeed = new TrackBar { Minimum = -100, Maximum = 100, Value = 30, TickFrequency = 25, SmallChange = 5, LargeChange = 10 };
-            DcRow(grid, "Speed 30%", trkDcTestSpeed, "Negative = backward. Moves live while the test is running.");
+            sldDcTestSpeed = new SettingSlider(-100, 100, 1, 30, showReset: false);
+            SliderRow(grid, "Speed (%)", sldDcTestSpeed, "Negative = backward. Moves live while the test is running.");
             btnDcTest = new ModernButton(); TestButtonStyle.Apply(btnDcTest);
             lblDcTestStatus = new Label { Text = "Stopped", ForeColor = Theme.Muted, Font = Theme.Small, UseMnemonic = false };
-            grid.AddTestRow(btnDcTest, lblDcTestStatus, "Starts/stops the motor at the selected speed. It also stops when you switch motor or page.");
+            grid.AddTestRow(btnDcTest, lblDcTestStatus, "Starts/stops the motor at the selected speed. Acceleration and current limit " +
+                "apply live. It also stops when you switch motor or page.");
 
-            trkDcTestSpeed.ValueChanged += (s, e) => { grid.LabelOf(trkDcTestSpeed).Text = "Speed " + trkDcTestSpeed.Value + "%"; ApplyDcTestVelocity(); };
+            sldDcTestSpeed.ValueChanged += (s, e) => ApplyDcTestVelocity();
             chkDcReversed.CheckedChanged += (s, e) => ApplyDcTestVelocity();
-            btnDcTest.Click += async (s, e) => { if (_dcTestMotor == null) await StartDcTest(); else StopDcTest(); };
+            sldDcAccel.ValueChanged += (s, e) => ApplyDcTestSetting(m => m.Acceleration = Math.Max(m.MinAcceleration, Math.Min(m.MaxAcceleration, sldDcAccel.Value)));
+            sldDcCurrentLimit.ValueChanged += (s, e) => ApplyDcTestSetting(m => m.CurrentLimit = Math.Max(m.MinCurrentLimit, Math.Min(m.MaxCurrentLimit, sldDcCurrentLimit.Value)));
+            btnDcTest.Click += async (s, e) => { StopDcPositionTest(); if (_dcTestMotor == null) await StartDcTest(); else StopDcTest(); };
             grid.VisibleChanged += (s, e) => { if (!grid.Visible) StopDcTest(); };
             FormClosing += (s, e) => StopDcTest();
+
+            BuildDcPositionTest(grid);
 
             pnlDcGrid = grid;
             host.Controls.Add(grid);
@@ -145,6 +205,44 @@ namespace Phidgets2Prosim
         private static NumericUpDown DcNumber(decimal min, decimal max, int decimals, decimal value)
         {
             return new ModernNumeric { Minimum = min, Maximum = max, DecimalPlaces = decimals, Value = value };
+        }
+
+        // ── Tuning sliders (shared by the DC and BL DC motor editors) ─────────────
+
+        private void SliderRow(FormGrid grid, string label, SettingSlider slider, string tip)
+        {
+            DcRow(grid, label, slider, tip, full: true);
+            slider.SetToolTip(_tips, tip);
+        }
+
+        /// <summary>One slider per tuning setting of <paramref name="tuning"/>, grouped as in <see cref="DcTuningLayout"/>.</summary>
+        private void AddTuningSliders(FormGrid grid, MotorTuningSliders tuning)
+        {
+            foreach (var group in DcTuningLayout)
+            {
+                var fields = group.Fields.Where(f => tuning.Has(f.Prop)).ToArray();
+                if (fields.Length == 0) continue;
+                DcSection(grid, group.Section, "The mark on each slider is the built-in default; ↺ goes back to it");
+                foreach (var f in fields) SliderRow(grid, f.Label, tuning.Create(f.Prop), f.Tip);
+            }
+        }
+
+        /// <summary>Fits an acceleration slider (logarithmic) to what the controller accepts.</summary>
+        private static void ApplyAccelerationLimits(SettingSlider accel, MotorLimits l)
+        {
+            double min = Math.Max(0.001, l.MinAcceleration), max = Math.Max(min, l.MaxAcceleration);
+            accel.SetLimits(min, max);
+            accel.SetRange(min, max);
+        }
+
+        private static string LimitsText(SettingSlider accel, MotorLimits l, bool reported, string model = null)
+        {
+            string text = $"Controller limits: acceleration {accel.Format(accel.HardMin)}–{accel.Format(accel.HardMax)}, speed up to {l.MaxVelocity:0.##}";
+            if (l.MinCurrentLimit.HasValue && l.MaxCurrentLimit.HasValue)
+                text += $", current {l.MinCurrentLimit:0.##}–{l.MaxCurrentLimit:0.##} A";
+            return text + (reported ? " (reported by the controller)."
+                : model != null ? $" (typical {model} values: they are read from the controller once it is connected)."
+                : " (until the controller is connected and reports its own).");
         }
 
         // The editors share one grid (see FormGrid): sections group the fields, the subtitle becomes a tooltip
@@ -166,7 +264,7 @@ namespace Phidgets2Prosim
         }
 
         // ── Manual test ───────────────────────────────────────────────────────────
-        private TrackBar trkDcTestSpeed;
+        private SettingSlider sldDcTestSpeed;
         private Label lblDcTestStatus;
         private ModernButton btnDcTest;
         private Phidget22.DCMotor _dcTestMotor;
@@ -186,7 +284,7 @@ namespace Phidgets2Prosim
             btnDcTest.Enabled = false;
             SetDcTestStatus("Connecting…", Theme.Warning);
             int port = DcHubPort;
-            double accel = (double)nudDcAccel.Value, limit = (double)nudDcCurrentLimit.Value;
+            double accel = sldDcAccel.Value, limit = sldDcCurrentLimit.Value;
             var motor = new Phidget22.DCMotor();
             try
             {
@@ -205,6 +303,7 @@ namespace Phidgets2Prosim
                 });
                 _dcTestMotor = motor;
                 TestButtonStyle.SetRunning(btnDcTest, true);
+                ShowDcLimitsFor(hub.Serial, port, MotorLimits.Read(motor));   // now the controller can say what it accepts
                 ApplyDcTestVelocity();
             }
             catch (Exception ex)
@@ -225,11 +324,19 @@ namespace Phidgets2Prosim
             if (_dcTestMotor == null) return;
             try
             {
-                double v = trkDcTestSpeed.Value / 100.0;
+                double v = sldDcTestSpeed.Value / 100.0;
                 if (chkDcReversed.Checked) v = -v;
                 _dcTestMotor.TargetVelocity = v;
-                SetDcTestStatus($"Running at {trkDcTestSpeed.Value}%" + (chkDcReversed.Checked ? " (reversed)" : ""), Theme.Success);
+                SetDcTestStatus($"Running at {sldDcTestSpeed.Value:0}%" + (chkDcReversed.Checked ? " (reversed)" : ""), Theme.Success);
             }
+            catch (Exception ex) { SetDcTestStatus("Error: " + ex.Message, Theme.Danger); }
+        }
+
+        // Acceleration / current limit changed while the test runs: straight to the controller
+        private void ApplyDcTestSetting(Action<Phidget22.DCMotor> apply)
+        {
+            if (_dcTestMotor == null) return;
+            try { apply(_dcTestMotor); }
             catch (Exception ex) { SetDcTestStatus("Error: " + ex.Message, Theme.Danger); }
         }
 
@@ -290,8 +397,6 @@ namespace Phidgets2Prosim
             if (pnlAdvancedProperties_DCMotors == null) return;
             StopDcTest();
             txtDcRefTarget.Text = txtDcRefFwd.Text = txtDcRefBwd.Text = "";
-            nudDcAccel.Value = 50;
-            nudDcCurrentLimit.Value = 4;
             chkDcReversed.Checked = false;
             chkDcFeedback.Checked = false;
             nudDcViHubPort.Value = 0;
@@ -299,9 +404,18 @@ namespace Phidgets2Prosim
             txtDcViInPts.Text = "";
             txtDcViOutPts.Text = "";
             txtDcViMinChange.Text = "0.005";
-            foreach (var tb in _dcTuning.Values) tb.Text = "";
+            ResetDcSliders();
             pnlDcGrid.Visible = false;
             pnlAdvancedProperties_DCMotors.Visible = false;
+        }
+
+        // Every slider back to its default and usual limits (a value loaded earlier may have widened them)
+        private void ResetDcSliders()
+        {
+            _dcTuning.Reset();
+            ApplyDcLimits(null);
+            sldDcAccel.Value = sldDcAccel.Default;
+            sldDcCurrentLimit.Value = sldDcCurrentLimit.Default;
         }
 
         private void LoadDcMotorEditor(PhidgetsDCMotorInst m, List<PhidgetsHubInst> hubs)
@@ -311,8 +425,6 @@ namespace Phidgets2Prosim
             txtDcRefTarget.Text = m.RefTargetPos ?? "";
             txtDcRefFwd.Text = m.prosimDataRefFwd ?? "";
             txtDcRefBwd.Text = m.prosimDataRefBwd ?? "";
-            nudDcAccel.Value = (decimal)Math.Min(100, Math.Max(1, m.Acceleration > 0 ? m.Acceleration : 50));
-            nudDcCurrentLimit.Value = (decimal)Math.Min(20, Math.Max(0.1, m.CurrentLimit > 0 ? m.CurrentLimit : 4));
             chkDcReversed.Checked = m.Reversed;
 
             var vi = m.VoltageInput;
@@ -326,12 +438,12 @@ namespace Phidgets2Prosim
                 txtDcViMinChange.Text = vi.MinChangeTriggerValue.ToString(CultureInfo.InvariantCulture);
             }
 
-            var opts = m.Options ?? new MotorTuningOptions();
-            foreach (var kv in _dcTuning)
-            {
-                var val = typeof(MotorTuningOptions).GetProperty(kv.Key)?.GetValue(opts);
-                kv.Value.Text = val == null ? "" : Convert.ToString(val, CultureInfo.InvariantCulture);
-            }
+            ResetDcSliders();
+            UpdateDcPositionSpan();   // (the output points above set the span of the position sliders)
+            _dcTuning.Load(m.Options);
+            ShowDcLimitsFor(m.Serial, m.HubPort);   // the controller's own limits when it is running (or was seen)
+            MotorTuningSliders.LoadValue(sldDcAccel, m.Acceleration > 0 ? m.Acceleration : DcDefaultAcceleration);
+            MotorTuningSliders.LoadValue(sldDcCurrentLimit, m.CurrentLimit > 0 ? m.CurrentLimit : DcDefaultCurrentLimit);
 
             lblCardItemTitle.Text = "Edit DC Motor";
             ShowDcMotorPanel();
@@ -377,25 +489,8 @@ namespace Phidgets2Prosim
                 return false;
             }
 
-            // Tuning options (blank = default)
-            var opts = new MotorTuningOptions();
-            foreach (var kv in _dcTuning)
-            {
-                string txt = kv.Value.Text.Trim();
-                if (txt == "") continue;
-                var prop = typeof(MotorTuningOptions).GetProperty(kv.Key);
-                bool isInt = prop.PropertyType == typeof(int?);
-                if (isInt && int.TryParse(txt, NumberStyles.Integer, CultureInfo.InvariantCulture, out int iv))
-                    prop.SetValue(opts, iv);
-                else if (!isInt && double.TryParse(txt, NumberStyles.Float, CultureInfo.InvariantCulture, out double dv))
-                    prop.SetValue(opts, dv);
-                else
-                {
-                    MessageBox.Show($"'{txt}' is not a valid number for \"{kv.Key}\".", "DC Motor", MessageBoxButtons.OK, MessageBoxIcon.Warning);
-                    kv.Value.Focus();
-                    return false;
-                }
-            }
+            // Tuning options (values left at the default are not written)
+            var opts = _dcTuning.Read();
 
             PhidgetsVoltageInputInst vi = null;
             if (chkDcFeedback.Checked)
@@ -430,8 +525,8 @@ namespace Phidgets2Prosim
                 RefTargetPos = txtDcRefTarget.Text.Trim(),
                 prosimDataRefFwd = txtDcRefFwd.Text.Trim(),
                 prosimDataRefBwd = txtDcRefBwd.Text.Trim(),
-                Acceleration = (double)nudDcAccel.Value,
-                CurrentLimit = (double)nudDcCurrentLimit.Value,
+                Acceleration = sldDcAccel.Value,
+                CurrentLimit = sldDcCurrentLimit.Value,
                 Reversed = chkDcReversed.Checked,
                 VoltageInput = vi,
                 Options = opts,

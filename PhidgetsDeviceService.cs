@@ -391,21 +391,7 @@ namespace Phidgets2Prosim
             {
                 try
                 {
-                    var opts = new MotorTuningOptions
-                    {
-                        MaxVelocity       = inst.Options.MaxVelocity,
-                        MinVelocity       = inst.Options.MinVelocity,
-                        VelocityBand      = inst.Options.VelocityBand,
-                        CurveGamma        = inst.Options.CurveGamma,
-                        DeadbandEnter     = inst.Options.DeadbandEnter,
-                        DeadbandExit      = inst.Options.DeadbandExit,
-                        MaxVelStepPerTick = inst.Options.MaxVelStepPerTick,
-                        Kp                = inst.Options.Kp,
-                        Ki                = inst.Options.Ki,
-                        Kd                = inst.Options.Kd,
-                        IOnBand           = inst.Options.IOnBand,
-                        IntegralLimit     = inst.Options.IntegralLimit,
-                    };
+                    var opts = inst.Options;   // every tuning value; the ones left empty get the built-in defaults
                     BLDCMotors[idx] = new PhidgetsBLDCMotor(
                         inst.Serial, inst.HubPort, _connection,
                         inst.Reversed, inst.Offset,

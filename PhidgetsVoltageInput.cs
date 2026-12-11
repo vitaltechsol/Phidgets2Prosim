@@ -67,6 +67,9 @@ namespace Phidgets2Prosim
         private bool _loggedBadPoints;
         private readonly DataRef _dataRef;
 
+        /// <summary>True once a reading came in (<see cref="ScaledValue"/> starts at 0 before that).</summary>
+        public bool HasValue { get; private set; }
+
         public double ScaledValue
         {
             get => _scaledValue;
@@ -174,6 +177,7 @@ namespace Phidgets2Prosim
                 }
                 return;
             }
+            HasValue = true;
             ScaledValue = interpolated;
 
             var valueScaled = RoundUp ? Convert.ToInt32(Math.Round(interpolated, MidpointRounding.AwayFromZero)) : interpolated;

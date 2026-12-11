@@ -119,13 +119,13 @@ namespace Phidgets2Prosim.Tests
                 new[] { 0.0, 1.0 }, new[] { 0.0, 10.0 }, InterpolationMode.Linear));
             await m.InitializeAsync();
 
-            R.Call(m.VoltageInput, "UpdateValue", 1.0);      // scaled 10
-            Assert.Equal(5.0, R.Get<double>(m, "CurrentSmoothed"), 9);
+            R.Call(m.VoltageInput, "UpdateValue", 1.0);      // scaled 10: the filter starts from the first reading
+            Assert.Equal(10.0, R.Get<double>(m, "CurrentSmoothed"), 9);
             R.Call(m.VoltageInput, "UpdateValue", 1.0);      // same value: no change event -> no further smoothing
-            Assert.Equal(5.0, R.Get<double>(m, "CurrentSmoothed"), 9);
-            R.Call(m.VoltageInput, "UpdateValue", 0.5);      // scaled 5 -> 5 + 0.5*(5-5)
-            R.Call(m.VoltageInput, "UpdateValue", 0.0);      // scaled 0 -> 5 + 0.5*(0-5)
-            Assert.Equal(2.5, R.Get<double>(m, "CurrentSmoothed"), 9);
+            Assert.Equal(10.0, R.Get<double>(m, "CurrentSmoothed"), 9);
+            R.Call(m.VoltageInput, "UpdateValue", 0.5);      // scaled 5 -> 10 + 0.5*(5-10)
+            R.Call(m.VoltageInput, "UpdateValue", 0.0);      // scaled 0 -> 7.5 + 0.5*(0-7.5)
+            Assert.Equal(3.75, R.Get<double>(m, "CurrentSmoothed"), 9);
             Assert.Equal(0.0, R.Get<double>(m, "CurrentRaw"), 9);
         }
 

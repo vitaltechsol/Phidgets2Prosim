@@ -124,6 +124,30 @@ namespace Phidgets2Prosim
             _motor.TargetBrakingStrength = TargetBrakingStrength;
         }
 
+        /// <summary>The controller's limits from Phidget22, or null while it is not attached.</summary>
+        public MotorLimits ReadLimits() => MotorLimits.Read(_motor);
+
+        /// <summary>True while the motor channel is attached.</summary>
+        public bool MotorAttached => IsAttached(_motor);
+
+        /// <summary>Sets the acceleration (kept within what the controller accepts); also re-applied when it re-attaches.</summary>
+        public void SetAcceleration(double acceleration)
+        {
+            Acceleration = acceleration;
+            if (!IsAttached(_motor)) return;
+            try { _motor.Acceleration = Math.Max(_motor.MinAcceleration, Math.Min(_motor.MaxAcceleration, acceleration)); }
+            catch (Exception ex) { SendErrorLog($"DC motor {Serial} port {HubPort}: could not set the acceleration: {ex.Message}"); }
+        }
+
+        /// <summary>Sets the current limit in amps (kept within what the controller accepts).</summary>
+        public void SetCurrentLimit(double amps)
+        {
+            CurrentLimit = amps;
+            if (!IsAttached(_motor)) return;
+            try { _motor.CurrentLimit = Math.Max(_motor.MinCurrentLimit, Math.Min(_motor.MaxCurrentLimit, amps)); }
+            catch (Exception ex) { SendErrorLog($"DC motor {Serial} port {HubPort}: could not set the current limit: {ex.Message}"); }
+        }
+
         /// <summary>Stops and closes the channel so another handle (e.g. the editor test) can open it.</summary>
         public void Disconnect()
         {

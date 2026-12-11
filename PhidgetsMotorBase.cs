@@ -25,7 +25,10 @@ namespace Phidgets2Prosim
         public int TickMsSafety { get; set; } = 25;
 
         /// <summary>Optional tuning knobs.</summary>
-        public MotorTuningOptions Tuning { get; set; } = new MotorTuningOptions
+        public MotorTuningOptions Tuning { get; set; } = DefaultTuning;
+
+        /// <summary>The built-in tuning (a fresh copy): what a config leaves out. Positions are in the feedback's output units.</summary>
+        public static MotorTuningOptions DefaultTuning => new MotorTuningOptions
         {
             MaxVelocity = 0.7,
             MinVelocity = 0.4,          // helps overcome static friction near target
@@ -121,25 +124,37 @@ namespace Phidgets2Prosim
             ApplyTuning(options);
         }
 
-        protected void ApplyTuning(MotorTuningOptions options)
+        protected void ApplyTuning(MotorTuningOptions options) => Merge(Tuning, options);
+
+        /// <summary>
+        /// Replaces the tuning: <paramref name="options"/> over the built-in defaults (a null value is the default, so a
+        /// setting put back to its default in the editor test goes back). The chase loop picks it up on its next tick.
+        /// </summary>
+        public void SetTuning(MotorTuningOptions options)
+        {
+            var t = DefaultTuning;
+            Merge(t, options);
+            Tuning = t;
+        }
+
+        private static void Merge(MotorTuningOptions into, MotorTuningOptions options)
         {
             if (options == null) return;
-            if (options.MaxVelocity.HasValue) Tuning.MaxVelocity = options.MaxVelocity.Value;
-            if (options.MinVelocity.HasValue) Tuning.MinVelocity = options.MinVelocity.Value;
-            if (options.VelocityBand.HasValue) Tuning.VelocityBand = options.VelocityBand.Value;
-            if (options.CurveGamma.HasValue) Tuning.CurveGamma = options.CurveGamma.Value;
-            if (options.DeadbandEnter.HasValue) Tuning.DeadbandEnter = options.DeadbandEnter.Value;
-            if (options.DeadbandExit.HasValue) Tuning.DeadbandExit = options.DeadbandExit.Value;
-            if (options.MaxVelStepPerTick.HasValue) Tuning.MaxVelStepPerTick = options.MaxVelStepPerTick.Value;
-            if (options.Kp.HasValue) Tuning.Kp = options.Kp.Value;
-            if (options.Ki.HasValue) Tuning.Ki = options.Ki.Value;
-            if (options.Kd.HasValue) Tuning.Kd = options.Kd.Value;
-            if (options.IOnBand.HasValue) Tuning.IOnBand = options.IOnBand.Value;
-            if (options.IntegralLimit.HasValue) Tuning.IntegralLimit = options.IntegralLimit.Value;
-            if (options.PositionFilterAlpha.HasValue) Tuning.PositionFilterAlpha = options.PositionFilterAlpha.Value;
-            if (options.TickMs.HasValue) Tuning.TickMs = options.TickMs.Value;
-            if (options.SetpointSlewPerTick.HasValue) Tuning.SetpointSlewPerTick = options.SetpointSlewPerTick.Value;
-
+            if (options.MaxVelocity.HasValue) into.MaxVelocity = options.MaxVelocity.Value;
+            if (options.MinVelocity.HasValue) into.MinVelocity = options.MinVelocity.Value;
+            if (options.VelocityBand.HasValue) into.VelocityBand = options.VelocityBand.Value;
+            if (options.CurveGamma.HasValue) into.CurveGamma = options.CurveGamma.Value;
+            if (options.DeadbandEnter.HasValue) into.DeadbandEnter = options.DeadbandEnter.Value;
+            if (options.DeadbandExit.HasValue) into.DeadbandExit = options.DeadbandExit.Value;
+            if (options.MaxVelStepPerTick.HasValue) into.MaxVelStepPerTick = options.MaxVelStepPerTick.Value;
+            if (options.Kp.HasValue) into.Kp = options.Kp.Value;
+            if (options.Ki.HasValue) into.Ki = options.Ki.Value;
+            if (options.Kd.HasValue) into.Kd = options.Kd.Value;
+            if (options.IOnBand.HasValue) into.IOnBand = options.IOnBand.Value;
+            if (options.IntegralLimit.HasValue) into.IntegralLimit = options.IntegralLimit.Value;
+            if (options.PositionFilterAlpha.HasValue) into.PositionFilterAlpha = options.PositionFilterAlpha.Value;
+            if (options.TickMs.HasValue) into.TickMs = options.TickMs.Value;
+            if (options.SetpointSlewPerTick.HasValue) into.SetpointSlewPerTick = options.SetpointSlewPerTick.Value;
         }
 
         // ---- Lifecycle ------------------------------------------------------
@@ -160,10 +175,41 @@ namespace Phidgets2Prosim
             // Debug.WriteLine($"[VIN] ScaledValueChanged: {obj}");
             // Treat 'obj' as engineering units (e.g., 0..17) coming from your mapping
             var alpha = Tuning.PositionFilterAlpha ?? 0.15;
-            _rawRatio = obj;
-            _smoothedRatio = _smoothedRatio + alpha * (obj - _smoothedRatio);
+            lock (_lock)
+            {
+                _rawRatio = obj;
+                // The filter starts from the first reading, not from 0 (which would read as a big error at first)
+                _smoothedRatio = _hasPosition ? _smoothedRatio + alpha * (obj - _smoothedRatio) : obj;
+                _hasPosition = true;
+            }
             // Debug.WriteLine($"[VIN] scaled={obj:F4} smoothed={_smoothedRatio:F4}");
         }
+
+        private bool _hasPosition;
+
+        /// <summary>
+        /// True once the position sensor reported (or there is none). Until then the chase loop holds still: it has no idea
+        /// where the motor is.
+        /// </summary>
+        protected bool HasPosition
+        {
+            get
+            {
+                if (VoltageInput == null) return true;
+                lock (_lock)
+                {
+                    // A first reading equal to the starting value raises no change event: take it from the sensor
+                    if (!_hasPosition && VoltageInput.HasValue) { _rawRatio = _smoothedRatio = VoltageInput.ScaledValue; _hasPosition = true; }
+                    return _hasPosition;
+                }
+            }
+        }
+
+        /// <summary>The filtered position from the sensor (output-point units); null until it reported.</summary>
+        public double? Position => VoltageInput != null && HasPosition ? _smoothedRatio : (double?)null;
+
+        /// <summary>The velocity the chase loop is commanding (-1..1).</summary>
+        public double Velocity => _currentVelCmd;
 
         public virtual void Dispose()
         {
@@ -208,20 +254,6 @@ namespace Phidgets2Prosim
 
         private async Task RunChaseLoopAsync(CancellationToken ct)
         {
-            var tickMs = Tuning.TickMs ?? 20;
-            var kp = Tuning.Kp ?? 0.0;
-            var ki = Tuning.Ki ?? 0.0;
-            var kd = Tuning.Kd ?? 0.0;
-            var velBand = Tuning.VelocityBand ?? 0.3;
-            var dbEnter = Tuning.DeadbandEnter ?? 0.01;
-            var dbExit = Math.Max(dbEnter + 1e-6, Tuning.DeadbandExit ?? 0.015);   // exit below enter would flip-flop around a constant error (the sample config had 0.10 / 0.08)
-            var maxStep = Tuning.MaxVelStepPerTick ?? 0.2;
-            var vMax = Clamp01(Tuning.MaxVelocity ?? 1.0);
-            var vMin = Clamp01(Tuning.MinVelocity ?? 0.0);
-            var gamma = Math.Max(0.1, Tuning.CurveGamma ?? 1.0);
-            var iLimit = Tuning.IntegralLimit ?? 0.5;
-            var iOnBand = Tuning.IOnBand ?? 0.15;
-
             _integral = 0.0;
             _prevErr = 0.0;
 
@@ -232,9 +264,32 @@ namespace Phidgets2Prosim
             {
                 while (!ct.IsCancellationRequested)
                 {
+                    // Read every tick, so a change (the editor test) applies straight away
+                    var tuning = Tuning;
+                    var tickMs = tuning.TickMs ?? 20;
+                    var kp = tuning.Kp ?? 0.0;
+                    var ki = tuning.Ki ?? 0.0;
+                    var kd = tuning.Kd ?? 0.0;
+                    var velBand = tuning.VelocityBand ?? 0.3;
+                    var dbEnter = tuning.DeadbandEnter ?? 0.01;
+                    var dbExit = Math.Max(dbEnter + 1e-6, tuning.DeadbandExit ?? 0.015);   // exit below enter would flip-flop around a constant error (the sample config had 0.10 / 0.08)
+                    var maxStep = tuning.MaxVelStepPerTick ?? 0.2;
+                    var vMax = Clamp01(tuning.MaxVelocity ?? 1.0);
+                    var vMin = Clamp01(tuning.MinVelocity ?? 0.0);
+                    var gamma = Math.Max(0.1, tuning.CurveGamma ?? 1.0);
+                    var iLimit = tuning.IntegralLimit ?? 0.5;
+                    var iOnBand = tuning.IOnBand ?? 0.15;
+
                     long ts = sw.ElapsedMilliseconds;
                     double dt = Math.Max(1e-3, (ts - lastTs) / 1000.0); // seconds
                     lastTs = ts;
+
+                    // No reading from the position sensor yet: hold still (it would chase from 0)
+                    if (!HasPosition)
+                    {
+                        await Task.Delay(Math.Max(1, Math.Min(tickMs, TickMsSafety)), ct);
+                        continue;
+                    }
 
                     double target, pos;
                     lock (_lock)

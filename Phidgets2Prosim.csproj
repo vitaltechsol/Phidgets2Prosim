@@ -98,7 +98,11 @@
       <SubType>Component</SubType>
     </Compile>
     <Compile Include="ModernInputs.cs" />
+    <Compile Include="MotorTuningSliders.cs" />
     <Compile Include="ErrorBadgeState.cs" />
+    <Compile Include="SettingSlider.cs">
+      <SubType>UserControl</SubType>
+    </Compile>
     <Compile Include="TaskbarBadge.cs" />
     <Compile Include="UiLog.cs" />
     <Compile Include="MultiInputEditorUI.cs">
@@ -109,6 +113,9 @@
     </Compile>
     <Compile Include="ConfigInstances.cs" />
     <Compile Include="DCMotorEditorUI.cs" />
+    <Compile Include="DCMotorPositionTestUI.cs">
+      <SubType>Form</SubType>
+    </Compile>
     <Compile Include="BLDCMotorEditorUI.cs">
       <SubType>Form</SubType>
     </Compile>
