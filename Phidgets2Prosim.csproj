@@ -98,6 +98,8 @@
       <SubType>Component</SubType>
     </Compile>
     <Compile Include="ModernInputs.cs" />
+    <Compile Include="ErrorBadgeState.cs" />
+    <Compile Include="TaskbarBadge.cs" />
     <Compile Include="UiLog.cs" />
     <Compile Include="MultiInputEditorUI.cs">
       <SubType>Form</SubType>

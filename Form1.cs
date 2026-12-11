@@ -32,6 +32,8 @@
         private bool _isScanningHubs = false;
         private object _currentEditingDeviceTag = null;
         private readonly UiLog _log = new UiLog();   // created first: services log into it before the controls exist
+        private TaskbarBadge _badge;
+        private readonly ErrorBadgeState _badgeState = new ErrorBadgeState();
         private readonly HubPresenceMonitor _hubMonitor = new HubPresenceMonitor();
         private readonly Timer _statusTimer = new Timer { Interval = 1000 };
         private Config _statusCfg;                      // config.yaml as last read for the status board
@@ -95,6 +97,7 @@
             // Dashboard: Status is the default tab, the console log sits behind the second one
             btnTabStatus.Click += (s, e) => ShowDashboardTab(false);
             btnTabLog.Click    += (s, e) => ShowDashboardTab(true);
+            _badge = new TaskbarBadge(this);   // red dot on the taskbar button while the log has unseen errors
             _log.UnseenErrorsChanged += UpdateLogTabText;
             statusBoard.Navigate += OnStatusBoardNavigate;
             _hubMonitor.ErrorLog += DisplayErrorLog;
@@ -330,6 +333,7 @@
         private void UpdateLogTabText()
         {
             int n = _log.UnseenErrors;
+            _badge?.Show(_badgeState.OnLogErrors(n));   // a new error sets it; clearing / acknowledging the log clears it
             string text = n > 0 ? $"Console log ({(n > 99 ? "99+" : n.ToString())})" : "Console log";
             if (btnTabLog.Text == text) return;
             btnTabLog.Text = text;
@@ -352,7 +356,6 @@
         {
             if (IsDisposed) return;
             if (InvokeRequired) { BeginInvoke(new Action(RefreshStatusBoard)); return; }
-            if (!pnlPageDashboard.Visible || !pnlStatusView.Visible) return;
 
             try
             {
@@ -363,14 +366,19 @@
                     _statusCfgStamp = stamp;
                 }
 
+                // Evaluated on every tick, also when another page is shown: the taskbar badge follows it
                 bool watching = _hubMonitor.StartedAt.HasValue;
-                statusBoard.SetSnapshot(StatusBuilder.Build(
+                var snapshot = StatusBuilder.Build(
                     _devices.GetStatusEntries(_statusCfg),
                     _statusCfg?.PhidgetsHubsInstances,
                     watching ? (Func<int, bool>)_hubMonitor.IsPresent : null,
                     _hubMonitor.StartedAt,
                     _prosim.IsConnected,
-                    DateTime.Now));
+                    DateTime.Now);
+                _badge?.Show(_badgeState.OnStatus(snapshot.Overall == Health.Failed));
+
+                if (pnlPageDashboard.Visible && pnlStatusView.Visible)
+                    statusBoard.SetSnapshot(snapshot);
             }
             catch (Exception ex)
             {
@@ -478,6 +486,7 @@
             _statusTimer.Stop();
             _statusTimer.Dispose();
             _hubMonitor.Dispose();
+            _badge?.Dispose();
             _devices.UnloadInputDevices();
             _devices.UnloadLinks();
             _log.Dispose();
