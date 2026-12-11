@@ -179,6 +179,27 @@ namespace Phidgets2Prosim.Tests
         }
 
         [Fact]
+        public void Hub_cards_are_alphabetical_with_extra_cards_last()
+        {
+            var snap = Build(new[] { Dev("Outputs", 1, true), Dev("DC Motors", 99, true, hubPort: -1) },
+                new[] { Hub(1, "hub-PED-1"), Hub(2, "hub-OH-10"), Hub(3, "hub-OH-2"), Hub(4, "Hub-MIP-1") });
+
+            Assert.Equal(new[] { "Hub-MIP-1", "hub-OH-2", "hub-OH-10", "hub-PED-1", "USB device" }, snap.Hubs.Select(h => h.Name));
+        }
+
+        [Theory]
+        [InlineData("hub-OH-2", "hub-OH-10")]
+        [InlineData("alpha", "Bravo")]
+        [InlineData("hub5000-MIP-3", "hub5000-motors")]
+        [InlineData("a2", "a02b")]
+        [InlineData(null, "a")]
+        public void Natural_order_reads_numbers_as_numbers_and_ignores_case(string first, string second)
+        {
+            Assert.True(NaturalComparer.Instance.Compare(first, second) < 0);
+            Assert.True(NaturalComparer.Instance.Compare(second, first) > 0);
+        }
+
+        [Fact]
         public void Empty_setup_says_what_to_do()
         {
             var snap = Build(new StatusEntry[0], new PhidgetsHubInst[0]);

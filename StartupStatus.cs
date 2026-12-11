@@ -184,6 +184,43 @@ namespace Phidgets2Prosim
         public int Running { get; set; }
     }
 
+    /// <summary>
+    /// Orders names the way people read them: case-insensitive, with runs of digits compared as numbers
+    /// ("hub-OH-2" before "hub-OH-10"). Null sorts first.
+    /// </summary>
+    internal sealed class NaturalComparer : IComparer<string>
+    {
+        public static readonly NaturalComparer Instance = new NaturalComparer();
+
+        public int Compare(string a, string b)
+        {
+            if (ReferenceEquals(a, b)) return 0;
+            if (a == null) return -1;
+            if (b == null) return 1;
+            int i = 0, j = 0;
+            while (i < a.Length && j < b.Length)
+            {
+                if (char.IsDigit(a[i]) && char.IsDigit(b[j]))
+                {
+                    int si = i, sj = j;
+                    while (i < a.Length && char.IsDigit(a[i])) i++;
+                    while (j < b.Length && char.IsDigit(b[j])) j++;
+                    string na = a.Substring(si, i - si).TrimStart('0'), nb = b.Substring(sj, j - sj).TrimStart('0');
+                    int c = na.Length != nb.Length ? na.Length.CompareTo(nb.Length) : string.CompareOrdinal(na, nb);
+                    if (c != 0) return c;
+                }
+                else
+                {
+                    int c = char.ToUpperInvariant(a[i]).CompareTo(char.ToUpperInvariant(b[j]));
+                    if (c != 0) return c;
+                    i++; j++;
+                }
+            }
+            int rest = (a.Length - i).CompareTo(b.Length - j);
+            return rest != 0 ? rest : string.CompareOrdinal(a, b);
+        }
+    }
+
     /// <summary>Turns the tracked mappings + hub presence into the dashboard snapshot. Pure: no UI, no hardware.</summary>
     internal static class StatusBuilder
     {
@@ -330,6 +367,15 @@ namespace Phidgets2Prosim
                 }
                 snap.Hubs.Add(hs);
             }
+
+            // Configured hubs alphabetically, then the extra cards (USB devices, unknown or missing hubs)
+            var ordered = snap.Hubs
+                .OrderBy(h => hubList.Any(x => x.Serial == h.Serial) ? 0 : 1)
+                .ThenBy(h => h.Name, NaturalComparer.Instance)
+                .ThenBy(h => h.Serial)
+                .ToList();
+            snap.Hubs.Clear();
+            snap.Hubs.AddRange(ordered);
 
             Summarize(snap, all, health, prosimConnected);
             return snap;

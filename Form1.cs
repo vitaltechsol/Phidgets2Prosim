@@ -475,7 +475,8 @@
             try
             {
                 _isLoadingHubsGrid = true;
-                var hubs = _hubs.GetAll() ?? new List<PhidgetsHubInst>();
+                var hubs = (_hubs.GetAll() ?? new List<PhidgetsHubInst>())
+                    .OrderBy(h => h.Name, NaturalComparer.Instance).ThenBy(h => h.Serial).ToList();
 
                 dgvConfiguredHubs.AutoGenerateColumns = false;
                 dgvConfiguredHubs.AllowUserToDeleteRows = false;
@@ -601,7 +602,7 @@
             lvDiscoveredHubs.Items.Clear();
             var configuredSerials = _hubWorkflow.GetConfiguredSerials(_hubs.GetAll());
 
-            foreach (var hub in _discoveredHubs)
+            foreach (var hub in _discoveredHubs.OrderBy(h => h.ServerName, NaturalComparer.Instance).ThenBy(h => h.Serial))
             {
                 var item = new ListViewItem(hub.Serial.ToString());
                 item.SubItems.Add(hub.DeviceName);
