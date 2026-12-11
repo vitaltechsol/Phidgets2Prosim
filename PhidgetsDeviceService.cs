@@ -65,14 +65,14 @@ namespace Phidgets2Prosim
         }
 
         // The usual case: one device on one hub, attached when every channel it opened is attached
-        private void Track(string category, string name, int serial, int hubPort, int? channel, PhidgetDevice runtime)
+        private StatusEntry Track(string category, string name, int serial, int hubPort, int? channel, PhidgetDevice runtime)
             => Track(category, name, hubPort, channel, Part(serial, hubPort, () => runtime));
 
         // A part whose runtime object may not exist yet (read each time it is checked)
         private static StatusPart Part(int serial, int hubPort, Func<PhidgetDevice> runtime)
             => new StatusPart(serial, hubPort, () => PhidgetDevice.IsAttached(runtime()), () => PhidgetDevice.IsOpening(runtime()));
 
-        private void Track(string category, string name, int hubPort, int? channel, params StatusPart[] parts)
+        private StatusEntry Track(string category, string name, int hubPort, int? channel, params StatusPart[] parts)
         {
             var entry = new StatusEntry { Category = category, Name = name, HubPort = hubPort, Channel = channel, LoadedAt = DateTime.Now };
             entry.Parts.AddRange(parts);
@@ -81,6 +81,7 @@ namespace Phidgets2Prosim
                 if (!_status.TryGetValue(category, out var list)) _status[category] = list = new List<StatusEntry>();
                 list.Add(entry);
             }
+            return entry;
         }
 
         // The device arrays have a fixed size: a config with more entries must not throw here (the load already reported it)
@@ -225,7 +226,7 @@ namespace Phidgets2Prosim
                 // A link has an input and an output, possibly on two hubs: each is checked where it lives
                 Track(DeviceCategories.Links, StatusEntry.NameOf(inst.Name, "Link"), inst.HubPort, inst.Channel,
                     new StatusPart(inst.Serial, inst.HubPort, () => PhidgetDevice.IsAttached(link?.InputChannel)),
-                    new StatusPart(inst.OutSerial, inst.OutHubPort, () => PhidgetDevice.IsAttached(link?.OutputChannel)));
+                    new StatusPart(inst.OutSerial, inst.OutHubPort, () => PhidgetDevice.IsAttached(link?.OutputChannel))).Key = StatusEntry.KeyOf(inst);
             }
         }
 
@@ -253,7 +254,7 @@ namespace Phidgets2Prosim
                     if (inst.MaxTimeOn  != null && inst.MaxTimeOn  > 0)  Gates[idx].MaxTimeOn  = (int)inst.MaxTimeOn;
                 }
                 catch (Exception ex) { RaiseError("Error loading gate config: " + ex.Message); }
-                Track(DeviceCategories.Gates, StatusEntry.NameOf(inst.ProsimDataRef), inst.Serial, inst.HubPort, inst.Channel, At(Gates, idx));
+                Track(DeviceCategories.Gates, StatusEntry.NameOf(inst.ProsimDataRef), inst.Serial, inst.HubPort, inst.Channel, At(Gates, idx)).Key = StatusEntry.KeyOf(inst);
                 idx++;
             }
         }
@@ -298,7 +299,7 @@ namespace Phidgets2Prosim
                     }
                 }
                 catch (Exception ex) { RaiseError("Error loading output config: " + ex.Message); }
-                Track(DeviceCategories.Outputs, StatusEntry.NameOf(inst.ProsimDataRef), inst.Serial, inst.HubPort, inst.Channel, At(Outputs, idx));
+                Track(DeviceCategories.Outputs, StatusEntry.NameOf(inst.ProsimDataRef), inst.Serial, inst.HubPort, inst.Channel, At(Outputs, idx)).Key = StatusEntry.KeyOf(inst);
                 idx++;
             }
         }
@@ -335,7 +336,7 @@ namespace Phidgets2Prosim
                     }
                 }
                 catch (Exception ex) { RaiseError("Error loading audio config: " + ex.Message); }
-                Track(DeviceCategories.Audio, StatusEntry.NameOf(inst.ProsimDataRef), inst.Serial, inst.HubPort, inst.Channel, At(AudioOutputs, idx));
+                Track(DeviceCategories.Audio, StatusEntry.NameOf(inst.ProsimDataRef), inst.Serial, inst.HubPort, inst.Channel, At(AudioOutputs, idx)).Key = StatusEntry.KeyOf(inst);
                 idx++;
             }
         }
@@ -376,7 +377,7 @@ namespace Phidgets2Prosim
                     _ = vo.Open();
                 }
                 catch (Exception ex) { RaiseError("Error loading voltage output config: " + ex.Message); }
-                Track(DeviceCategories.VoltageOut, StatusEntry.NameOf(inst.ProsimDataRef), inst.Serial, inst.HubPort, inst.SinChannel, At(VoltageOutputs, idx));
+                Track(DeviceCategories.VoltageOut, StatusEntry.NameOf(inst.ProsimDataRef), inst.Serial, inst.HubPort, inst.SinChannel, At(VoltageOutputs, idx)).Key = StatusEntry.KeyOf(inst);
                 idx++;
             }
         }
@@ -423,7 +424,7 @@ namespace Phidgets2Prosim
                     }
                 }
                 catch (Exception ex) { RaiseError("Error loading BLDC motor config: " + ex.Message); }
-                Track(DeviceCategories.BLDCMotors, StatusEntry.NameOf(inst.RefTargetPos, "BL DC motor"), inst.Serial, inst.HubPort, null, At(BLDCMotors, idx));
+                Track(DeviceCategories.BLDCMotors, StatusEntry.NameOf(inst.RefTargetPos, "BL DC motor"), inst.Serial, inst.HubPort, null, At(BLDCMotors, idx)).Key = StatusEntry.KeyOf(inst);
                 idx++;
             }
         }
@@ -502,7 +503,7 @@ namespace Phidgets2Prosim
                 {
                     RaiseError("Error loading DC motor config (index " + idx + "): " + ex.Message);
                 }
-                Track(DeviceCategories.DCMotors, StatusEntry.NameOf(inst.RefTargetPos, "DC motor"), inst.Serial, inst.HubPort, null, At(DCMotors, idx));
+                Track(DeviceCategories.DCMotors, StatusEntry.NameOf(inst.RefTargetPos, "DC motor"), inst.Serial, inst.HubPort, null, At(DCMotors, idx)).Key = StatusEntry.KeyOf(inst);
                 idx++;
             }
         }
@@ -623,7 +624,7 @@ namespace Phidgets2Prosim
                     Encoders[idx].InfoLog     += RaiseInfo;
                 }
                 catch (Exception ex) { RaiseError("Error loading encoder config: " + ex.Message); }
-                Track(DeviceCategories.Encoders, StatusEntry.NameOf(inst.ProsimDataRef), inst.Serial, inst.HubPort, inst.Channel, At(Encoders, idx));
+                Track(DeviceCategories.Encoders, StatusEntry.NameOf(inst.ProsimDataRef), inst.Serial, inst.HubPort, inst.Channel, At(Encoders, idx)).Key = StatusEntry.KeyOf(inst);
                 idx++;
             }
         }
@@ -756,7 +757,7 @@ namespace Phidgets2Prosim
                     }
                 }
                 catch (Exception ex) { RaiseError("Error loading input config: " + ex.Message); }
-                Track(DeviceCategories.Inputs, StatusEntry.NameOf(inst.ProsimDataRef), inst.Serial, inst.HubPort, inst.Channel, At(Inputs, idx));
+                Track(DeviceCategories.Inputs, StatusEntry.NameOf(inst.ProsimDataRef), inst.Serial, inst.HubPort, inst.Channel, At(Inputs, idx)).Key = StatusEntry.KeyOf(inst);
                 idx++;
             }
             RaiseInfo("Inputs loaded (" + idx + ").");
@@ -781,7 +782,7 @@ namespace Phidgets2Prosim
                     MultiInputs[idx].InfoLog  += RaiseInfo;
                 }
                 catch (Exception ex) { RaiseError("Error loading multi-input config: " + ex.Message); }
-                Track(DeviceCategories.MultiInput, StatusEntry.NameOf(inst.ProsimDataRef), inst.Serial, inst.HubPort, null, At(MultiInputs, idx));
+                Track(DeviceCategories.MultiInput, StatusEntry.NameOf(inst.ProsimDataRef), inst.Serial, inst.HubPort, null, At(MultiInputs, idx)).Key = StatusEntry.KeyOf(inst);
                 idx++;
             }
             RaiseInfo("Multi-inputs loaded (" + idx + ").");
@@ -813,7 +814,7 @@ namespace Phidgets2Prosim
                     VoltageInputs[idx].InfoLog  += RaiseInfo;
                 }
                 catch (Exception ex) { RaiseError("Error loading voltage input config: " + ex.Message); }
-                Track(DeviceCategories.VoltageIn, StatusEntry.NameOf(inst.ProsimDataRef), inst.Serial, inst.HubPort, inst.Channel, At(VoltageInputs, idx));
+                Track(DeviceCategories.VoltageIn, StatusEntry.NameOf(inst.ProsimDataRef), inst.Serial, inst.HubPort, inst.Channel, At(VoltageInputs, idx)).Key = StatusEntry.KeyOf(inst);
                 idx++;
             }
             RaiseInfo("Voltage inputs loaded (" + idx + ").");

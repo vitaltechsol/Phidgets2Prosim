@@ -280,6 +280,7 @@ namespace Phidgets2Prosim
                 {
                     Label = BuildDeviceListLabel(m.Serial, m.HubPort, null, m.RefTargetPos),
                     Tag = new DcMotorRef { Index = i, Inst = m },
+                    StatusKey = StatusEntry.KeyOf(m),
                 });
             }
         }

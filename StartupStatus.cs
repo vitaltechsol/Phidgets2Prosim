@@ -103,6 +103,38 @@ namespace Phidgets2Prosim
             return e;
         }
 
+        /// <summary>Which configured mapping this is (see <see cref="KeyOf"/>); null when unknown.</summary>
+        public string Key { get; set; }
+
+        /// <summary>
+        /// Identifies a mapping by what it is wired to: its kind, hub serial, port, channel(s) and DataRef. The I/O
+        /// Mappings grid computes it from the config entry of each row and looks up the health under the same key, so a
+        /// row still matches after the config was edited (until a restart reloads it), and an entry that changed or moved
+        /// simply has no match.
+        /// </summary>
+        public static string KeyOf(PhidgetDevice inst)
+        {
+            switch (inst)
+            {
+                case null: return null;
+                case PhidgetsLinkInst l:
+                    return Join(nameof(PhidgetsLinkInst), l.Serial, l.HubPort, l.Channel, l.OutSerial, l.OutHubPort, l.OutChannel, l.Name);
+                case PhidgetsBLDCMotorInst b:
+                    return Join(nameof(PhidgetsBLDCMotorInst), b.Serial, b.HubPort, b.RefTargetPos);
+                case PhidgetsDCMotorInst d:
+                    return Join(nameof(PhidgetsDCMotorInst), d.Serial, d.HubPort, d.RefTargetPos);
+                case PhidgetsVoltageOutputInst v:
+                    return Join(nameof(PhidgetsVoltageOutputInst), v.Serial, v.HubPort, v.SinChannel, v.ProsimDataRef);
+                case PhidgetsMultiInputInst m:
+                    return Join(nameof(PhidgetsMultiInputInst), m.Serial, m.HubPort,
+                        m.Channels == null ? "" : string.Join(",", m.Channels), m.ProsimDataRef);
+                default:
+                    return Join(inst.GetType().Name, inst.Serial, inst.HubPort, inst.Channel, inst.ProsimDataRef);
+            }
+        }
+
+        private static string Join(params object[] parts) => string.Join("|", parts.Select(p => p?.ToString().Trim() ?? ""));
+
         public static string NameOf(string dataRef, string fallback = null)
         {
             if (!string.IsNullOrWhiteSpace(dataRef)) return dataRef.Trim();
@@ -117,15 +149,15 @@ namespace Phidgets2Prosim
             {
                 case DeviceCategories.Inputs:
                     foreach (var i in cfg.PhidgetsInputInstances ?? new List<PhidgetsInputInst>())
-                        yield return Planned(category, NameOf(i.ProsimDataRef), i.Serial, i.HubPort, i.Channel);
+                        { var e = Planned(category, NameOf(i.ProsimDataRef), i.Serial, i.HubPort, i.Channel); e.Key = KeyOf(i); yield return e; }
                     break;
                 case DeviceCategories.MultiInput:
                     foreach (var m in cfg.PhidgetsMultiInputInstances ?? new List<PhidgetsMultiInputInst>())
-                        yield return Planned(category, NameOf(m.ProsimDataRef), m.Serial, m.HubPort, null);
+                        { var e = Planned(category, NameOf(m.ProsimDataRef), m.Serial, m.HubPort, null); e.Key = KeyOf(m); yield return e; }
                     break;
                 case DeviceCategories.VoltageIn:
                     foreach (var v in cfg.PhidgetsVoltageInputInstances ?? new List<PhidgetsVoltageInputInst>())
-                        yield return Planned(category, NameOf(v.ProsimDataRef), v.Serial, v.HubPort, v.Channel);
+                        { var e = Planned(category, NameOf(v.ProsimDataRef), v.Serial, v.HubPort, v.Channel); e.Key = KeyOf(v); yield return e; }
                     break;
             }
         }
@@ -182,6 +214,8 @@ namespace Phidgets2Prosim
         public List<HubStatus> Hubs { get; } = new List<HubStatus>();
         public int Total { get; set; }
         public int Running { get; set; }
+        /// <summary>The health of each mapping by its <see cref="StatusEntry.Key"/> (Failed wins when two share a key).</summary>
+        public Dictionary<string, Health> HealthByKey { get; } = new Dictionary<string, Health>();
     }
 
     /// <summary>
@@ -255,6 +289,8 @@ namespace Phidgets2Prosim
                     if (!ok && e.Loaded) opening |= SafeCheck(p.IsOpening);
                 }
                 health[e] = EntryHealth(e, allOk, opening, prosimConnected, now);
+                if (e.Key != null && (!snap.HealthByKey.ContainsKey(e.Key) || health[e] == Health.Failed))
+                    snap.HealthByKey[e.Key] = health[e];
             }
 
             // ── Per category ──

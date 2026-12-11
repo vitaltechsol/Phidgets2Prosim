@@ -376,9 +376,12 @@
                     _prosim.IsConnected,
                     DateTime.Now);
                 _badge?.Show(_badgeState.OnStatus(snapshot.Overall == Health.Failed));
+                _lastSnapshot = snapshot;
 
                 if (pnlPageDashboard.Visible && pnlStatusView.Visible)
                     statusBoard.SetSnapshot(snapshot);
+                if (pnlPageDevices.Visible)
+                    ShowFailedRows();
             }
             catch (Exception ex)
             {
@@ -386,6 +389,18 @@
                 DisplayErrorLog("Status view failed: " + ex.Message);
             }
         }
+        // The latest status (null until the first tick); the I/O Mappings grid colours its rows from it
+        private StatusSnapshot _lastSnapshot;
+
+        // Rows whose device is not detected (Failed on the dashboard) show in red on the I/O Mappings grid
+        private void ShowFailedRows()
+        {
+            var health = _lastSnapshot?.HealthByKey;
+            lstDevices.ShowFailed(item =>
+                health != null && item.StatusKey != null &&
+                health.TryGetValue(item.StatusKey, out var h) && h == Health.Failed);
+        }
+
         // ── Logging ────────────────────────────────────────────────────────────────
         private void DisplayErrorLog(string message) => _log.Error(message);
         private void DisplayInfoLog(string message)  => _log.Info(message);
@@ -718,7 +733,11 @@
                     for (int i = 0; i < list.Count; i++)
                     {
                         if (search != "" && key(list[i])?.ToLower().Contains(search) != true) continue;
-                        lstDevices.Items.Add(new DeviceListItem { Label = label(list[i]), Tag = list[i], Index = i });
+                        lstDevices.Items.Add(new DeviceListItem
+                        {
+                            Label = label(list[i]), Tag = list[i], Index = i,
+                            StatusKey = StatusEntry.KeyOf(list[i] as PhidgetDevice),
+                        });
                     }
                 }
 
@@ -765,6 +784,7 @@
                 int n = lstDevices.Items.Count;
                 lblDeviceCount.Text = n > 0 ? n + (n == 1 ? " mapping" : " mappings")
                     : search != "" ? "No matches" : "No mappings yet. Fill in the form and Save.";
+                ShowFailedRows();   // right away, not on the next status tick
             }
             catch (Exception ex) { DisplayErrorLog("Error loading device list: " + ex.Message); }
         }
@@ -1442,6 +1462,8 @@
         public string Label { get; set; }
         public object Tag   { get; set; }
         public int Index    { get; set; } = -1;
+        /// <summary>The mapping's <see cref="StatusEntry.Key"/>, to show whether it is running; null for rows without one.</summary>
+        public string StatusKey { get; set; }
         public override string ToString() => Label ?? "";
     }
 
