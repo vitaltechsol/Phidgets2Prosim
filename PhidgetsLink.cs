@@ -23,7 +23,11 @@ namespace Phidgets2Prosim
 
         public string LastError { get; private set; }
         public bool IsRunning => _running;
-        public string InputKey => $"{_cfg.Serial}:{_cfg.HubPort}:{_cfg.Channel}";
+        /// <summary>The input channel that is open now (null when the link is not running).</summary>
+        internal Phidget InputChannel => (Phidget)_digital ?? (Phidget)_volts ?? _ratio;
+        internal Phidget OutputChannel => _out;
+
+        public string InputKey =>$"{_cfg.Serial}:{_cfg.HubPort}:{_cfg.Channel}";
         public string OutputKey => $"{_cfg.OutSerial}:{_cfg.OutHubPort}:{_cfg.OutChannel}";
 
         public PhidgetsLink(PhidgetsLinkInst cfg)

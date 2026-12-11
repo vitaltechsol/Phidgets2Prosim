@@ -32,6 +32,10 @@
         private bool _isScanningHubs = false;
         private object _currentEditingDeviceTag = null;
         private readonly UiLog _log = new UiLog();   // created first: services log into it before the controls exist
+        private readonly HubPresenceMonitor _hubMonitor = new HubPresenceMonitor();
+        private readonly Timer _statusTimer = new Timer { Interval = 1000 };
+        private Config _statusCfg;                      // config.yaml as last read for the status board
+        private DateTime _statusCfgStamp = DateTime.MinValue;
 
         // ── Constructor ──────────────────────────────────────────────────────────
         public Form1()
@@ -71,6 +75,7 @@
 
             // Wire sidebar navigation
             btnNavDashboard.Click += (s, e) => ShowPage(pnlPageDashboard, btnNavDashboard);
+            btnNavDashboard.Click += (s, e) => RefreshStatusBoard();
             btnNavHubs.Click      += (s, e) => ShowPage(pnlPageHubs,      btnNavHubs);
             btnNavDevices.Click   += (s, e) => ShowPage(pnlPageDevices,   btnNavDevices);
             btnNavDevices.Click   += (s, e) => OnDevicesPageShown();
@@ -86,6 +91,15 @@
             // Wire log buttons
             btnLogClear.Click += (s, e) => _log.Clear();
             btnLogOk.Click    += (s, e) => _log.ResetErrorColor();
+
+            // Dashboard: Status is the default tab, the console log sits behind the second one
+            btnTabStatus.Click += (s, e) => ShowDashboardTab(false);
+            btnTabLog.Click    += (s, e) => ShowDashboardTab(true);
+            _log.UnseenErrorsChanged += UpdateLogTabText;
+            statusBoard.Navigate += OnStatusBoardNavigate;
+            _hubMonitor.ErrorLog += DisplayErrorLog;
+            _statusTimer.Tick += (s, e) => RefreshStatusBoard();
+            ShowDashboardTab(false);
 
             // Wire Dashboard – ProSim connection
             btnSaveProsimIP.Click    += BtnSaveProsimIP_Click;
@@ -206,7 +220,7 @@
                 }
                 catch (Exception ex) { DisplayErrorLog("Could not load ProSim DataRef list: " + ex.Message); }
             });
-            Task.Run(() =>
+            Task.Run(async () =>
             {
                 try
                 {
@@ -214,10 +228,23 @@
                     StopMultiTestForConfig(); // the saved config takes priority over a running Multi-Input test
                     _devices.LoadInputDevices(cfg);
                     _configsInsLoaded = true;
-                    BeginInvoke(new Action(UpdateTelemetryPanel));
+                    BeginInvoke(new Action(RefreshStatusBoard));
                 }
                 catch (Exception ex) { DisplayErrorLog("Error loading inputs: " + ex.Message); }
+                await StartMotorsWhenDevicesSettle();
             });
+        }
+
+        // Motors open last: one that does not answer holds up the Phidget library for ~10 s per attempt, and every other
+        // channel waiting to open (on any hub) waits with it. Wait (up to 15 s) for the inputs to finish opening first.
+        private async Task StartMotorsWhenDevicesSettle()
+        {
+            try
+            {
+                await PhidgetDevice.WaitForOpensToSettle(15000);
+                _devices.StartMotors();   // no-op when they were already started
+            }
+            catch (Exception ex) { DisplayErrorLog("Error starting motors: " + ex.Message); }
         }
 
         private void OnProSimDisconnected()
@@ -254,7 +281,7 @@
                 btnConnectProsim.Text = "Connect";
                 btnConnectProsim.Kind = ButtonKind.Primary;
                 btnConnectProsim.Enabled = true;
-                UpdateTelemetryPanel();
+                RefreshStatusBoard();
             }
         }
 
@@ -272,34 +299,70 @@
                 connectionStatusLabel.Text      = "● CONNECTED";
                 connectionStatusLabel.ForeColor = Color.FromArgb(16, 185, 129);
             }
-            UpdateTelemetryPanel();
+            RefreshStatusBoard();
         }
 
-        // ── Telemetry panel (Dashboard card) ─────────────────────────────────────
-        private void UpdateTelemetryPanel()
+        // ── Dashboard: Status / Console log ───────────────────────────────────────
+        private void ShowDashboardTab(bool log)
         {
-            if (flowTelemetry.InvokeRequired) { flowTelemetry.Invoke(new Action(UpdateTelemetryPanel)); return; }
-            flowTelemetry.SuspendLayout();
-            flowTelemetry.Controls.Clear();
-            AddTelemetryChip("Outputs",   CountNonNull(_devices.Outputs));
-            AddTelemetryChip("Gates",     CountNonNull(_devices.Gates));
-            AddTelemetryChip("Audio",     CountNonNull(_devices.AudioOutputs));
-            AddTelemetryChip("Inputs",    CountNonNull(_devices.Inputs));
-            AddTelemetryChip("Multi-In",  CountNonNull(_devices.MultiInputs));
-            AddTelemetryChip("Encoders",  CountNonNull(_devices.Encoders));
-            AddTelemetryChip("Volt Out",  CountNonNull(_devices.VoltageOutputs));
-            AddTelemetryChip("Volt In",   CountNonNull(_devices.VoltageInputs));
-            AddTelemetryChip("DC",        CountNonNull(_devices.DCMotors));
-            AddTelemetryChip("BLDC",      CountNonNull(_devices.BLDCMotors));
-            AddTelemetryChip("Links",     _devices.Links.Count);
-            AddTelemetryChip("Buttons",   _devices.Buttons.Count);
-            flowTelemetry.ResumeLayout(true);
+            Theme.Select(flowDashboardTabs, log ? btnTabLog : btnTabStatus);
+            cardLogs.Visible = log;
+            pnlStatusView.Visible = !log;
+            if (!log) RefreshStatusBoard();
         }
 
-        private int CountNonNull<T>(T[] arr) => arr.Count(x => x != null);
+        // "Console log (3)" while there are errors nobody has acknowledged yet
+        private void UpdateLogTabText()
+        {
+            int n = _log.UnseenErrors;
+            string text = n > 0 ? $"Console log ({(n > 99 ? "99+" : n.ToString())})" : "Console log";
+            if (btnTabLog.Text == text) return;
+            btnTabLog.Text = text;
+            int w = TextRenderer.MeasureText(text, Theme.Semibold, new Size(int.MaxValue, 32), TextFormatFlags.NoPadding | TextFormatFlags.NoPrefix).Width;
+            btnTabLog.Width = w + 26;
+        }
 
-        private void AddTelemetryChip(string label, int count) => flowTelemetry.Controls.Add(new StatChip(label, count));
+        private void OnStatusBoardNavigate(string target)
+        {
+            if (!target.StartsWith("category:")) return;
+            string category = target.Substring("category:".Length);
+            if (category == DeviceCategories.TrimWheel) { btnNavSpecial.PerformClick(); return; }
+            btnNavDevices.PerformClick();
+            var tab = flowCategories.Controls.OfType<Button>().FirstOrDefault(b => (b.Tag?.ToString() ?? b.Text) == category);
+            tab?.PerformClick();
+        }
 
+        // Rebuilds the status board from the running devices (cheap: the timer calls it every second while it is visible)
+        private void RefreshStatusBoard()
+        {
+            if (IsDisposed) return;
+            if (InvokeRequired) { BeginInvoke(new Action(RefreshStatusBoard)); return; }
+            if (!pnlPageDashboard.Visible || !pnlStatusView.Visible) return;
+
+            try
+            {
+                var stamp = _config.LastWriteUtc;
+                if (_statusCfg == null || stamp != _statusCfgStamp)
+                {
+                    _statusCfg = _config.Load();
+                    _statusCfgStamp = stamp;
+                }
+
+                bool watching = _hubMonitor.StartedAt.HasValue;
+                statusBoard.SetSnapshot(StatusBuilder.Build(
+                    _devices.GetStatusEntries(_statusCfg),
+                    _statusCfg?.PhidgetsHubsInstances,
+                    watching ? (Func<int, bool>)_hubMonitor.IsPresent : null,
+                    _hubMonitor.StartedAt,
+                    _prosim.IsConnected,
+                    DateTime.Now));
+            }
+            catch (Exception ex)
+            {
+                _statusTimer.Stop();   // don't repeat the same error every second
+                DisplayErrorLog("Status view failed: " + ex.Message);
+            }
+        }
         // ── Logging ────────────────────────────────────────────────────────────────
         private void DisplayErrorLog(string message) => _log.Error(message);
         private void DisplayInfoLog(string message)  => _log.Info(message);
@@ -324,6 +387,7 @@
                     {
                         var cfg = _config.Load();
                         _hubs.RegisterHubs(cfg?.PhidgetsHubsInstances);
+                        _hubMonitor.Start();   // tells "hub not reachable" apart from "device not detected" on the dashboard
                         int totalOuts = CountStartupOutputDevices(cfg);
                         string prosimIp = string.IsNullOrWhiteSpace(cfg?.GeneralConfig?.ProSimIP) ? "127.0.0.1" : cfg.GeneralConfig.ProSimIP;
 
@@ -331,7 +395,7 @@
                         DisplayInfoLog("Opening outputs: " + totalOuts);
 
                         _devices.LoadOutputDevices(cfg);
-                        BeginInvoke(new Action(UpdateTelemetryPanel));
+                        BeginInvoke(new Action(RefreshStatusBoard));
 
                         // Wait for the outputs to actually attach instead of a fixed delay per device (was (n+10)*40 ms).
                         var sw = System.Diagnostics.Stopwatch.StartNew();
@@ -344,6 +408,11 @@
 
                         if (!IsDisposed)
                             BeginInvoke(new Action(ConnectProsim));
+
+                        // Normally the motors open once the inputs have (see OnProSimConnected). If ProSim does not
+                        // connect, open them anyway after a while.
+                        await Task.Delay(30000);
+                        if (!_configsInsLoaded && !IsDisposed) await StartMotorsWhenDevicesSettle();
                     }
                     catch (Exception ex)
                     {
@@ -365,6 +434,8 @@
 
             _prosim.SubscribePause();
             LoadSettingsPage();
+            _statusTimer.Start();
+            RefreshStatusBoard();
         }
 
         private int CountStartupOutputDevices(Config cfg)
@@ -389,6 +460,9 @@
 
         private void Form1_Closed(object sender, EventArgs e)
         {
+            _statusTimer.Stop();
+            _statusTimer.Dispose();
+            _hubMonitor.Dispose();
             _devices.UnloadInputDevices();
             _devices.UnloadLinks();
             _log.Dispose();
@@ -1109,7 +1183,7 @@
                     }
                     bool applied = _devices.ReloadCategory(category, cfg, inputsLoaded);
                     DisplayInfoLog(applied ? category + " applied." : category + " saved. Restart the app to apply it.");
-                    if (applied && !IsDisposed) BeginInvoke(new Action(UpdateTelemetryPanel));
+                    if (applied && !IsDisposed) BeginInvoke(new Action(RefreshStatusBoard));
                 }
                 catch (Exception ex) { DisplayErrorLog("Error applying " + category + ": " + ex.Message); }
             });

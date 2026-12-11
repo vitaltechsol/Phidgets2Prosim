@@ -15,6 +15,12 @@ namespace Phidgets2Prosim
         // NEW: Optional COS output for SIN/COS mode
         private readonly VoltageOutput cosVoltageOutput = new VoltageOutput();
 
+        public override System.Collections.Generic.IEnumerable<Phidget> GetChannels()
+        {
+            yield return voltageOutput;
+            if (UseSinCos) yield return cosVoltageOutput;
+        }
+
         public double ScaleFactor { get; set; } = 1.0;
         public double Offset { get; set; } = 0.0;
 

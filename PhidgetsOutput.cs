@@ -13,6 +13,7 @@ namespace Phidgets2Prosim
     internal class PhidgetsOutput : PhidgetDevice
     {
         DigitalOutput digitalOutput = new DigitalOutput();
+        public override System.Collections.Generic.IEnumerable<Phidget> GetChannels() { yield return digitalOutput; }
         private CancellationTokenSource blinkCancellation;
         public int BlinkFastIntervalMs { get; set; } = 300; // Default blink interval
         public int BlinkSlowIntervalMs { get; set; } = 600; // Default blink interval

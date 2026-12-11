@@ -390,42 +390,4 @@ namespace Phidgets2Prosim
                 e.Graphics.DrawLine(pen, sz.Width + 8, Height / 2, Width, Height / 2);
         }
     }
-
-    /// <summary>"12  Outputs": one device count on the dashboard.</summary>
-    internal class StatChip : Control
-    {
-        private readonly int _count;
-        private readonly string _caption;
-        private static readonly Font CountFont = new Font("Segoe UI Semibold", 12F);
-        private static readonly Font CaptionFont = new Font("Segoe UI", 8.25F);
-
-        public StatChip(string caption, int count)
-        {
-            _count = count;
-            _caption = caption;
-            SetStyle(ControlStyles.UserPaint | ControlStyles.AllPaintingInWmPaint | ControlStyles.OptimizedDoubleBuffer, true);
-            int w = TextRenderer.MeasureText(count.ToString(), CountFont, new Size(int.MaxValue, 30), TextFormatFlags.NoPadding).Width
-                  + TextRenderer.MeasureText(caption, CaptionFont, new Size(int.MaxValue, 30), TextFormatFlags.NoPadding).Width;
-            Size = new Size(w + 34, 36);
-            Margin = new Padding(0, 0, 8, 6);
-        }
-
-        protected override void OnPaint(PaintEventArgs e)
-        {
-            var g = e.Graphics;
-            g.Clear(Theme.BackBehind(this));
-            g.SmoothingMode = SmoothingMode.AntiAlias;
-            bool active = _count > 0;
-            var r = new Rectangle(0, 0, Width - 1, Height - 1);
-            using (var path = Theme.Round(r, 8))
-            {
-                using (var br = new SolidBrush(active ? Theme.SuccessSoft : Theme.Hex(0xF8FAFC))) g.FillPath(br, path);
-                using (var pen = new Pen(active ? Theme.SuccessBorder : Theme.Border)) g.DrawPath(pen, path);
-            }
-            var flags = TextFormatFlags.VerticalCenter | TextFormatFlags.NoPadding | TextFormatFlags.NoPrefix | TextFormatFlags.Left;
-            var cs = TextRenderer.MeasureText(g, _count.ToString(), CountFont, new Size(int.MaxValue, Height), TextFormatFlags.NoPadding);
-            TextRenderer.DrawText(g, _count.ToString(), CountFont, new Rectangle(12, 0, cs.Width + 2, Height), active ? Theme.Success : Theme.Disabled, flags);
-            TextRenderer.DrawText(g, _caption, CaptionFont, new Rectangle(12 + cs.Width + 6, 1, Width - cs.Width - 18, Height), Theme.Muted, flags);
-        }
-    }
 }

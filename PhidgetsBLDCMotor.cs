@@ -60,6 +60,7 @@ namespace Phidgets2Prosim
 
         // --- Internals ---
         private readonly BLDCMotor _motor = new BLDCMotor();
+        public override System.Collections.Generic.IEnumerable<Phidget> GetChannels() { yield return _motor; }
         private readonly object _lock = new object();
         private readonly Timer _loop;
 
@@ -115,6 +116,9 @@ namespace Phidgets2Prosim
 
                 Reversed = reversed;
                 Offset = offset;
+                Serial = serial;
+                HubPort = hubPort;
+                _acceleration = acceleration;
 
                 if (hubPort >= 0)
                 {
@@ -123,9 +127,8 @@ namespace Phidgets2Prosim
                 }
 
                 _motor.DeviceSerialNumber = serial;
-                _motor.Open(5000);
-                _motor.Acceleration = acceleration; // keep Phidgets HW acceleration too
-                _motor.TargetBrakingStrength = 1.0;
+                // The channel is opened by OpenAsync (in the background, so a motor that does not answer holds up nothing).
+                // Until it attaches the control loop does nothing.
 
                 var drCurrent = new DataRef(refCurrentPos, 100, connection);
                 var drTurnOn = new DataRef(refTurnOn, 100, connection);
@@ -152,8 +155,36 @@ namespace Phidgets2Prosim
             }
         }
 
-        /// <summary>Why construction failed (e.g. the hub could not be opened), or null when the motor started normally.</summary>
+        /// <summary>Why the motor failed to start (construction or opening its channel), or null when it started normally.</summary>
         public string StartupError { get; private set; }
+
+        private readonly double _acceleration;
+
+        /// <summary>
+        /// Opens the motor channel in the background (up to 5 s) and applies its hardware settings once attached.
+        /// A failure is logged through ErrorLog, so subscribe before calling this. Never throws.
+        /// </summary>
+        /// <summary>Shows the motor as "opening" on the dashboard until <see cref="OpenAsync"/> runs.</summary>
+        public void MarkQueued() => SetQueued(_motor);
+
+        public async System.Threading.Tasks.Task OpenAsync()
+        {
+            if (StartupError != null) { SetOpening(_motor, false); return; }   // construction already failed (and was reported)
+            try
+            {
+                await OpenInBackground(_motor, 5000, () =>
+                {
+                    _motor.Acceleration = _acceleration; // keep Phidgets HW acceleration too
+                    _motor.TargetBrakingStrength = 1.0;
+                });
+                if (_disposed) { try { _motor.Close(); } catch { } }   // disposed (config reloaded) while opening
+            }
+            catch (Exception ex)
+            {
+                StartupError = ex.Message;
+                SendErrorLog($"BLDC motor {Serial} port {HubPort} failed to start: {ex.Message}");
+            }
+        }
 
         private void DataRef_onCurrentPosChanged(DataRef dataRef)
         {
@@ -271,7 +302,9 @@ namespace Phidgets2Prosim
             if (_isSettled && Math.Abs(_velCmd) < MinVelocity * 0.5)
                 _velCmd = 0.0;
 
-            try { _motor.TargetVelocity = _velCmd; } catch { /* ignore transient Phidgets errors */ }
+            // Not open (yet) or detached: skip the write rather than throw 50 times a second
+            if (IsAttached(_motor))
+                try { _motor.TargetVelocity = _velCmd; } catch { /* ignore transient Phidgets errors */ }
         }
 
         private void StopMotor()

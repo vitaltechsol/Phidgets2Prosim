@@ -44,6 +44,9 @@ namespace Phidgets2Prosim
             }
         }
 
+        /// <summary>When config.yaml was last written (MinValue when it does not exist): lets callers cache a loaded config.</summary>
+        public DateTime LastWriteUtc => File.Exists(ConfigFile) ? File.GetLastWriteTimeUtc(ConfigFile) : DateTime.MinValue;
+
         /// <summary>Deserialises config.yaml. Returns null when the file does not exist.</summary>
         public Config Load()
         {

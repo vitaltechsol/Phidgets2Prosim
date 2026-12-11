@@ -437,7 +437,7 @@ namespace Phidgets2Prosim
                 {
                     _devices.LoadInputDevices(_config.Load());
                     _configsInsLoaded = true;
-                    if (!IsDisposed) BeginInvoke(new Action(UpdateTelemetryPanel));
+                    if (!IsDisposed) BeginInvoke(new Action(RefreshStatusBoard));
                 }
                 catch (Exception ex) { DisplayErrorLog("Error restoring inputs after test: " + ex.Message); }
             });

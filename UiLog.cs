@@ -29,6 +29,19 @@ namespace Phidgets2Prosim
         private TextBox _box;
         private Timer _timer;
 
+        /// <summary>Errors shown since the last Clear / Acknowledge (the log tab shows the count).</summary>
+        public int UnseenErrors { get; private set; }
+
+        /// <summary>Raised on the UI thread when <see cref="UnseenErrors"/> changes.</summary>
+        public event Action UnseenErrorsChanged;
+
+        private void SetUnseen(int n)
+        {
+            if (UnseenErrors == n) return;
+            UnseenErrors = n;
+            UnseenErrorsChanged?.Invoke();
+        }
+
         /// <summary>Starts showing queued and future lines in <paramref name="box"/>. Call on the UI thread.</summary>
         public void Attach(TextBox box)
         {
@@ -56,12 +69,14 @@ namespace Phidgets2Prosim
             if (_box == null) return;
             _box.ForeColor = InfoColor;
             _box.Text = string.Empty;
+            SetUnseen(0);
         }
 
         /// <summary>Acknowledges errors: the text goes back to the normal colour until the next error.</summary>
         public void ResetErrorColor()
         {
             if (_box != null) _box.ForeColor = InfoColor;
+            SetUnseen(0);
         }
 
         private void Flush()
@@ -69,19 +84,20 @@ namespace Phidgets2Prosim
             if (_box == null || _box.IsDisposed || _queue.IsEmpty) return;
 
             var sb = new StringBuilder();
-            bool anyError = false;
+            int errors = 0;
             int n = 0;
             while (n < MaxLinesPerFlush && _queue.TryDequeue(out var item))
             {
                 sb.Append(item.Key).Append(Environment.NewLine);
-                if (item.Value) anyError = true;
+                if (item.Value) errors++;
                 n++;
             }
 
             if (_box.TextLength > MaxChars)
                 _box.Text = _box.Text.Substring(_box.TextLength - MaxChars / 2);
-            if (anyError) _box.ForeColor = ErrorColor;
+            if (errors > 0) _box.ForeColor = ErrorColor;
             _box.AppendText(sb.ToString());
+            if (errors > 0) SetUnseen(UnseenErrors + errors);
         }
 
         public void Dispose()

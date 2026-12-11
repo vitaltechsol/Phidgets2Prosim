@@ -73,11 +73,9 @@ namespace Phidgets2Prosim
                 Acceleration = 100,
                 TargetBrakingStrength = 1
             };
-            // Errors raised while the constructor runs (e.g. the motor cannot open) have no subscriber yet: keep them so the
-            // loader can report them once it has subscribed.
-            dcm.ErrorLog += m => { SendErrorLog(m); if (!_constructed) _startupErrors.Add(m); };
+            dcm.ErrorLog += SendErrorLog;
             dcm.InfoLog += SendInfoLog;
-            dcm.InitializeAsync().Wait();
+            // The motor is opened by OpenAsync, after the loader has subscribed to the logs
 
             // Configure logical->physical range mapping
             if (range == null || range.Length != 2)
@@ -124,28 +122,39 @@ namespace Phidgets2Prosim
             // If encoder for manual trim is configured, create and enable it
             if (encoder != null)
             {
-                var trimWheelEncoder = new PhidgetsEncoder(
+                var trimWheelEncoder = Encoder = new PhidgetsEncoder(
                     deviceSerialNumber: encoder.Serial,
                     hubPort: encoder.HubPort,
                     channel: encoder.Channel,
                     prosimDataRef: "system.encoders.E_TRIM_WHEEL",
                     connection: Connection,
-                    shouldUpdate: () => currentVel == 0
+                    shouldUpdate: () => currentVel == 0,
+                    openNow: false   // opened with the motor (OpenAsync): it sits on the same controller
                 );
                 trimWheelEncoder.Enabled = true;
                 trimWheelEncoder.ScaleFactor = encoder.ScaleFactor;
                 trimWheelEncoder.InfoLog += SendInfoLog;
                 trimWheelEncoder.ErrorLog += SendErrorLog;
             }
-
-            _constructed = true;
         }
 
-        private readonly System.Collections.Generic.List<string> _startupErrors = new System.Collections.Generic.List<string>();
-        private bool _constructed;
+        /// <summary>
+        /// Opens the trim motor in the background (up to 5 s). A failure is logged through ErrorLog, so subscribe first.
+        /// </summary>
+        public Task OpenAsync()
+        {
+            // The encoder retries on its own (up to 4 attempts) and reports its own errors; only the motor open is awaited,
+            // so waiting for the motors never depends on how long an encoder keeps retrying.
+            _ = Encoder?.Open();
+            return dcm.InitializeAsync();
+        }
 
-        /// <summary>Errors that occurred while the constructor ran (before anyone could subscribe to ErrorLog).</summary>
-        public System.Collections.Generic.IReadOnlyList<string> StartupErrors => _startupErrors;
+        /// <summary>Shows the motor (and encoder) as "opening" on the dashboard until <see cref="OpenAsync"/> runs.</summary>
+        public void MarkQueued() => dcm.MarkQueued();
+
+        /// <summary>The trim motor and the optional manual-wheel encoder (for the dashboard status).</summary>
+        internal PhidgetsDCMotor Motor => dcm;
+        internal PhidgetsEncoder Encoder { get; private set; }
 
         /// <summary>
         /// Map a logical velocity in [-1, 1] to the physical motor range.

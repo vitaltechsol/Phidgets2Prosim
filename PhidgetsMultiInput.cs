@@ -55,7 +55,14 @@ namespace Phidgets2Prosim
             }
         }
 
-        public void Close() 
+        public override IEnumerable<Phidget> GetChannels()
+        {
+            foreach (var item in multiInputs)
+                if (item != null)
+                    foreach (var ch in item.GetChannels()) yield return ch;
+        }
+
+        public void Close()
         {
             var index = 0;
             foreach (var channel in channels)
@@ -130,6 +137,7 @@ namespace Phidgets2Prosim
     {
         DigitalInput digitalInput = new DigitalInput();
         int Index { get; set; } = -1;
+        public override IEnumerable<Phidget> GetChannels() { yield return digitalInput; }
 
         private int hubPort;
         private int serial;

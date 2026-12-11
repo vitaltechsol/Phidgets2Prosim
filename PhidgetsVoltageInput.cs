@@ -31,6 +31,10 @@ namespace Phidgets2Prosim
     {
         private VoltageRatioInput voltageRatioInput = new VoltageRatioInput();
         private VoltageInput voltageInput = new VoltageInput();
+        public override System.Collections.Generic.IEnumerable<Phidget> GetChannels()
+        {
+            if (UseRange) yield return voltageInput; else yield return voltageRatioInput;
+        }
 
         public string ProsimDataRefOnOff { get; set; } = "";
         public double[] InputPoints { get; set; }

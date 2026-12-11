@@ -175,8 +175,8 @@ namespace Phidgets2Prosim
             layout.MinimumSize = new Size(0, 480);
             layout.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100F));
             layout.RowStyles.Add(new RowStyle(SizeType.Absolute, 60F));    // connection
-            layout.RowStyles.Add(new RowStyle(SizeType.Absolute, 92F));    // device counts (resized to fit, see below)
-            layout.RowStyles.Add(new RowStyle(SizeType.Percent, 100F));    // log
+            layout.RowStyles.Add(new RowStyle(SizeType.Absolute, 44F));    // Status | Console log tabs
+            layout.RowStyles.Add(new RowStyle(SizeType.Percent, 100F));    // the selected tab
 
             // ── Connection bar ───────────────────────────────────────────────
             this.cardProsimConn = NewCard(new Padding(16, 8, 12, 8), new Padding(0, 0, 0, 12));
@@ -211,39 +211,26 @@ namespace Phidgets2Prosim
             this.cardProsimConn.Controls.Add(bar);
             layout.Controls.Add(this.cardProsimConn, 0, 0);
 
-            // ── Device counts ────────────────────────────────────────────────
-            this.cardTelemetry = NewCard(new Padding(16, 10, 16, 6), new Padding(0, 0, 0, 12));
-            var teleLayout = NewLayout(1, 2);
-            teleLayout.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100F));
-            teleLayout.RowStyles.Add(new RowStyle(SizeType.Absolute, 20F));
-            teleLayout.RowStyles.Add(new RowStyle(SizeType.Percent, 100F));
+            // ── Tabs: Status (default) | Console log ─────────────────────────
+            var tabs = new TabStrip { Dock = DockStyle.Fill };
+            this.flowDashboardTabs = tabs;
+            this.btnTabStatus = tabs.AddTab("Status", "status");
+            this.btnTabLog = tabs.AddTab("Console log", "log");
+            _tips.SetToolTip(this.btnTabLog, "Everything the app has logged this session (also saved to the log file)");
+            layout.Controls.Add(tabs, 0, 1);
 
-            this.lblTelemetryTitle = new Label
-            {
-                Text = "ACTIVE DEVICES", Font = new Font("Segoe UI Semibold", 8F), ForeColor = Theme.Muted,
-                AutoSize = false, Dock = DockStyle.Fill, TextAlign = ContentAlignment.MiddleLeft, UseMnemonic = false,
-            };
-            this.flowTelemetry = new FlowLayoutPanel
-            {
-                Dock = DockStyle.Fill, FlowDirection = FlowDirection.LeftToRight, WrapContents = true, AutoScroll = false,
-                BackColor = Color.Transparent, Margin = new Padding(0), Padding = new Padding(0, 2, 0, 0),
-            };
-            // the card grows to exactly the rows of chips that fit the window width
-            this.flowTelemetry.Layout += (s, e) =>
-            {
-                int w = this.flowTelemetry.Width;
-                if (w <= 0) return;
-                int h = this.flowTelemetry.GetPreferredSize(new Size(w, 0)).Height;
-                int total = h + 20 + this.cardTelemetry.Padding.Vertical + this.cardTelemetry.Margin.Vertical + 4;
-                SetRowHeight(layout, 1, total);
-            };
-            teleLayout.Controls.Add(this.lblTelemetryTitle, 0, 0);
-            teleLayout.Controls.Add(this.flowTelemetry, 0, 1);
-            this.cardTelemetry.Controls.Add(teleLayout);
-            layout.Controls.Add(this.cardTelemetry, 0, 1);
+            var tabHost = new Panel { Dock = DockStyle.Fill, Margin = new Padding(0), BackColor = Theme.Page };
+            layout.Controls.Add(tabHost, 0, 2);
+
+            // ── Status view ──────────────────────────────────────────────────
+            this.pnlStatusView = new Panel { Dock = DockStyle.Fill, AutoScroll = true, BackColor = Theme.Page, Padding = new Padding(0, 0, 6, 0) };
+            this.statusBoard = new StatusBoard { Dock = DockStyle.Top };
+            this.pnlStatusView.Controls.Add(this.statusBoard);
+            tabHost.Controls.Add(this.pnlStatusView);
 
             // ── Log ──────────────────────────────────────────────────────────
             this.cardLogs = NewCard(new Padding(16, 10, 16, 14));
+            this.cardLogs.Visible = false;
             var logLayout = NewLayout(1, 2);
             logLayout.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100F));
             logLayout.RowStyles.Add(new RowStyle(SizeType.Absolute, 36F));
@@ -273,7 +260,7 @@ namespace Phidgets2Prosim
             logLayout.Controls.Add(logHeader, 0, 0);
             logLayout.Controls.Add(this.txtLog, 0, 1);
             this.cardLogs.Controls.Add(logLayout);
-            layout.Controls.Add(this.cardLogs, 0, 2);
+            tabHost.Controls.Add(this.cardLogs);
 
             this.pnlPageDashboard.Controls.Add(layout);
         }
@@ -845,9 +832,11 @@ namespace Phidgets2Prosim
         private ModernButton btnSaveProsimIP;
         private Label connectionStatusLabel; // Preserve name
 
-        private Panel cardTelemetry;
-        private Label lblTelemetryTitle;
-        private FlowLayoutPanel flowTelemetry;
+        private TabStrip flowDashboardTabs;
+        private ModernButton btnTabStatus;
+        private ModernButton btnTabLog;
+        private Panel pnlStatusView;
+        private StatusBoard statusBoard;
 
         private Panel cardLogs;
         private Label lblLogsTitle;

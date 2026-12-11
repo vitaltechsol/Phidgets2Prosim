@@ -8,6 +8,7 @@ using System.Threading.Tasks;
 internal class PhidgetsEncoder : PhidgetDevice
 {
     private readonly Phidget22.Encoder encoder = new Phidget22.Encoder();
+    public override System.Collections.Generic.IEnumerable<Phidget22.Phidget> GetChannels() { yield return encoder; }
 
     public bool Enabled { get; set; } = true;
 
@@ -26,7 +27,8 @@ private readonly Func<bool> _shouldUpdate;
         int channel,
         string prosimDataRef,
         ProSimConnect connection,
-        Func<bool> shouldUpdate = null)
+        Func<bool> shouldUpdate = null,
+        bool openNow = true)
     {
         Serial = deviceSerialNumber;
         HubPort = hubPort;
@@ -36,7 +38,8 @@ private readonly Func<bool> _shouldUpdate;
         _shouldUpdate = shouldUpdate ?? (() => true);
         _dataRef = new DataRef(ProsimDataRef, 200, Connection, true);
         encoder.PositionChange += Encoder_PositionChange;
-        _ = Open();
+        if (openNow) _ = Open();
+        else SetQueued(encoder);   // opened later by the owner (trim wheel); "opening" on the dashboard until then
     }
 
     public async Task Open()

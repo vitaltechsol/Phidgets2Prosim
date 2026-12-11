@@ -9,6 +9,7 @@ namespace Phidgets2Prosim
 	internal class PhidgetsInput : PhidgetDevice
 	{
 		DigitalInput digitalInput = new DigitalInput();
+		public override System.Collections.Generic.IEnumerable<Phidget> GetChannels() { yield return digitalInput; }
 
 		public int InputValue { get; set; }
 		public string ProsimDataRef2 { get; set; } = null;

@@ -246,6 +246,11 @@ PhidgetsVoltageInputInstances:
             Service = new PhidgetsDeviceService(Sim.Connection);
             Log = new LogCapture(Service);
             Sim.Detached(() => Service.LoadOutputDevices(Config));   // see Sim.Detached: async void Open() retry loops
+            Sim.Detached(() =>
+            {
+                Service.StartMotors();                                // motors open last, in the background; their failures are asserted
+                Service.WhenMotorsOpened().Wait();
+            });
             Sim.Detached(() => Service.LoadInputDevices(Config));
         }
 
@@ -703,6 +708,45 @@ PhidgetsInputInstances:
     Channel: 1
     ProsimDataRef: S_ONE
 ";
+
+        [Fact]
+        [Trait("Category", "Regression")]
+        public void Motors_are_opened_last_and_do_not_hold_up_loading()
+        {
+            // A motor that does not answer stalls the Phidget22 library (~10 s per attempt) and every other channel's open
+            // with it. Motors are therefore only created by the load, read as "opening" while queued, and open when
+            // StartMotors is called (after the other devices), in the background.
+            var sw = System.Diagnostics.Stopwatch.StartNew();
+            LoadOut(Cfg(@"
+PhidgetsBLDCMotorInstances:
+  - Serial: 2101
+    HubPort: 0
+    RefTurnOn: system.gates.B_ON
+    RefCurrentPos: system.analog.A_POS
+    RefTargetPos: system.gauge.G_POS
+    Options:
+      MaxVelocity: 0.6
+PhidgetsDCMotorInstances:
+  - Serial: 2102
+    HubPort: 1
+    RefTargetPos: system.gauge.G_TRIM
+"));
+            long loadMs = sw.ElapsedMilliseconds;
+
+            Assert.True(loadMs < 3000, $"loading two missing motors took {loadMs} ms");
+            Assert.True(PhidgetDevice.IsOpening(_s.BLDCMotors[0]));      // queued
+            Assert.True(PhidgetDevice.IsOpening(_s.DCMotors[0]));
+            Assert.DoesNotContain(_log.Errors, e => e.Contains("2101") || e.Contains("2102"));   // nothing opened yet
+
+            Assert.Equal(2, Sim.Detached(() => _s.StartMotors()));
+            Assert.Equal(0, Sim.Detached(() => _s.StartMotors()));       // only once
+            Assert.True(PhidgetDevice.IsOpening(_s.BLDCMotors[0]));      // opening
+            Sim.Detached(() => _s.WhenMotorsOpened().Wait());
+            Assert.False(PhidgetDevice.IsOpening(_s.BLDCMotors[0]));
+            Assert.False(PhidgetDevice.IsOpening(_s.DCMotors[0]));
+            Assert.Contains(_log.Errors, e => e.Contains("BLDC motor 2101 port 0 failed to start"));
+            Assert.Contains(_log.Errors, e => e.Contains("Open Fail for DC Motor 2102"));
+        }
 
         [Fact]
         public void A_null_or_empty_config_loads_nothing_and_does_not_throw()

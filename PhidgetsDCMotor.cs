@@ -25,6 +25,14 @@ namespace Phidgets2Prosim
 
         private readonly DCMotor _motor = new DCMotor();
 
+        // The motor, plus the position-feedback voltage input when one is configured
+        public override System.Collections.Generic.IEnumerable<Phidget> GetChannels()
+        {
+            yield return _motor;
+            if (VoltageInput != null)
+                foreach (var ch in VoltageInput.GetChannels()) yield return ch;
+        }
+
         public PhidgetsDCMotor(
             int deviceSerialNumber,
             int hubPort,
@@ -45,7 +53,10 @@ namespace Phidgets2Prosim
             {
                 await base.InitializeAsync();
 
-                OpenMotor();
+                // Open(5000) blocks until the motor attaches or times out: run it on a pool thread so the caller is not
+                // held up by a motor that does not answer
+                PrepareMotor();
+                await OpenInBackground(_motor, 5000, ConfigureMotor);
 
                 SendInfoLog($"DCMotor Connected: serial={Serial} hub={HubPort} ch={Channel} accel={Acceleration}");
             }
@@ -56,7 +67,18 @@ namespace Phidgets2Prosim
             }
         }
 
+        /// <summary>Shows the motor as "opening" on the dashboard until <see cref="InitializeAsync"/> runs.</summary>
+        public void MarkQueued() => SetQueued(_motor);
+
         private void OpenMotor()
+        {
+            PrepareMotor();
+            _motor.Open(5000);
+            ConfigureMotor();
+        }
+
+        // Addressing; set before opening
+        private void PrepareMotor()
         {
             _motor.HubPort = HubPort;
             _motor.Channel = Channel;
@@ -66,7 +88,11 @@ namespace Phidgets2Prosim
                 _motor.IsRemote = true;
             }
             _motor.DeviceSerialNumber = Serial;
-            _motor.Open(5000);
+        }
+
+        // Hardware settings; applied once attached
+        private void ConfigureMotor()
+        {
             if (Acceleration <= 0) Acceleration = 50;
             _motor.Acceleration = Acceleration;
             _motor.CurrentLimit = (CurrentLimit > 0) ? CurrentLimit : 4;
