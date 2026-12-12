@@ -142,6 +142,9 @@
       <SubType>Form</SubType>
     </Compile>
     <Compile Include="PhidgetsLink.cs" />
+    <Compile Include="ProsimShortcutsUI.cs">
+      <SubType>Form</SubType>
+    </Compile>
     <Compile Include="VoltageEditorUI.cs">
       <SubType>Form</SubType>
     </Compile>

@@ -226,7 +226,7 @@ namespace Phidgets2Prosim.Tests
         {
             Assert.Equal(0.0, new PhidgetsEncoderInst().ScaleFactor);
             var b = new PhidgetsButtonInst();
-            Assert.Equal(0, b.InputValue);
+            Assert.Equal(1, b.InputValue);      // a shortcut button sends 1 while held, 0 when released, unless set
             Assert.Equal(0, b.OffInputValue);
             Assert.Null(b.Name);
         }

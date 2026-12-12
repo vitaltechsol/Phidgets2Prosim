@@ -618,7 +618,7 @@ namespace Phidgets2Prosim
                 {
                     string btnRef = string.IsNullOrWhiteSpace(inst.ProsimDataRef)
                         ? "test"
-                        : "system.switches." + inst.ProsimDataRef;
+                        : PhidgetsButton.FullRef(inst.ProsimDataRef);
                     var b = new PhidgetsButton(
                         idx, inst.Name, _connection,
                         btnRef, inst.InputValue, inst.OffInputValue);

@@ -24,6 +24,19 @@ namespace Phidgets2Prosim
             SendInfoLog("->****Attached " + prosimDataRef + " to button: " + index);
         }
 
+        /// <summary>
+        /// The ProSim ref a Button mapping writes to: a full name ("system.…") is used as is, a short one is a switch
+        /// ("S_GP" → "system.switches.S_GP").
+        /// </summary>
+        public static string FullRef(string prosimDataRef)
+        {
+            string r = (prosimDataRef ?? "").Trim();
+            return r.StartsWith("system.", StringComparison.OrdinalIgnoreCase) ? r : ProsimRefCatalog.Switches + r;
+        }
+
+        /// <summary>Lets go of the ProSim ref this button writes to (when it is no longer used).</summary>
+        public void Release() => ReleaseRefs();
+
         public void StateChangeOn(object sender, EventArgs e)
         {
             var dataRef = WriteRef(ProsimDataRef);   // one per button, kept: not one per press

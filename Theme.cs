@@ -205,6 +205,8 @@ namespace Phidgets2Prosim
         Tab,
         /// <summary>Sidebar navigation item.</summary>
         Nav,
+        /// <summary>Small momentary button on the sidebar (ProSim Shortcuts): lights up while held.</summary>
+        Shortcut,
     }
 
     /// <summary>Flat rounded button; <see cref="Kind"/> picks the colours so all views look the same.</summary>
@@ -264,6 +266,11 @@ namespace Phidgets2Prosim
                     radius = 0;
                     fill = _selected || _down ? Theme.SidebarActive : _hover ? Theme.SidebarHover : Theme.Sidebar;
                     fore = _selected ? Color.White : _hover ? Hex(0xE2E8F0) : Theme.SidebarText; break;
+                case ButtonKind.Shortcut:
+                    radius = 4;
+                    fill = _down ? Theme.Accent : _hover ? Hex(0x334155) : Theme.SidebarHover;
+                    border = _down ? Theme.Accent : Hex(0x334155);
+                    fore = _down || _hover ? Color.White : Hex(0xE2E8F0); break;
                 default: // Secondary
                     fill = _down ? Theme.Hex(0xF1F5F9) : _hover ? Theme.Hex(0xF8FAFC) : Color.White;
                     border = _hover ? Theme.Disabled : Theme.BorderStrong;
@@ -273,7 +280,8 @@ namespace Phidgets2Prosim
             if (!Enabled)
             {
                 fore = Theme.Disabled;
-                if (_kind != ButtonKind.Tab && _kind != ButtonKind.Nav) { fill = Theme.Hex(0xF1F5F9); border = Theme.Border; }
+                if (_kind == ButtonKind.Shortcut) { fore = Hex(0x475569); fill = Theme.Sidebar; border = Theme.SidebarHover; }
+                else if (_kind != ButtonKind.Tab && _kind != ButtonKind.Nav) { fill = Theme.Hex(0xF1F5F9); border = Theme.Border; }
             }
 
             if (!fill.IsEmpty)

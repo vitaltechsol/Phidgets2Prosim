@@ -314,7 +314,7 @@ namespace Phidgets2Prosim
 		// Name of the button
 		public string Name { get; set; }
 		// value to send to prosim when button is on
-		public int InputValue { get; set; }
+		public int InputValue { get; set; } = 1;
 
 		// value to send to prosim when button is off
 		public int OffInputValue { get; set; } = 0;

@@ -64,6 +64,7 @@
 
             ProsimRefCatalog.LoadCache(); // offline suggestions until ProSim connects and refreshes the list
             InitializeComponent();
+            InitShortcutsSidebar();
             _log.Attach(txtLog);
             this.Icon = Properties.Resources.ph2pr;
             // Voltage In: picking a DataRef whose description ends in "[0 - 1024]" sets the curve's max output to 1024
@@ -285,6 +286,7 @@
 
         void UpdateStatusLabel()
         {
+            UpdateShortcutsEnabled();
             if (_prosim.IsConnected)
             {
                 UpdatePauseLabel();
@@ -417,6 +419,7 @@
             bool configReady = CheckAndMigrateConfig();
             if (configReady)
             {
+                RefreshShortcuts();
                 btnConnectProsim.Text = "Loading...";
                 btnConnectProsim.Enabled = false;
 
@@ -983,6 +986,8 @@
                     txtDeviceProsimRef.Text = bt.ProsimDataRef ?? "";
                     ShowAdvancedPanel(pnlAdvancedProperties_Simple);
                     txtButtonName.Text      = bt.Name ?? "";
+                    txtButtonOnValue.Value  = bt.InputValue;
+                    txtButtonOffValue.Value = bt.OffInputValue;
                     break;
             }
         }
@@ -1015,7 +1020,10 @@
             if (panel == pnlAdvancedProperties_Simple)
             {
                 gridSimple.SetVisible(txtEncoderScale, _activeDeviceCategory == "Encoders");
-                gridSimple.SetVisible(txtButtonName, _activeDeviceCategory == "Buttons");
+                bool button = _activeDeviceCategory == "Buttons";
+                gridSimple.SetVisible(txtButtonName, button);
+                gridSimple.SetVisible(txtButtonOnValue, button);
+                gridSimple.SetVisible(txtButtonOffValue, button);
             }
         }
 
@@ -1036,6 +1044,8 @@
             txtEncoderScale.Value = 1;
             ResetOutputFields();
             txtButtonName.Text = "";
+            txtButtonOnValue.Value = 1;
+            txtButtonOffValue.Value = 0;
             ResetVoltageFields();
 
             clbMultiChannels.ClearAll();
@@ -1233,6 +1243,7 @@
         // Applies a saved / deleted mapping to the running devices (no restart) for categories that support it
         private void ApplyDeviceChanges(string category)
         {
+            if (category == "Buttons") RefreshShortcuts();   // the sidebar shortcuts are built from the Buttons mappings
             var cfg = _config.Load();
             if (cfg == null) return;
             // a running Multi-Input test yields to the config; if it had released the input devices, load them all fresh
@@ -1330,7 +1341,8 @@
                         var b = EditTarget(cfg.PhidgetsButtonInstances, idx, out at, out isNew);
                         b.Serial = serial; b.HubPort = hubPort; b.Channel = channel; b.ProsimDataRef = prosimRef;
                         b.Name = txtButtonName.Text.NullIfEmpty();
-                        if (isNew) b.InputValue = 1;
+                        b.InputValue    = (int)txtButtonOnValue.Value;
+                        b.OffInputValue = (int)txtButtonOffValue.Value;
                         break;
                     }
                     case "Multi-Input":
