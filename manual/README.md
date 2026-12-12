@@ -1,612 +1,576 @@
-# Installation and Configuration Guide for Phidgets2Prosim
+# Phidgets2Prosim User Manual
 
 ## Overview
 
-This manual provides detailed instructions for installing Phidgets2Prosim and updating the `config.yaml` file to configure various Phidget device instances. Each instance type corresponds to a specific phidget device.
-
-## [Installation Guide](#installation-guide)
-
-1. **Download the Software**
-
-   - Visit the [GitHub Releases](https://github.com/vitaltechsol/Phidgets2Prosim/releases) page. (Don't need to download the source files)
-   - Download the latest `.zip` file.
-
-2. **Install the Software**
-
-   - Unzip the downloaded file to a desired location.
-   - If you are using multiple PCs, it is recommended to install this software on a secondary PC. USB cards must be connected to the same seconday PC and not the main ProSim PC.
-
-3. **Configure the Software**
-
-   - Locate the `config.yaml` file in the installation folder.
-   - Edit the `config.yaml` file to match your device configuration.
-   - Use `config_sample.yaml` as a reference for more detailed configuration examples.
-
-   You can use any text editor, even notepad but a good free editor is [Sublime Text](https://www.sublimetext.com/)
-
-   Ensure each section follows the YAML format correctly, with proper indentation and spacing. Restart the application after any configuration changes to apply updates.
-
-5. **Run the Software**
-
-   - Make sure ProSim is running.
-   - Make sure Phidgets Control Panel inputs are all closed or quit Phidgets Control Panel (It can stop the channels from being used if open).
-   - Execute `Phidgets2Prosim.exe` to start the application.
-   - To make changes, quit the application, edit the Config.yaml file and re-start the application
-
-
-## Config.yaml General Structure
-
-This guide covers the essential structure and properties for configuring Phidget devices in `config.yaml`. Adjust values based on your system requirements.
-Currently rhere is no User Interface to add or change the configuration. It all done through this configuration file. You can use any text editor, even notepad but a good free editor is [Sublime Text](https://www.sublimetext.com/)
-
-The `config.yaml` file consists of several sections:
-
-- `GeneralConfig`: General settings for the ProSim connection.
-- `PhidgetsHubsInstances`: Lists all hub devices.
-- Various `Phidgets` device sections for different types of instances.
-
-##  Prosim datarefs list
- 
-[Prosim Data Refs List](https://docs.google.com/spreadsheets/d/1CSBgNBA1x6DjuY8paAMT7_TFc9DFpK48wiUeUQj5Lz8/edit)
+Phidgets2Prosim connects Phidgets VINT hubs and modules to ProSim-AR 737. Everything is set up from the application's own screens: you add your hubs, then map each Phidgets channel (inputs, outputs, motors, gauges…) to a ProSim DataRef. Changes are saved automatically to `config.yaml` in the installation folder, so there is no need to edit that file by hand.
 
 ## Index
 
-- [Installation Guide](#installation-guide)
-- [General Configuration](#general-configuration)
-- [Hub Instances](#hub-instances)
-- [Phidgets Inputs](#phidgets-input)
-- [Phidgets Multi-Inputs](#phidgets-multi-inputs)
-- [Phidgets Output](#phidgets-output)
-- [Phidgets Gates](#phidgets-gates)
-- [Phidgets Audio Gates](#phidgets-audio-gates)
-- [Phidgets BL DC Motors](#phidgets-bl-dc-motors)
-- [Phidgets Voltage Outputs (For gauges)](#phidgets-voltage-output)
-- [Phidgets Voltage Input (For pots)](#phidgets-voltage-input)
-- [Custom Trim Wheel](#custom-trim-wheel)
-- [Phidgets Buttons](#phidgets-button)
-- [Validation](#validation)
+- [Installation](#installation)
+- [The main window](#the-main-window)
+- [Dashboard](#dashboard)
+- [Manage Hubs](#manage-hubs)
+- [I/O Mappings: the basics](#io-mappings-the-basics)
+- Mapping types
+  - [Outputs](#outputs)
+  - [Gates](#gates)
+  - [Audio](#audio)
+  - [Inputs](#inputs)
+  - [Multi-Input](#multi-input)
+  - [Encoders](#encoders)
+  - [Voltage Out (gauges)](#voltage-out-gauges)
+  - [Voltage In (potentiometers)](#voltage-in-potentiometers)
+  - [DC Motors](#dc-motors)
+  - [BL DC Motors](#bl-dc-motors)
+  - [Links](#links)
+  - [Buttons](#buttons)
+- [Special Drives](#special-drives)
+  - [Trim Wheel](#trim-wheel)
+  - [Parking Brake](#parking-brake)
+- [Settings](#settings)
+- [When changes take effect](#when-changes-take-effect)
+- [Upgrading from an older version](#upgrading-from-an-older-version)
+- [Motor tuning guide](#motor-tuning-guide)
 
-
-### Example Basic Configuration. Single input and Single Output
-
-```yaml
-GeneralConfig:
-  Schema: 1.0    
-  ProSimIP: 127.0.0.1
-PhidgetsHubsInstances:
-   - hub5000-1
-
-PhidgetsOutputInstances:
-  - Serial: 668522
-    HubPort: 1
-    Channel: 9
-    ProsimDataRef: I_MIP_GEAR_NOSE_DOWN
-
-PhidgetsInputInstances:
-  - Serial: 618534
-    HubPort: 2
-    Channel: 0
-    ProsimDataRef: S_FIRE_FAULT_TEST
-    InputValue: 1
-```
-
-## [General Configuration](#general-configuration)
-
-```yaml
-GeneralConfig:
-  Schema: 1.0
-  ProSimIP: <ProSim_IP_Address>
-  OutputBlinkFastIntervalMs: 300
-  OutputBlinkSlowIntervalMs: 600
-  OutputDefaultDimValue: 0.7
-```
-
-- `Schema`: Version of the configuration schema (DO NOT CHANGE).
-- `ProSimIP`: IP address for the ProSim connection. Update with your prosim server IP.
-- `OutputBlinkFastIntervalMs`: (Optional) Default value used for fast blinking outputs in milliseconds. Default is 300.
-- `OutputBlinkSlowIntervalMs`: (Optional) Default value used for slow blinking outputs in milliseconds. Default is 600.
-- `OutputDefaultDimValue`:  (Optional) Default value used for dim output state, when not specified in the output itself. Default is 0.7 (0 is full dim, 1 is full bright)
-
-## [Hub Instances](#hub-instances)
-
-```yaml
-PhidgetsHubsInstances:
-  - hub5000-1
-  - hub5000-2
-```
-
-List each hub device server name. Found in Phidgets control panel. 
-
-For Ethernet hubs you can change the hub name using the Phidgets hub web interface and use a more descriptive name. 
-For USB cards you can change the name by right-clicking and setting the device label.
-
-Hubs are initialized here but each instace uses the Serial number to talk to the hub. These do not need to be reference again. But they must be initialized.
-
-USB cards that are already registered and used with ProSim cannot be used with this application. They have to be fully dedicated here.
-For Etherner hubs that can used by both this sofware and ProSim at the same time.
-
-## [Phidgets Inputs](#phidgets-inputinst)
-
-```yaml
-PhidgetsInputInstances:
-  - Serial: 618534
-    HubPort: 2
-    Channel: 0
-    ProsimDataRef: S_FIRE_FAULT_TEST
-    InputValue: 1
-    OffInputValue: 0
-
-    ProsimDataRef2: S_FIRE_SECONDARY
-    ProsimDataRef3: S_FIRE_TERTIARY
-```
-
-**Properties:**
-
-- `Serial`: Phidget device serial number.
-- `HubPort`: Hub port number (-1 for USB).
-- `Channel`: Channel number.
-- `ProsimDataRef`: Data reference for ProSim.
-- `InputValue`: Value sent when input is active.
-- `OffInputValue`: Value sent when input is inactive.
-- `ProsimDataRef2/3`: Additional optional data references that will turn on of off with the input.
-
-## [Phidgets Multi-Inputs](#phidget-smultiinputinst)
-
-```yaml
-PhidgetsMultiInputInstances:
-  - Serial: 668015
-    HubPort: 0
-    Channels: [14, 15]
-    ProsimDataRef: S_OH_APU
-    Mappings:
-      "01": 2
-      "10": 0
-      "00": 1
-```
-
-**Properties:**
-
-- `Channels`: The input channels to be combined.  Example: `[14, 15]` means Phidgets inputs 14 and 15 will be read together as a group.
-- `Mappings`:  A table that links each input combination to a ProSim value.  
-  - Keys are strings made of `1` (On) and `0` (Off).  
-  - The order of digits **matches the order of `Channels`**.  
-  - Values are the numbers ProSim expects for that control.
- 
-This instance allows you to send a single switch signal to prosim, based on a combination of multiple phidget inputs.
+ProSim DataRefs reference: [ProSim DataRefs list](https://docs.google.com/spreadsheets/d/1CSBgNBA1x6DjuY8paAMT7_TFc9DFpK48wiUeUQj5Lz8/edit)
 
 ---
 
-## How Mappings Work
+## Installation
 
-- `"01": 2` → Channel 14 = **Off**, Channel 15 = **On** → ProSim value sent **2**  
-- `"10": 0` → Channel 14 = **On**, Channel 15 = **Off** → ProSim value sent **0**  
-- `"00": 1` → Channel 14 = **Off**, Channel 15 = **Off** → ProSim value sent **1**  
+1. **Download**
+   - Go to the [GitHub Releases](https://github.com/vitaltechsol/Phidgets2Prosim/releases) page and download the latest `.zip` file (you don't need the source files).
 
-If you want to send a value when **both are On**, add `"11": <value>`.
+2. **Install**
+   - Unzip the file to a folder of your choice.
+   - If you use more than one PC, install it on a secondary PC. USB-connected Phidgets must be plugged into that same secondary PC, not the main ProSim PC.
 
----
+3. **Run**
+   - Start ProSim.
+   - Close the Phidgets Control Panel (or at least close any channels open in it). A channel open in the Control Panel cannot be used by this application.
+   - Start `Phidgets2Prosim.exe`.
 
-## Finding What Each Value Means
+On first run the application creates an empty `config.yaml` and opens on the Dashboard. Then:
 
-Check the **ProSim DataRefs Spreadsheet list**.
+1. Enter the ProSim IP address on the [Dashboard](#dashboard) and connect.
+2. Add your hubs on [Manage Hubs](#manage-hubs).
+3. Create your mappings on [I/O Mappings](#io-mappings-the-basics).
 
-For example, for `system.switches.S_OH_APU: (APU switch [0:Off, 1:On, 2:Start])`:
-- `2` = Start
-- `0` = Off
-- `1` = On
-
-
-So if ProSim receives `2`, the APU switch moves to **Start**.
-
----
-
-## Using More Inputs
-
-You can use as many inputs as you want. For example:
-
-```yaml
-Channels: [14, 15, 16]
-Mappings:
-  "010": 1
-  "000": 0
-  "111": 2
-  "101": 3
-```
-
-Here, `"010"` means:  
-- Channel 14 = Off  
-- Channel 15 = On  
-- Channel 16 = Off
-
-ProSim receives **1**. The order is not relevant, the value sent is what matters.
+> **Sharing hardware with ProSim:** USB Phidgets already registered in ProSim cannot be used by this application; they must be dedicated to it. Network (Ethernet) hubs can be used by ProSim and this application at the same time.
 
 ---
 
-## [Phidgets Outputs](#phidgetsoutputinst)
-
-```yaml
-PhidgetsOutputInstances:
-  - Serial: 668522
-    HubPort: 1
-    Channel: 9
-    ProsimDataRef: I_MIP_GEAR_NOSE_DOWN
-
-    DelayOn: 500
-    Inverse: true
-    DelayOff: 300
-    ProsimDataRefOff: I_MIP_GEAR_NOSE_UP
-```
-
-**Properties:**
-
-- `Serial`: Phidget device serial number.
-- `HubPort`: Hub port number (-1 for USB).
-- `Channel`: Channel number.
-- `ProsimDataRef`: Data reference for ProSim.
- 
-- `Inverse`: (optional) Inverts the on/off behavior.
-- `DelayOn`: (optional) Delay in milliseconds before turning on.
-- `MaxTimeOn`: (optional) Maximum time to stay on in milliseconds before turning off.
-- `ProsimDataRefOff`: (optional) Alternate data reference to turn off.
-- `ValueOn`: (optional) Value when prosim output is on (1 is 100%), default is 1
-- `ValueOff`: (optional) Value when prosim output is off (0 is 0%), default is 0
-- `ValueDim`: (optional) Value when prosim output is dim (0.7 is 70%), default is 0.7
-
-## [Phidgets Gates](#phidgetsgateinst)
-
-```yaml
-PhidgetsGateInstances:
-  - Serial: 668066
-    HubPort: 4
-    Channel: 1
-    ProsimDataRef: B_STICKSHAKER_FO
-```
-
-```
-- Serial: 746062 
-    HubPort: 4
-    Channel: 0
-    ProsimDataRef: B_TRIM_MOTOR_DOWN
-    ProsimDataRef2: B_TRIM_MOTOR_UP     (This is optional and only applies to Gates)
-    Operator: OR                        (This is optional and only applies to Gates, AND / OR will apply to the 2 datarefs and the final logic outcome will trigger the action for the channel)
-```
-
-**Properties:** Same as `PhidgetsOutputInstances`. But used for ProSim Gate refs.
-
-## [Phidgets Audio Gates](#phidgetsaudioinst)
-
-```yaml
-PhidgetsAudioInstances:
-  - Serial: 618534
-    HubPort: 5
-    Channel: 8
-    ProsimDataRef: "Gear_warning"
-```
-
-Same properties as `PhidgetsOutputInstances`. But used for ProSim Audio gate refs
-
-
-
-## [Phidgets BL DC Motors](#phidgetsbldcmotorinst)
-
-```yaml
-PhidgetsBLDCMotorInstances:
-  - Serial: 668066
-    HubPort: 0
-    Reversed: false
-    Offset: 0
-    RefTurnOn: system.gates.B_THROTTLE_SERVO_POWER_RIGHT
-    RefCurrentPos: system.analog.A_THROTTLE_RIGHT
-    RefTargetPos: system.gauge.G_THROTTLE_RIGHT
-    Acceleration: 0.8
-```
-```
-- Serial: 746062
-    HubPort: 2
-    Reversed: false
-    Offset: 0
-    RefTurnOn: system.gates.B_SPEED_BRAKE_DEPLOY
-    RefTurnOn2: system.gates.B_SPEED_BRAKE_RESTOW       (This is Optional and the logic applied will be 'OR', eg: if RefTurnOn OR RefTurnOn2 are true the motor on this channel will move)
-    RefCurrentPos: system.analog.A_SPEEDBRAKE
-    RefTargetPos: system.gauge.G_SPEEDBRAKE
-    Acceleration: 1
-```
-In aditon to the above basic parameters, you can use the following PID parameters(optional) to fine tune the motors motion profile, 
-detailed description of these parameters can be found at the end of this document.
-```
-    MaxVelocity: 0.20
-    MinVelocity: 0.02
-    VelocityBand: 250.0
-    CurveGamma: 0.55
-    DeadbandEnter: 2.0
-    DeadbandExit: 4.0
-    MaxVelStepPerTick: 0.008
-    Kp: 0.0
-    Ki: 0.0
-    Kd: 0.0
-    IOnBand: 8.0
-    IntegralLimit: 0.3
-    PositionFilterAlpha: 0.30
-    TickMs: 20
-```
-
-**Properties:**
-
-- `Offset`: Adjust position offset. If one Motor is not synced with the other, a little offset can even them out.
-- `Reversed`: Invert motor direction.
-- `RefTurnOn`: ProSim ref to activate motor.
-- `RefCurrentPos`: Current position ref.
-- `RefTargetPos`: Target position ref.
-- `Acceleration`: Speed acceleration (0.1-1.0).
-
-## [Phidgets Voltage Output](#phidgetsvoltageoutputinst)
-
-```yaml
-PhidgetsVoltageOutputInstances:
-  - Serial: 668522
-    HubPort: 2
-    ScaleFactor: 500
-    Offset: 0
-    ProsimDataRef: G_MIP_BRAKE_PRESSURE
-```
-
-SIN/COS mode example:
-
-```yaml
-PhidgetsVoltageOutputInstances:
-  - Serial: 745138
-    HubPort: 4
-    ProsimDataRef: G_MIP_STDBY_ATT_BANK
-    UseSinCos: true
-    CosSerial: 745138
-    CosHubPort: 5
-    WrapDegrees360: false
-    AmplitudeVolts: 10.0
-    ScaleFactor: 1
-    SmoothFactor: 0.1
-    Interval: 10
-    SmoothAngleStep: 0.50
-    TargetUpdateIntervalMs: 20
-    TargetFilterAlpha: 0.12
-    DeadbandDegrees: 0.03
-```
-
-**Properties:**
-
-- `ScaleFactor`: Scales ProSim value output to the analogue voltage output. For example if the Phidgets voltage output is 0v to 5v but the Prosim Output is 0 to 10, then ScaleFactor would be 2 since we have to divide the Prosim Value by 2 to match the correct range. 
-- `Offset`: Addiotional Offset applied to the output. For example the gauge full range is 1v to 5v then Offset 1 will add one extra volt to the calculated value (after Scale Factor is applied). If you are using a -10v to 10v Phidgets analog output, then a -10 offset will set the calcualated range to start at -10v.
-- `Interval`: (Optional) Output update interval in milliseconds. Default is `10`.
-- `SmoothFactor`: (Optional) Smoothing step. In single-channel mode it is volts per tick. In SIN/COS mode it is used as the fallback angle step if `SmoothAngleStep` is not set. Default is `0.1`.
-- `UseSinCos`: (Optional) Enables dual-output SIN/COS mode. Default is `false`.
-- `AmplitudeVolts`: (Optional) SIN/COS output amplitude in volts. Default is `10.0`.
-- `WrapDegrees360`: (Optional) Wraps the angle to `0..360` and uses shortest-path motion. Use `true` for heading-style gauges and `false` for pitch/roll. Default is `false`.
-- `SwapSinCos`: (Optional) Swaps the SIN and COS output voltages. Default is `false`.
-- `InvertSin`: (Optional) Inverts the SIN output voltage. Default is `false`.
-- `InvertCos`: (Optional) Inverts the COS output voltage. Default is `false`.
-- `SmoothAngleStep`: (Optional) Maximum angle movement in degrees per timer tick for SIN/COS mode. If `0` or less, `SmoothFactor` is used instead. Default is `0.0`.
-- `TargetUpdateIntervalMs`: (Optional) How often to pull and filter the latest target angle in SIN/COS mode. Default is `50`.
-- `TargetFilterAlpha`: (Optional) Low-pass filter strength for the target angle in SIN/COS mode. Range `0..1`. Higher is more responsive. Default is `0.15`.
-- `DeadbandDegrees`: (Optional) Ignores tiny SIN/COS target changes smaller than this value in degrees. Default is `0.05`.
-- `CosSerial`: (Optional) Serial number for the COS output device. If omitted it uses the same serial as the main output.
-- `CosHubPort`: (Optional) Hub port for the COS output device. If omitted it uses the same hub port as the main output.
-- `SinChannel`: (Optional) Channel used for the SIN output on multi-channel devices. Default is `0`.
-- `CosChannel`: (Optional) Channel used for the COS output on multi-channel devices. Default is `0`.
-
-## [Phidgets Voltage Input](#phidgetsvoltageinputinst)
-
-*Voltage ratio input is used here**
-
-```yaml
-PhidgetsVoltageInputInstances: 
-  - Serial: 742112
-    HubPort: 5
-    Channel: 0
-    ProsimDataRef: A_ASP2_VHF_1_VOLUME
-
-  - Serial: 742112
-    HubPort: 5
-    Channel: 1
-    InputPoints: [0, 0.2, 0.4, 0.8, 1]
-    OutputPoints: [0,100, 500, 800, 1024]
-    DataInterval: 20
-    InterpolationMode: Curve
-    CurvePower: 3.0
-    ProsimDataRef: A_ASP2_VHF_2_VOLUME
-    MinChangeTriggerValue: 0.005
-```
-
-**Properties:**
-
-- `InputPoints`: (optional) Array of input values to interpolate from phidgets. The default is `[0, 1]` This means the minimum input value from phidgets is 0, and max is 1. The range in between can have up to 4 decimal points. for example `[0, 0.2543, 1]`  
-- `OutputPoints`: (optional) Array of output values to interpolate to prosim. The default is `[0, 255]` This means the minimum input value sent to prosim is 0, and max is 255. The output is while integer numbers  `[0, 100, 255]`  .
-- `DataInterval`: (optional) How long to wait to send the next data in ms. The default is 50. Minimum is 20. Lower values sends data faster. 
-- `InterpolationMode`: (optional) `Linear`, `Curve`, or `Spline`. Default is `Linear`
-- `CurvePower`: (optional). Applies exponential curve between points using a power factor. Default is 2.0
-- `MinChangeTriggerValue`: (optional) Minimum value detected to send data. Default is 0.002. This mean value needs to change by at least 0.002 for it to show up. Use higher values to filter out noise.
-
-## [Custom Trim Wheel](#customtrimwheelinst)
-
-```yaml
-CustomTrimWheelInstance:
-    Serial: 742112
-    Channel: 5
-    DirtyUp: 1
-    DirtyDown: 0.8
-    CleanUp: 0.6
-    CleanDown: 0.6
-    APOnClean: 0.7
-    APOnDirty: 0.5
-```
-Values are for speed, where 1 is 100% and 0 is 0%. Up and down speeds are different because of the air forces it takes to move the trim tab.
-
-**Properties:**
-- `Channel`: Use this for the hub port
-- `DirtyUp/Down`: Speed with dirty configuration.
-- `CleanUp/Down`: Speed with clean configuration.
-- `APOnClean/Dirty`: Speed under autopilot.
-
-## [Phidgets Button](#phidgetsbuttoninst)
-
-```yaml
-PhidgetsButtonInstances:
-  - Name: Door Unlock
-    ProsimDataRef: S_FLIGHT_DEK_DOOR
-    InputValue: 2
-    OffInputValue: 0
-```
-
-**Properties:**
-
-- `Name`: Button name.
-- `InputValue`: Value when pressed.
-- `OffInputValue`: Value when released.
-
-
-## BLDC PID Tuning Guide
-
-Motor tuning parameters (short descriptions)
-
-- `MaxVelocity` (0–1)
-Top speed the controller will command when the position error is large. Higher = faster moves, more risk of overshoot.
-
-- `MinVelocity` (0–1)
-Smallest speed used when close to target (to overcome stiction). Too high causes buzz/dither; too low can stall.
+## The main window
 
-- `VelocityBand` (position units)
-Error size at which the controller reaches MaxVelocity. Smaller band = more aggressive (higher speed for the same error).
+The sidebar on the left switches between the pages:
 
-- `CurveGamma` (≈0.5–1.5)
-Shapes how speed grows as error increases. Lower = softer near zero (gentler approach), higher = more bite near zero.
+| Page | Purpose |
+|---|---|
+| **Dashboard** | ProSim connection, count of active devices, console log |
+| **Manage Hubs** | Find and add the Phidgets hubs the application uses |
+| **I/O Mappings** | Add, edit and delete the mapping for every channel |
+| **Special Drives** | Trim wheel motor and parking brake |
+| **Settings** | Blink speeds and default dim level for outputs |
 
-- `DeadbandEnter` (position units)
-If |error| falls below this, the loop declares “settled” and stops the motor. Tighten only after you’re stable.
-
-- `DeadbandExit` (position units)
-Must be > DeadbandEnter. If |error| rises above this, motion resumes. The gap provides hysteresis (prevents chatter).
-
-- `MaxVelStepPerTick` (0–1 per tick)
-Software slew-rate limit on velocity commands (extra smoothing on top of hardware acceleration). Lower = smoother.
-
-- `Kp` (proportional gain)
-Adds push proportional to error. Too high → overshoot/oscillation; too low → residual error.
-
-- `Ki` (integral gain)
-Accumulated push to remove steady bias. Use tiny values; enable only after P is stable. Can introduce slow oscillation if too high.
-
-- `Kd` (derivative gain, optional)
-Damps changes by reacting to error rate. Helpful for overshoot; noisy signals limit its usefulness. Keep very small.
-
-- `IOnBand` (position units, optional)
-Only allow the integrator to act when |error| is above this band. Prevents integral “pumping” at the setpoint.
-
-- `IntegralLimit` (0–1)
-Anti-windup clamp for the integral term. Smaller = safer; loosen only if you need more integral authority.
-
-- `PositionFilterAlpha` (0–1)
-EMA smoothing of measured position:
-filtered = alpha*new + (1-alpha)*prev.
-Higher alpha = less smoothing (more responsive, more noise). Lower alpha = more smoothing (more lag, less noise).
-
-- `TickMs` (ms)
-Control loop period. Lower value (faster loop) = quicker response but can require smaller MaxVelStepPerTick.
-
-- `Acceleration` (0-1 hardware)
-Device-level ramp on velocity changes. Acts like built-in slew. Combine with MaxVelStepPerTick for very smooth motion.
-
-- `TargetBrakingStrength` (0–1, hardware)
-How aggressively the device resists motion when stopping. Higher = snappier stop; too high can induce jerk.
-
-#######################################
-A simple, repeatable tuning workflow
-#######################################
-
-Goal: first make it stable and smooth, then accurate, then fast.
-
-0) Establish a smooth baseline
-
-Set: Kp = 0, Ki = 0, Kd = 0 (no PID yet).
-
-Use conservative values:
-MaxVelocity 0.20, MinVelocity 0.02–0.03,
-VelocityBand 200–300, CurveGamma 0.55–0.65,
-DeadbandEnter 3, DeadbandExit 6,
-MaxVelStepPerTick 0.004–0.008,
-PositionFilterAlpha 0.18–0.30,
-TickMs 20, Acceleration 0.3–1.0.
-
-Verify: long and short moves are smooth, no hunting at rest. If there’s dither, lower MinVelocity, increase DeadbandEnter/Exit, or lower CurveGamma.
-
-1) Improve accuracy (P then tiny I)
-
-Add small P: start Kp = 0.0003.
-If still short of target, try 0.0004. If it overshoots, back down.
-
-Add tiny I only if a small steady error remains: start Ki = 0.00008–0.00012.
-Set IntegralLimit = 0.12–0.18.
-If supported, set IOnBand ≈ a bit wider than DeadbandExit (e.g., 8–12) so I only works when you’re meaningfully away from target.
-
-2) Trim the stop window
-
-Once stable and accurate, narrow DeadbandEnter (e.g., from 3 → 2.5 → 2.0). Keep DeadbandExit larger (e.g., 6) to preserve hysteresis.
-
-3) Make it feel more responsive (optional)
-
-Reduce VelocityBand slightly (e.g., 250 → 200) and/or raise CurveGamma a touch (0.60 → 0.65) for more authority near zero.
-
-If motion gets edgy, undo one change or lower MaxVelStepPerTick.
-
-4) Use D only if needed (optional)
-
-If you still see overshoot with clean signals, try very small Kd (e.g., 0.001–0.002). If noise causes twitching, remove Kd and rely on slew + Acceleration.
-
-Quick “if/then” cheat sheet
-
-Wiggle near setpoint → lower MinVelocity; widen DeadbandEnter/Exit; reduce Ki; lower CurveGamma; increase PositionFilterAlpha; reduce MaxVelStepPerTick; lower Acceleration.
-
-Stops short → raise Kp a bit; slightly reduce VelocityBand; add tiny Ki with small IntegralLimit.
-
-Overshoot on long moves → lower Kp; lower IntegralLimit or Ki; increase MaxVelStepPerTick smoothing (or raise hardware Acceleration slightly); optionally add tiny Kd.
-
-Feels sluggish → increase MaxVelocity; reduce VelocityBand; raise CurveGamma slightly; reduce filtering (PositionFilterAlpha up a bit).
-
-Buzzing/stiction → raise MinVelocity slightly; ensure hardware Acceleration isn’t too low; keep MaxVelStepPerTick reasonable (not too tiny).
-
-########################################
-Typical starting presets (copy/paste)
-########################################
-
-Smooth & safe (good first try)
-```
-MaxVelocity: 0.20
-MinVelocity: 0.02
-VelocityBand: 250
-CurveGamma: 0.60
-DeadbandEnter: 3.0
-DeadbandExit: 6.0
-MaxVelStepPerTick: 0.005
-Kp: 0.0003
-Ki: 0.00010
-Kd: 0.0
-IOnBand: 10.0
-IntegralLimit: 0.15
-PositionFilterAlpha: 0.22
-TickMs: 20
-```
-
-Faster but still civil
-```
-MaxVelocity: 0.30
-MinVelocity: 0.022
-VelocityBand: 200
-CurveGamma: 0.65
-DeadbandEnter: 2.5
-DeadbandExit: 6.0
-MaxVelStepPerTick: 0.006
-Kp: 0.00035
-Ki: 0.00010
-Kd: 0.0 (add 0.001 only if needed)
-IOnBand: 10–12
-IntegralLimit: 0.15
-PositionFilterAlpha: 0.20
-TickMs: 20
-```
+The ProSim connection status (Connected / Paused / Disconnected) stays visible at the bottom of the sidebar on every page.
+
+Keyboard shortcuts:
+
+- **Ctrl+S**: save the mapping (I/O Mappings and Special Drives)
+- **Ctrl+N**: start a new mapping (I/O Mappings)
+- **Del**: delete the selected mapping or hub
+- **Esc** in the search box: clear the search
+
+---
+
+## Dashboard
+
+- **ProSim IP**: address of the PC running ProSim (`127.0.0.1` if it is the same PC). Press **Save** to remember it.
+- **Connect / Disconnect**: connects to ProSim. At startup the application opens all outputs and then connects automatically.
+- **Active devices**: how many devices of each type are currently running.
+- **Console log**: everything the application does, including errors. Errors are shown in a different colour; **Acknowledge** sets them back to the normal colour once you've seen them, and **Clear** empties the on-screen log (the log file on disk is kept).
+
+---
+
+## Manage Hubs
+
+Every mapping is attached to a hub, so add your hubs before you create mappings.
+
+The page has two parts:
+
+- **Hubs on the network** (right): when you open the page, the application searches for hubs automatically. This takes a few seconds. Each hub found is listed with its **Serial**, **Model**, **Network host** and **Status** (`New` or `✓ Added`). Hubs plugged into this PC by USB are found too and show `local` as their network host. Press **Find hubs** to search again.
+- **Your hubs** (left): the hubs the application opens at startup.
+
+**To add a hub:** select it in *Hubs on the network* and press **Add selected**, or double-click it. You can select several at once.
+
+**To stop using a hub without removing it:** untick **Enabled**. It is saved straight away.
+
+**To remove a hub:** select it in *Your hubs* and press **Remove selected** (or the Del key). Mappings that use the hub are kept, so you can add the hub again later and they will work again.
+
+If a hub is not found:
+
+- Check that it is powered and on the same network as this PC.
+- Close the Phidgets Control Panel.
+- Press **Find hubs** again.
+
+> **Tip:** Give your Ethernet hubs descriptive names in the hub's web interface (for example `hub-mip`, `hub-overhead`). The name appears as the network host and makes it easier to pick the right hub when mapping.
+
+---
+
+## I/O Mappings: the basics
+
+All mapping types share the same page layout.
+
+1. **Category tabs** at the top: Outputs, Gates, Audio, Inputs, Multi-Input, Encoders, Voltage Out, Voltage In, DC Motors, BL DC Motors, Links, Buttons.
+2. **Mapping list** on the left: every saved mapping of the selected category, with its **Hub** (serial), **Pt** (port, or `USB`), **Ch** (channel) and **DataRef**. The list is sorted by DataRef; click the **Hub** header to sort by hub, port and channel, and click **DataRef** to go back. Type in the search box to filter by DataRef.
+3. **Editor** on the right: the form for the selected mapping.
+
+### Add a mapping
+
+1. Choose the category tab. The editor opens on an empty **New …** form. (You can also press **+ New** or Ctrl+N at any time.)
+2. Fill in the common fields at the top of the form:
+   - **Hub**: the hub the module is plugged into. Only hubs added on [Manage Hubs](#manage-hubs) appear here.
+   - **Port**: the hub port (0–7) the module is connected to, or **USB** for a module connected straight to the PC.
+   - **Channel**: the channel on the module (for example the input number on a digital input board).
+   - **Connect to** (Inputs, Outputs, Voltage In and Voltage Out only): **ProSim DataRef** to talk to ProSim, or **Variable (name)** to give the mapping a name instead. A [Link](#links) picks its input and output by that name.
+   - **ProSim DataRef**: start typing and pick from the suggestions; any part of the name matches. Each category only suggests the DataRefs that fit it (for example Inputs suggest switches, Outputs suggest indicators), and you don't need to type the `system.switches.` / `system.indicators.` prefix. The full list of DataRefs is loaded from ProSim when it connects; until then the last known list is used.
+   - **Variable name** (shown instead of the DataRef when *Connect to* is Variable): the name of this mapping, for example `Cabin Dimmer Pot`. The fields that only matter to ProSim (extra DataRefs, delays, dim level) are hidden.
+3. Fill in the fields specific to the type (described below). Hover over a field label to see a short explanation.
+4. Press **Save** (Ctrl+S). The mapping appears in the list and stays selected, so further saves update it. A mapping set to Variable shows as `var: <name>` in the list.
+
+Some types don't use every common field: Voltage Out and Multi-Input have no Channel, motors have no Channel or DataRef, Links have no hub of their own (their input and output carry the wiring), and Buttons have no Hub, Port or Channel (they are on-screen buttons).
+
+### Edit a mapping
+
+Click it in the list, change the fields and press **Save**.
+
+### Delete a mapping
+
+Select it in the list and press **Delete** (or the Del key), then confirm.
+
+### Test before you save
+
+Most types have a **Test (not saved)** section at the bottom of the form. It uses the values currently on the form, so you can check your wiring and settings before saving. A test stops automatically when you select another mapping or change page.
+
+---
+
+## Outputs
+
+Turns a digital output (LED, lamp, relay) on and off from a ProSim indicator DataRef.
+
+**Common fields:** Hub, Port, Channel, ProSim DataRef (an indicator, for example `I_MIP_GEAR_NOSE_DOWN`).
+
+**Behaviour**
+
+| Field | Description |
+|---|---|
+| Turn-on delay (ms) | Wait this long before switching on. 0 = no delay. |
+| Max on (ms) | Switch off again after this long. 0 = stay on. |
+| Invert signal logic | Swap on and off. |
+
+**DataRefs**
+
+| Field | Description |
+|---|---|
+| Off trigger ref | Optional. A second DataRef that switches the output **off** while it is active. |
+
+**Brightness** (0 to 1, where 1 = 100 %)
+
+| Field | Default | Description |
+|---|---|---|
+| On | 1 | Level when the indicator is on. A [Link](#links) uses it at the top of its input. |
+| Off | 0 | Level when the indicator is off. A Link uses it at the bottom of its input. |
+| Dim | 0.7 | Level when ProSim sets the indicator to dim. |
+| Frequency (Hz) | empty | Optional PWM frequency, set whenever the output opens. Leave empty to keep the module's default. |
+
+Set **Connect to** to **Variable** to drive the output from a [Link](#links) (or from a variable another mapping sets) instead of ProSim. Then only Invert, On, Off and Frequency apply.
+
+Outputs also follow ProSim's fast and slow blink states automatically; the blink speeds are set on [Settings](#settings).
+
+**Test:** press **Test** to switch the output on at the *On* brightness. Press again to switch it off.
+
+---
+
+## Gates
+
+Same as Outputs, but driven by a ProSim **gate** DataRef (for example `B_STICKSHAKER_FO`). Gates have the Behaviour and DataRefs fields of Outputs (without brightness or user variable), plus:
+
+| Field | Description |
+|---|---|
+| Alternative ref 2 | Optional second gate DataRef. |
+| Operator | How the DataRef and *Alternative ref 2* combine: **OR** (either one switches the output on) or **AND** (both must be on). |
+
+Example: a trim motor relay that runs when either `B_TRIM_MOTOR_DOWN` **OR** `B_TRIM_MOTOR_UP` is active.
+
+**Test:** switches the output on until you press Test again.
+
+---
+
+## Audio
+
+Same as Gates, but driven by a ProSim **audio** DataRef (for example `Gear_warning`). Use it to switch an output (horn, buzzer, relay) when ProSim plays a sound. Fields: Turn-on delay, Max on, Invert signal logic and Off trigger ref.
+
+---
+
+## Inputs
+
+Sends a value to a ProSim switch DataRef when a digital input (switch, push button) changes.
+
+**Common fields:** Hub, Port, Channel, ProSim DataRef (a switch, for example `S_FIRE_FAULT_TEST`).
+
+**Values**
+
+| Field | Default | Description |
+|---|---|---|
+| Active value | 1 | Value sent when the input is active (closed). |
+| Inactive value | 0 | Value sent when the input is inactive (open). |
+
+Check the [ProSim DataRefs list](https://docs.google.com/spreadsheets/d/1CSBgNBA1x6DjuY8paAMT7_TFc9DFpK48wiUeUQj5Lz8/edit) for the values a switch expects. For example a three-position switch might use 0, 1 and 2.
+
+**Also drive** (optional)
+
+| Field | Description |
+|---|---|
+| DataRef 2 / DataRef 3 | More switch DataRefs that receive the same value. |
+
+Set **Connect to** to **Variable** to use the switch with a [Link](#links) (or to set a variable another mapping follows) instead of ProSim. The active and inactive values still apply: a Link turns its output on for any value but 0.
+
+**Test:** press **Test** and operate the switch. The form shows whether the input is ON or off, which value would be sent, and the live value of the DataRef in ProSim (when connected). Nothing is sent to ProSim during the test.
+
+---
+
+## Multi-Input
+
+Combines several digital inputs into **one** ProSim switch. This is common with OEM rotary and multi-position switches, where each position closes a different combination of contacts.
+
+**Common fields:** Hub, Port, ProSim DataRef. There is no single Channel; you choose the channels below.
+
+**1 · Channels:** tick every channel the switch is wired to on that hub port (at least 2, at most 8).
+
+**2 · ProSim value per combination:** the table lists every possible combination of the ticked channels (`ON` = active, `off` = inactive). For each combination the switch can produce, pick the value to send to ProSim. Leave the other rows on **Not used**; nothing is sent for those. When ProSim is connected, the value list shows what each number means (for example `2 – Start`).
+
+**Example: APU switch** (`S_OH_APU`: 0 = Off, 1 = On, 2 = Start), wired to channels 14 and 15:
+
+| Ch 14 | Ch 15 | ProSim value |
+|---|---|---|
+| off | off | 1 – On |
+| off | ON | 2 – Start |
+| ON | off | 0 – Off |
+| ON | ON | Not used |
+
+**Test:** the table does not follow the switch by itself. Press **Test** and turn the switch: the matching row is highlighted, and the form shows the input states, the value that would be sent and the live ProSim value. Use it to find out which combination each switch position produces.
+
+---
+
+## Encoders
+
+Sends the count of a rotary encoder to a ProSim encoder DataRef.
+
+**Common fields:** Hub, Port, Channel, ProSim DataRef.
+
+| Field | Default | Description |
+|---|---|---|
+| Scale factor | 1 | Multiplies the encoder count before it is sent to ProSim. Use a negative value to reverse the direction. |
+
+---
+
+## Voltage Out (gauges)
+
+Drives an OEM gauge or indicator from a ProSim value using a Phidgets voltage output module.
+
+**Common fields:** Hub, Port, ProSim DataRef (for example `G_MIP_BRAKE_PRESSURE`). There is no Channel.
+
+| Field | Description |
+|---|---|
+| Interval (ms) | How often the output voltage is updated. |
+| Scale factor | The ProSim value is **divided** by this number to get volts. Example: ProSim sends 0–5000 and the gauge needs 0–10 V, so Scale factor = 500. |
+| Offset | Volts added after scaling. Example: a gauge that runs from 1 V to 5 V needs Offset = 1. With a −10 V to +10 V module, Offset = −10 makes the range start at −10 V. |
+| Amplitude (V) | Peak voltage of the output (used in SIN/COS mode). |
+| Wrap 360° (gauges) | Treat the value as an angle that wraps at 360° and always turns the short way. Use it for heading-type gauges; leave it off for pitch or roll. |
+| SIN/COS vector outputs | Drive two outputs with the sine and cosine of the value, for synchro-style gauges (for example a standby attitude indicator). |
+
+Set **Connect to** to **Variable** to drive the gauge from a [Link](#links) instead of ProSim. The link's value is turned into volts with the same Scale factor and Offset, on one channel (no SIN/COS).
+
+---
+
+## Voltage In (potentiometers)
+
+Reads a potentiometer or other analogue sensor and sends a value to a ProSim analogue DataRef (for example `A_ASP2_VHF_1_VOLUME`).
+
+**Common fields:** Hub, Port, Channel, ProSim DataRef.
+
+| Field | Default | Description |
+|---|---|---|
+| Interval (ms) | 50 | How often the value is sent. Lower is faster; 20 ms is the practical minimum. |
+| Min change | 0.002 | Ignore changes smaller than this. Raise it if the value jitters. |
+| Max output | 255 | Top of the value range sent to ProSim. If you pick a DataRef whose description ends in `[0 - 1024]`, this is set to 1024 for you. |
+| Use 1–5 V range | off | Read the input in volts (1–5 V) instead of the 0–1 ratio. |
+| Interpolation | Linear | **Linear**: straight lines between points. **Curve**: a power curve. **Spline**: a smooth curve through the points. |
+| Power | 2.0 | Exponent of the power curve (Curve mode only). |
+
+**Response curve:** the graph shows how the sensor reading (horizontal) turns into the value sent to ProSim (vertical).
+
+- Set **Min input** and **Max input** to the readings at the two ends of the pot's travel. **Invert** reverses the direction.
+- Click the line to add a point, drag points to shape the curve, and right-click a point to remove it. You can also select a point and type its **Out** value, or use **+ Add point** and **Remove**.
+- **Reset** returns to a straight line.
+
+**Preview:** press **▶ Preview** and turn the pot. A marker moves along the curve with the live reading and the value it would send, so you can find the readings for Min/Max input and shape the curve. Nothing is sent to ProSim.
+
+Set **Connect to** to **Variable** to use the pot with a [Link](#links) (a dimmer, for example) instead of ProSim. The link uses everything above: the curve value, as a share of **Max output**, sets how far up the output's range it goes.
+
+---
+
+## DC Motors
+
+Drives a brushed DC motor to follow a ProSim position (for example the rudder or aileron trim indicator), optionally with a potentiometer for position feedback.
+
+**Common fields:** Hub and Port only.
+
+**ProSim**
+
+| Field | Description |
+|---|---|
+| Target position | The DataRef the motor follows, written in full, for example `system.gauge.G_PED_ELEV_TRIM`. |
+| Forward (optional) | DataRef that drives the motor forward. |
+| Backward (optional) | DataRef that drives the motor backward. |
+
+**Motor**
+
+| Field | Description |
+|---|---|
+| Acceleration | How quickly the motor ramps its speed up and down (1–100). |
+| Current limit (A) | Maximum motor current in amps. |
+| Reverse motor direction | Flip the direction of rotation. |
+
+**Position feedback** (needed to move to an exact target position)
+
+Tick **Use a voltage input as position sensor**, then set:
+
+| Field | Description |
+|---|---|
+| Sensor hub port / Sensor channel | Where the potentiometer's voltage input is connected (same hub as the motor). |
+| Input points | Sensor readings, comma separated, for example `0.164,0.292,0.411`. |
+| Output points | The position value for each input point, for example `0,5,10`. Must have the same number of values. |
+| Min change | Ignore sensor changes smaller than this. |
+
+**Speed & Motion** and **PID & Accuracy:** fine-tuning of the motion. Leave a field empty to use the built-in default. See the [Motor tuning guide](#motor-tuning-guide).
+
+**Test:** set the **Speed** slider (negative = backward) and press **Test** to run the motor. You can move the slider while it runs. Press again to stop.
+
+---
+
+## BL DC Motors
+
+Drives a brushless DC motor to follow a ProSim position, for example motorised throttles or the speed brake lever.
+
+**Common fields:** Hub and Port only.
+
+**ProSim** (DataRefs written in full)
+
+| Field | Required | Description |
+|---|---|---|
+| Turn-on | yes | DataRef that switches the motor on, for example `system.gates.B_THROTTLE_SERVO_POWER_RIGHT`. |
+| Turn-on 2 | no | A second DataRef that can also switch the motor on. The motor runs when **either** one is on. Example: speed brake, with `B_SPEED_BRAKE_DEPLOY` and `B_SPEED_BRAKE_RESTOW`. |
+| Current position | yes | DataRef with the lever's current position, for example `system.analog.A_THROTTLE_RIGHT`. |
+| Target position | yes | DataRef the motor follows, for example `system.gauge.G_THROTTLE_RIGHT`. |
+
+**Motor**
+
+| Field | Description |
+|---|---|
+| Offset | Position offset. If one motor is not in sync with the other, a small offset evens them out. |
+| Acceleration | 0.1–1. |
+| Reverse motor direction | Invert the direction. |
+
+**Speed & Motion** and **PID & Accuracy:** optional fine-tuning; leave a field empty to use the default. See the [Motor tuning guide](#motor-tuning-guide).
+
+---
+
+## Links
+
+Drives an output directly from an input, **without ProSim**. For example, a potentiometer that dims the panel backlighting, or a switch that turns a light on.
+
+A link only picks its two ends, by name. Everything else is set on those mappings, in their own editors:
+
+1. Add the input under **Inputs** (a switch) or **Voltage In** (a potentiometer or sensor). Set **Connect to** to **Variable** and give it a name, for example `Cabin Dimmer Pot`.
+2. Add the output under **Outputs** (PWM) or **Voltage Out**, also with **Connect to: Variable** and a name, for example `Cabin Lights`.
+3. Under **Links**, pick the two names.
+
+| Field | Description |
+|---|---|
+| Name (optional) | A label shown in the list, for example `Cabin light dimmer`. |
+| Input | An Input or Voltage In set to Variable. Below it, the form shows where it is wired and how it reads. |
+| Output | An Output or Voltage Out set to Variable. Below it, the form shows where it is wired and its range. |
+
+**Where each setting lives**
+
+| Setting | Set on |
+|---|---|
+| Hub, port, channel | The Input / Voltage In and the Output / Voltage Out |
+| Volts or ratio, min / max input, response curve, sampling interval, min change | The Voltage In (its curve editor) |
+| Which switch position counts as on | The Input's active / inactive values (any value but 0 is on) |
+| Output level at the bottom / top of the input | The Output's **Off** and **On** brightness |
+| Invert | The Output's **Invert signal logic** |
+| PWM frequency | The Output's **Frequency (Hz)** |
+| Volts for a Voltage Out | The Voltage Out's **Scale factor** and **Offset** |
+
+The input and output a link uses belong to it: they are not opened on their own while the link uses them. An Input set to Variable still sets its variable while a link uses it.
+
+**Test:** press **Test**, turn the pot or flip the switch, and watch the output follow. The form shows the input reading and the output percentage (or volts).
+
+---
+
+## Buttons
+
+Software buttons on the sidebar (under **ProSim Shortcuts**). Hold one down to press it; let go to release it.
+
+**Connect to** chooses what the button does:
+
+- **ProSim DataRef**: sends **On value** to a ProSim switch DataRef (for example `S_FLIGHT_DEK_DOOR`) while held, and **Off value** when released. These buttons are greyed out while ProSim is not connected.
+- **Link switch**: pick a switch Input that a [Link](#links) reads. While the button is held, the Link works as if that switch were on (and the switch's variable takes its Active value); when released, the switch's real position counts again. This works without ProSim.
+
+**Button name** is shown in the list and on the sidebar button.
+
+---
+
+## Special Drives
+
+Single, purpose-built drives. Choose the tab at the top, fill in the form and press **Save**. **Delete** removes that drive's configuration. Changes take effect after restarting the application.
+
+### Trim Wheel
+
+Uses a DC motor to spin the stabiliser trim wheel, with different speeds depending on the aircraft configuration.
+
+**Motor**
+
+| Field | Description |
+|---|---|
+| Hub / Hub port | Where the trim motor's controller is connected. |
+| Reverse motor direction | Flip the direction of rotation. |
+| Accelerate as the wheel spins | Speed up the longer the wheel keeps turning. |
+
+**Speeds (0–1)**, where 1 = 100 %. Up and down speeds differ because of the air loads on the trim tab.
+
+| Field | Used when |
+|---|---|
+| Dirty up / Dirty down | Flaps extended |
+| Clean up / Clean down | Flaps retracted |
+| Autopilot clean / Autopilot dirty | Autopilot is trimming |
+
+**Range (−1 to 1):** **Minimum** and **Maximum** limit the motor command. Minimum must be lower than Maximum.
+
+**Encoder (optional):** tick **Use an encoder for the manual trim wheel position** and set the encoder's **Hub**, **Hub port**, **Channel** and **Scale factor**.
+
+### Parking Brake
+
+| Field | Description |
+|---|---|
+| Switch | ProSim variable of the parking brake switch. |
+| Relay | ProSim variable that drives the brake relay. |
+| Release | ProSim variable that drives the release solenoid. |
+| Engage threshold | Toe brake pressure that sets the parking brake. |
+| Release threshold | Toe brake pressure that releases the parking brake. |
+| Delay (ms) | Wait this long before releasing. |
+| Max on time (ms) | Stop driving the release after this long. |
+
+---
+
+## Settings
+
+Defaults for dimmable and blinking outputs. Changes are saved automatically.
+
+| Field | Default | Description |
+|---|---|---|
+| Fast blink (ms) | 300 | Interval of outputs that ProSim sets to blink fast. |
+| Slow blink (ms) | 600 | Interval of outputs that ProSim sets to blink slowly. |
+| Default dim | 0.7 | Brightness used by dimmed outputs that don't set their own *Dim* value. |
+
+---
+
+## When changes take effect
+
+| Change | Takes effect |
+|---|---|
+| Inputs, Multi-Input, Voltage In, Links | Immediately after **Save** (a Link also picks up changes to the Output or Voltage Out it uses right away) |
+| Outputs, Gates, Audio, Encoders, Voltage Out, DC Motors, BL DC Motors, Buttons, Special Drives, hubs | After restarting the application |
+
+The editor and the console log tell you when a restart is needed ("Saved (restart to apply)").
+
+---
+
+## Upgrading from an older version
+
+- Copy your existing `config.yaml` into the new installation folder before you start the application.
+- Older versions listed hubs by name only. On first start the application upgrades the file automatically, searches the network to fill in each hub's serial number, and keeps a backup of the original file as `config.yaml.v1.bak`. Afterwards, open **Manage Hubs** to check that all your hubs are listed with a serial number.
+- All your existing mappings appear on the I/O Mappings page and can be edited there. Settings that the editor doesn't show (for example the advanced SIN/COS settings of a Voltage Out) are kept when you save.
+- Links made with an older version carried their own hub, port and channel. Those links no longer run and show **(not found)** in the list. Set the input and the output to **Connect to: Variable** with a name, then pick them in the link.
+
+---
+
+## Motor tuning guide
+
+These fields appear under **Speed & Motion** and **PID & Accuracy** on the DC Motors and BL DC Motors forms. Leave a field empty to use the default. Change one field at a time.
+
+### What each field does
+
+| Field | Range | Description |
+|---|---|---|
+| Max velocity | 0–1 | Top speed when the position error is large. Higher = faster moves, more risk of overshoot. |
+| Min velocity | 0–1 | Smallest speed used close to the target, to overcome friction. Too high causes buzzing; too low can stall. |
+| Slow-down band | position units | Error at which the motor reaches Max velocity. Smaller = more aggressive. |
+| Curve gamma | ≈0.5–1.5 | Shape of the speed curve. Lower = gentler approach to the target, higher = more bite near zero. |
+| Max speed step/tick | 0–1 per tick | Limits how fast the speed can change each tick. Lower = smoother. |
+| Target slew/tick | | DC motors only: limits how fast the target moves each tick. |
+| Kp (proportional) | | Push proportional to the error. Too high → overshoot/oscillation; too low → stops short. |
+| Ki (integral) | | Removes a steady error. Use tiny values and only once Kp is stable. |
+| Kd (derivative) | | Damps overshoot. Noisy signals limit its use; keep very small. |
+| Integral on-band | position units | The integral only acts within this distance of the target. |
+| Integral limit | 0–1 | Clamp on the integral term. Smaller = safer. |
+| Deadband enter | position units | Stop when this close to the target. |
+| Deadband exit | position units | Start moving again when farther than this. Must be larger than Deadband enter; the gap prevents chatter. |
+| Position filter | 0–1 | Smoothing of the position reading. Higher = more responsive but noisier; lower = smoother but more lag. |
+| Control tick (ms) | | Control loop period. Faster loops respond quicker but may need a smaller Max speed step/tick. |
+| Acceleration | | Hardware ramp on speed changes (Motor section). Combine with Max speed step/tick for very smooth motion. |
+
+### Tuning workflow
+
+Goal: first stable and smooth, then accurate, then fast.
+
+**0. Smooth baseline.** Set Kp, Ki and Kd to 0 and use conservative values: Max velocity 0.20, Min velocity 0.02–0.03, Slow-down band 200–300, Curve gamma 0.55–0.65, Deadband enter 3, Deadband exit 6, Max speed step/tick 0.004–0.008, Position filter 0.18–0.30, Control tick 20. Check that long and short moves are smooth and that the motor doesn't hunt at rest. If it dithers, lower Min velocity, widen the deadbands or lower Curve gamma.
+
+**1. Accuracy.** Add a small Kp, starting at 0.0003. If it still stops short try 0.0004; if it overshoots, go back down. Only if a small steady error remains, add a tiny Ki (0.00008–0.00012) with Integral limit 0.12–0.18 and Integral on-band a bit wider than Deadband exit (8–12).
+
+**2. Stop window.** Once stable and accurate, narrow Deadband enter (3 → 2.5 → 2.0). Keep Deadband exit larger (around 6).
+
+**3. Responsiveness (optional).** Reduce Slow-down band slightly (250 → 200) or raise Curve gamma a touch (0.60 → 0.65). If motion becomes edgy, undo one change or lower Max speed step/tick.
+
+**4. Kd (optional).** If you still see overshoot with a clean signal, try a very small Kd (0.001–0.002). If it causes twitching, remove it.
+
+### Quick fixes
+
+| Symptom | Try |
+|---|---|
+| Wiggles near the target | Lower Min velocity; widen Deadband enter/exit; reduce Ki; lower Curve gamma; reduce Max speed step/tick; lower Acceleration. |
+| Stops short | Raise Kp a little; reduce Slow-down band slightly; add a tiny Ki with a small Integral limit. |
+| Overshoots on long moves | Lower Kp; lower Ki or Integral limit; lower Max speed step/tick; optionally a tiny Kd. |
+| Feels sluggish | Raise Max velocity; reduce Slow-down band; raise Curve gamma slightly; raise Position filter a little. |
+| Buzzing / sticking | Raise Min velocity slightly; make sure Acceleration isn't too low; don't make Max speed step/tick too small. |
+
+### Starting presets
+
+| Field | Smooth & safe | Faster but still civil |
+|---|---|---|
+| Max velocity | 0.20 | 0.30 |
+| Min velocity | 0.02 | 0.022 |
+| Slow-down band | 250 | 200 |
+| Curve gamma | 0.60 | 0.65 |
+| Deadband enter | 3.0 | 2.5 |
+| Deadband exit | 6.0 | 6.0 |
+| Max speed step/tick | 0.005 | 0.006 |
+| Kp | 0.0003 | 0.00035 |
+| Ki | 0.00010 | 0.00010 |
+| Kd | 0 | 0 (0.001 only if needed) |
+| Integral on-band | 10 | 10–12 |
+| Integral limit | 0.15 | 0.15 |
+| Position filter | 0.22 | 0.20 |
+| Control tick (ms) | 20 | 20 |

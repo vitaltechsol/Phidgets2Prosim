@@ -1362,7 +1362,12 @@
         // Applies a saved / deleted mapping to the running devices (no restart) for categories that support it
         private void ApplyDeviceChanges(string category)
         {
-            if (category == "Buttons") RefreshShortcuts();   // the sidebar shortcuts are built from the Buttons mappings
+            if (category == "Buttons")
+            {
+                RefreshShortcuts();   // the sidebar shortcuts are all there is to a Buttons mapping: applied now
+                DisplayInfoLog("Buttons applied.");
+                return;
+            }
             var cfg = _config.Load();
             if (cfg == null) return;
             // a running Multi-Input test yields to the config; if it had released the input devices, load them all fresh

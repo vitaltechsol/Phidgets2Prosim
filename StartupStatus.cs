@@ -458,7 +458,7 @@ namespace Phidgets2Prosim
         private static string UnreachableHint(HubStatus hs) =>
             hs.Name == "USB device"
                 ? "Check that the device is plugged into this PC."
-                : "Check that it is powered and on the same network, then restart the app.";
+                : "Check that it is powered and on the same network. Its devices open by themselves once it answers.";
 
         private static Health EntryHealth(StatusEntry e, bool attached, bool opening, bool prosimConnected, DateTime now)
         {
