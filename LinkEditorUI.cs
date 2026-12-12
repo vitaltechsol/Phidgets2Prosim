@@ -39,6 +39,14 @@ namespace Phidgets2Prosim
             var grid = new FormGrid(_tips);
             pnlLinkGrid = grid;
 
+            DcSection(grid, "How links work", "A link connects an input to an output by their variable names (bypassing ProSim)");
+                    grid.AddHint("1.  Name the input. Under Inputs (a switch) or Voltage In (a pot), set Connect to = Variable (name) " +
+                         "and type a Variable name, for example CabinDimmer. Save it.");
+            grid.AddHint("2.  Name the output. Under Outputs or Voltage Out, set Connect to = Variable (name) " +
+                         "and type a Variable name, for example CabinLights. Save it.");
+            grid.AddHint("3.  Pick them here. Choose CabinDimmer as the Input and CabinLights as the Output below, then Save.");
+            grid.AddHint("Tips: only mappings set to Variable with a name appear in the lists.");
+
             DcSection(grid, "Link", "Drive an output directly from an input (no ProSim)");
             txtLinkName = new ModernTextBox();
             DcRow(grid, "Name (optional)", txtLinkName, "A label for this link, e.g. Cabin light dimmer.", full: true);
@@ -129,7 +137,7 @@ namespace Phidgets2Prosim
             var pick = cbo.SelectedItem as LinkChoice;
             lbl.Text = pick?.Entry != null ? DescribeLinkEnd(pick.Entry)
                 : pick != null ? $"No {kinds} is named '{pick.Name}' any more. Pick another one."
-                : cbo.Items.Count == 0 ? $"No named {end}s yet. Under {pages}, set Connect to = Variable and give it a name."
+                : cbo.Items.Count == 0 ? $"No named {end}s yet. Under {pages}, set Connect to = Variable (name), type a Variable name and save; it then appears here."
                 : $"Pick the {end}.";
             lbl.ForeColor = pick != null && pick.Entry == null ? Theme.Danger : Theme.Muted;
         }

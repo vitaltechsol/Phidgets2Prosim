@@ -93,7 +93,7 @@
 
             // Wire log buttons
             btnLogClear.Click += (s, e) => _log.Clear();
-            btnLogOk.Click    += (s, e) => _log.ResetErrorColor();
+            btnLogOk.Click    += (s, e) => _log.Acknowledge();
 
             // Dashboard: Status is the default tab, the console log sits behind the second one
             btnTabStatus.Click += (s, e) => ShowDashboardTab(false);

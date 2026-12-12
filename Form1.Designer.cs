@@ -246,14 +246,14 @@ namespace Phidgets2Prosim
             this.btnLogClear = new ModernButton { Text = "Clear", Kind = ButtonKind.Secondary, Size = new Size(70, 28), Anchor = AnchorStyles.Right, Margin = new Padding(0, 0, 8, 0) };
             this.btnLogOk = new ModernButton { Text = "Acknowledge", Kind = ButtonKind.Secondary, Size = new Size(106, 28), Anchor = AnchorStyles.Right, Margin = new Padding(0) };
             _tips.SetToolTip(this.btnLogClear, "Empty the on-screen log (the log file is kept)");
-            _tips.SetToolTip(this.btnLogOk, "Mark errors as seen: the text goes back to the normal colour");
+            _tips.SetToolTip(this.btnLogOk, "Mark errors as seen: clears the count on the tab and the taskbar dot (errors stay red in the log)");
             logHeader.Controls.Add(this.lblLogsTitle, 0, 0);
             logHeader.Controls.Add(this.btnLogClear, 1, 0);
             logHeader.Controls.Add(this.btnLogOk, 2, 0);
 
-            this.txtLog = new ModernTextBox
+            this.txtLog = new LogView
             {
-                Name = "txtLog", Multiline = true, ReadOnly = true, ScrollBars = ScrollBars.Vertical, Font = Theme.Mono,
+                Name = "txtLog", Font = Theme.Mono,
                 BackColor = Hex(0x0F172A), ForeColor = Hex(0x38BDF8), BorderStyle = BorderStyle.None, Dock = DockStyle.Fill,
                 Margin = new Padding(0),
             };
@@ -854,7 +854,7 @@ namespace Phidgets2Prosim
 
         private Panel cardLogs;
         private Label lblLogsTitle;
-        private TextBox txtLog; // Preserve name
+        private LogView txtLog; // Preserve name
         private ModernButton btnLogClear; // Preserve name
         private ModernButton btnLogOk; // Preserve name
 

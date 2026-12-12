@@ -66,13 +66,17 @@ The sidebar on the left switches between the pages:
 
 | Page | Purpose |
 |---|---|
-| **Dashboard** | ProSim connection, count of active devices, console log |
+| **Dashboard** | ProSim connection, status of every hub and device, console log |
 | **Manage Hubs** | Find and add the Phidgets hubs the application uses |
 | **I/O Mappings** | Add, edit and delete the mapping for every channel |
 | **Special Drives** | Trim wheel motor and parking brake |
 | **Settings** | Blink speeds and default dim level for outputs |
 
+Below the pages, **ProSim Shortcuts** lists one button for each [Buttons](#buttons) mapping (only when there are some).
+
 The ProSim connection status (Connected / Paused / Disconnected) stays visible at the bottom of the sidebar on every page.
+
+When an error is logged or a device stops being detected, a red dot appears on the application's taskbar button, so you notice it even while the window is in the background. It goes away when the device is back, or when you press **Acknowledge** or **Clear** on the console log. (Windows hides the dot when the taskbar uses small buttons.)
 
 Keyboard shortcuts:
 
@@ -87,8 +91,22 @@ Keyboard shortcuts:
 
 - **ProSim IP**: address of the PC running ProSim (`127.0.0.1` if it is the same PC). Press **Save** to remember it.
 - **Connect / Disconnect**: connects to ProSim. At startup the application opens all outputs and then connects automatically.
-- **Active devices**: how many devices of each type are currently running.
-- **Console log**: everything the application does, including errors. Errors are shown in a different colour; **Acknowledge** sets them back to the normal colour once you've seen them, and **Clear** empties the on-screen log (the log file on disk is kept).
+
+Below that, two tabs:
+
+**Status** (shown first) updates every second:
+
+- **Banner**: the overall state, for example *All 60 devices running*, *Starting up…*, *Waiting for ProSim*, or which devices are not detected.
+- **Devices by type**: one tile per mapping type with how many are running (for example `58 / 60`). Click a tile to open that type on I/O Mappings.
+- **Hub cards**: one card per hub, in alphabetical order, with its state (*Connected*, *Checking devices…*, *Waits for ProSim*, *Not reachable*, *Disabled*…) and a hint on what to check. A card lists its motors and gauges one by one, and under **NOT DETECTED** the mappings whose device does not answer. Click a card's header to open or close it. Mappings on a USB device, on a hub that is not in your list, or with no hub selected get cards of their own.
+
+Each device shows as *Running*, *Starting…*, *Waits for ProSim* (inputs are opened once ProSim connects) or *Not detected*.
+
+**Console log**: everything the application does. Errors are shown in red, and the tab shows how many there are (for example *Console log (3)*). **Acknowledge** marks them as seen (the count and the taskbar dot go away; the lines stay red), and **Clear** empties the on-screen log (the log file on disk is kept). Select text with the mouse and copy it with **Ctrl+C** or right-click > **Copy**; **Select All** is on the same menu. While you scroll up or select text, new lines don't move the view; scroll back to the bottom to follow the log again.
+
+### When a hub or device loses power
+
+You don't need to restart the application. When a hub comes back (after losing power or its network, or when it is switched on after the application started), the devices on it that could not be opened are opened again. The same happens when a single device comes back on a hub that stayed on, for example a motor controller whose own power supply is switched on again. Devices that reconnect by themselves get their settings and state back: output levels, gauge positions, motor acceleration and current limit, input rates, link frequency and so on. DC motors stay stopped until ProSim sends the next target.
 
 ---
 
@@ -100,6 +118,8 @@ The page has two parts:
 
 - **Hubs on the network** (right): when you open the page, the application searches for hubs automatically. This takes a few seconds. Each hub found is listed with its **Serial**, **Model**, **Network host** and **Status** (`New` or `✓ Added`). Hubs plugged into this PC by USB are found too and show `local` as their network host. Press **Find hubs** to search again.
 - **Your hubs** (left): the hubs the application opens at startup.
+
+Both lists are in alphabetical order by name (numbers in a name count as numbers, so `OH-2` comes before `OH-10`).
 
 **To add a hub:** select it in *Hubs on the network* and press **Add selected**, or double-click it. You can select several at once.
 
@@ -122,8 +142,10 @@ If a hub is not found:
 All mapping types share the same page layout.
 
 1. **Category tabs** at the top: Outputs, Gates, Audio, Inputs, Multi-Input, Encoders, Voltage Out, Voltage In, DC Motors, BL DC Motors, Links, Buttons.
-2. **Mapping list** on the left: every saved mapping of the selected category, with its **Hub** (serial), **Pt** (port, or `USB`), **Ch** (channel) and **DataRef**. The list is sorted by DataRef; click the **Hub** header to sort by hub, port and channel, and click **DataRef** to go back. Type in the search box to filter by DataRef.
+2. **Mapping list** on the left: every saved mapping of the selected category, with its **Hub** (serial), **Port** (or `USB`), **Channel** and **DataRef** (or `var: <name>` for a mapping set to Variable). The list is sorted by DataRef; click the **Hub** header to sort by hub, port and channel, and click **DataRef** to go back. Type in the search box to filter by DataRef or name.
 3. **Editor** on the right: the form for the selected mapping.
+
+A mapping whose device is not detected is shown in **red** in the list (it updates while the page is open). Hover over its DataRef for a reminder; the [Dashboard](#dashboard) shows its hub's state.
 
 ### Add a mapping
 
@@ -132,7 +154,7 @@ All mapping types share the same page layout.
    - **Hub**: the hub the module is plugged into. Only hubs added on [Manage Hubs](#manage-hubs) appear here.
    - **Port**: the hub port (0–7) the module is connected to, or **USB** for a module connected straight to the PC.
    - **Channel**: the channel on the module (for example the input number on a digital input board).
-   - **Connect to** (Inputs, Outputs, Voltage In and Voltage Out only): **ProSim DataRef** to talk to ProSim, or **Variable (name)** to give the mapping a name instead. A [Link](#links) picks its input and output by that name.
+   - **Connect to** (Inputs, Outputs, Voltage In and Voltage Out): **ProSim DataRef** to talk to ProSim, or **Variable (name)** to give the mapping a name instead. A [Link](#links) picks its input and output by that name. (Buttons have a Connect to of their own; see [Buttons](#buttons).)
    - **ProSim DataRef**: start typing and pick from the suggestions; any part of the name matches. Each category only suggests the DataRefs that fit it (for example Inputs suggest switches, Outputs suggest indicators), and you don't need to type the `system.switches.` / `system.indicators.` prefix. The full list of DataRefs is loaded from ProSim when it connects; until then the last known list is used.
    - **Variable name** (shown instead of the DataRef when *Connect to* is Variable): the name of this mapping, for example `Cabin Dimmer Pot`. The fields that only matter to ProSim (extra DataRefs, delays, dim level) are hidden.
 3. Fill in the fields specific to the type (described below). Hover over a field label to see a short explanation.
@@ -338,9 +360,11 @@ Drives a brushed DC motor to follow a ProSim position (for example the rudder or
 
 | Field | Description |
 |---|---|
-| Acceleration | How quickly the motor ramps its speed up and down (1–100). |
+| Acceleration | How quickly the controller ramps the speed up and down (duty cycle per second). The slider is logarithmic. |
 | Current limit (A) | Maximum motor current in amps. |
 | Reverse motor direction | Flip the direction of rotation. |
+
+The sliders span what the controller accepts. Until the controller is connected they use typical values; once it is, the limits it reports are used and shown under the Motor section.
 
 **Position feedback** (needed to move to an exact target position)
 
@@ -353,9 +377,13 @@ Tick **Use a voltage input as position sensor**, then set:
 | Output points | The position value for each input point, for example `0,5,10`. Must have the same number of values. |
 | Min change | Ignore sensor changes smaller than this. |
 
-**Speed & Motion** and **PID & Accuracy:** fine-tuning of the motion. Leave a field empty to use the built-in default. See the [Motor tuning guide](#motor-tuning-guide).
+**Speed & Motion** and **PID & Accuracy:** fine-tuning of the motion, one slider per setting. The settings measured in position units (for example the deadbands) follow the range of the **Output points**. See the [Motor tuning guide](#motor-tuning-guide).
 
-**Test:** set the **Speed** slider (negative = backward) and press **Test** to run the motor. You can move the slider while it runs. Press again to stop.
+**Test:** set the **Speed (%)** slider (negative = backward) and press **Test** to run the motor. You can move the slider, and change Acceleration, Current limit and direction, while it runs. Press again to stop.
+
+**Position test** (shown when a position sensor is set up): drag the **Target position** slider, on the scale of the output points, and press **Test**. The motor moves there with its position sensor and the tuning above. Tuning, acceleration, current limit and direction apply while it runs, so you can tune the motor by watching it. The test stops when you change the sensor's points.
+
+During either test, the motor already running on that port (and its sensor) hands its channel to the test and takes it back when the test ends.
 
 ---
 
@@ -379,10 +407,12 @@ Drives a brushless DC motor to follow a ProSim position, for example motorised t
 | Field | Description |
 |---|---|
 | Offset | Position offset. If one motor is not in sync with the other, a small offset evens them out. |
-| Acceleration | 0.1–1. |
+| Acceleration | How fast the controller ramps the speed (duty cycle per second). The slider is logarithmic and spans what the controller accepts (shown under the Motor section). |
 | Reverse motor direction | Invert the direction. |
 
-**Speed & Motion** and **PID & Accuracy:** optional fine-tuning; leave a field empty to use the default. See the [Motor tuning guide](#motor-tuning-guide).
+**Speed & Motion** and **PID & Accuracy:** optional fine-tuning, one slider per setting. See the [Motor tuning guide](#motor-tuning-guide).
+
+**Test** (needs ProSim connected): press **Test** and move the **Target** slider (0–254). It stands in for the target DataRef: the motor follows it, using the current position from ProSim. The motor holds still until you move the slider and ProSim has sent a position. Offset, acceleration, direction and tuning apply while it runs. The motor running on that port hands its channel to the test meanwhile.
 
 ---
 
@@ -395,6 +425,8 @@ A link only picks its two ends, by name. Everything else is set on those mapping
 1. Add the input under **Inputs** (a switch) or **Voltage In** (a potentiometer or sensor). Set **Connect to** to **Variable** and give it a name, for example `Cabin Dimmer Pot`.
 2. Add the output under **Outputs** (PWM) or **Voltage Out**, also with **Connect to: Variable** and a name, for example `Cabin Lights`.
 3. Under **Links**, pick the two names.
+
+Only mappings set to **Variable** with a name appear in the Link's lists. Names must match exactly (capitals and spaces count), so give each mapping its own name. If you rename a mapping later, pick it again in the link. The editor shows these steps at the top under **How links work**.
 
 | Field | Description |
 |---|---|
@@ -426,7 +458,7 @@ Software buttons on the sidebar (under **ProSim Shortcuts**). Hold one down to p
 
 **Connect to** chooses what the button does:
 
-- **ProSim DataRef**: sends **On value** to a ProSim switch DataRef (for example `S_FLIGHT_DEK_DOOR`) while held, and **Off value** when released. These buttons are greyed out while ProSim is not connected.
+- **ProSim DataRef**: sends **On value** (default 1) to a ProSim DataRef while held, and **Off value** (default 0) when released. A short name such as `S_FLIGHT_DEK_DOOR` is a switch (`system.switches.` is added for you); a full name starting with `system.` is used as it is, so a button can write any kind of DataRef. These buttons are greyed out while ProSim is not connected.
 - **Link switch**: pick a switch Input that a [Link](#links) reads. While the button is held, the Link works as if that switch were on (and the switch's variable takes its Active value); when released, the switch's real position counts again. This works without ProSim.
 
 **Button name** is shown in the list and on the sidebar button.
@@ -491,8 +523,8 @@ Defaults for dimmable and blinking outputs. Changes are saved automatically.
 
 | Change | Takes effect |
 |---|---|
-| Inputs, Multi-Input, Voltage In, Links | Immediately after **Save** (a Link also picks up changes to the Output or Voltage Out it uses right away) |
-| Outputs, Gates, Audio, Encoders, Voltage Out, DC Motors, BL DC Motors, Buttons, Special Drives, hubs | After restarting the application |
+| Inputs, Multi-Input, Voltage In, Links, Buttons | Immediately after **Save** (a Link also picks up changes to the Output or Voltage Out it uses right away) |
+| Outputs, Gates, Audio, Encoders, Voltage Out, DC Motors, BL DC Motors, Special Drives, hubs | After restarting the application |
 
 The editor and the console log tell you when a restart is needed ("Saved (restart to apply)").
 
@@ -509,7 +541,7 @@ The editor and the console log tell you when a restart is needed ("Saved (restar
 
 ## Motor tuning guide
 
-These fields appear under **Speed & Motion** and **PID & Accuracy** on the DC Motors and BL DC Motors forms. Leave a field empty to use the default. Change one field at a time.
+These settings appear under **Speed & Motion** and **PID & Accuracy** on the DC Motors and BL DC Motors forms. Each one is a slider with a number box next to it: the slider covers the useful range, and the box takes an exact value (anywhere the setting allows). The small mark on the slider is the built-in default, and **↺** goes back to it. A setting left at its default is not written to `config.yaml`. Change one setting at a time; the motor tests on those forms apply your changes while the motor runs.
 
 ### What each field does
 
