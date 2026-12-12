@@ -43,7 +43,7 @@ private readonly Func<bool> _shouldUpdate;
         ProsimDataRef = prosimDataRef;
         Connection = connection;
         _shouldUpdate = shouldUpdate ?? (() => true);
-        _dataRef = new DataRef(ProsimDataRef, 200, Connection, true);
+        _dataRef = SharedRef(ProsimDataRef, 200, Connection);   // never disposed: see PhidgetDevice.SharedRef
         encoder.PositionChange += Encoder_PositionChange;
         RestoreOnAttach(encoder, $"Encoder {ProsimDataRef} [{HubPort}] Ch:{Channel}",
             () => encoder.PositionChangeTrigger = PositionChangeTrigger);

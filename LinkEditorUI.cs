@@ -6,29 +6,32 @@ using System.Windows.Forms;
 
 namespace Phidgets2Prosim
 {
-    // "Links" category: direct input -> PWM output mapping (no ProSim)
+    // "Links" category: drives a named output from a named input (no ProSim). The two ends are Inputs / Voltage Ins and
+    // Outputs / Voltage Outs set to Variable; all their settings are edited there, so this form only picks them.
     public partial class Form1
     {
         private const string LinkCategory = "Links";
 
         private Panel pnlAdvancedProperties_Links;
         private FormGrid pnlLinkGrid;
-        private TextBox txtLinkName, txtLinkFreq;
-        private ComboBox cboLinkSource, cboLinkInHub, cboLinkOutHub;
-        private HubPortComboBox nudLinkInPort, nudLinkOutPort;
-        private NumericUpDown nudLinkInChannel, nudLinkOutChannel;
-        private CheckBox chkLinkUseRange, chkLinkInvert;
-        private NumericUpDown nudLinkInMin, nudLinkInMax, nudLinkOutMin, nudLinkOutMax, nudLinkCurve, nudLinkMinChange, nudLinkInterval;
-        private readonly List<Control> _linkVoltageOnly = new List<Control>();
-        private Label lblLinkInHint;
+        private TextBox txtLinkName;
+        private ComboBox cboLinkInput, cboLinkOutput;
+        private Label lblLinkInInfo, lblLinkOutInfo;
 
         private ModernButton btnLinkTest;
         private Label lblLinkTestStatus;
         private PhidgetsLink _linkTest;
         private bool _linkTestStarting;
-        private readonly List<PhidgetsLink> _linkReleased = new List<PhidgetsLink>();
 
-        private bool LinkIsVoltage => cboLinkSource.SelectedIndex != 1;
+        // One entry in the Input / Output dropdowns
+        private sealed class LinkChoice
+        {
+            public string Name;
+            public PhidgetDevice Entry;   // null: the name the link has, but no entry carries it (any more)
+            public override string ToString() => Entry == null
+                ? Name + "  (not found)"
+                : $"{Name}  ·  {LinkNames.KindOf(Entry)}";
+        }
 
         private Panel BuildLinkEditor()
         {
@@ -40,65 +43,24 @@ namespace Phidgets2Prosim
             txtLinkName = new ModernTextBox();
             DcRow(grid, "Name (optional)", txtLinkName, "A label for this link, e.g. Cabin light dimmer.", full: true);
 
-            // ── Input ──
-            DcSection(grid, "Input", "What controls the output");
-            cboLinkSource = new ModernComboBox { DropDownStyle = ComboBoxStyle.DropDownList };
-            cboLinkSource.Items.AddRange(new object[] { "Voltage Input (potentiometer / sensor)", "Digital Input (switch)" });
-            cboLinkSource.SelectedIndex = 0;
-            DcRow(grid, "Input type", cboLinkSource, "Voltage Input gives a smooth range; Digital Input is on/off.");
-            cboLinkInHub = new ModernComboBox { DropDownStyle = ComboBoxStyle.DropDownList };
-            DcRow(grid, "Hub", cboLinkInHub, "Phidgets hub the input is connected to.");
-            nudLinkInPort = new HubPortComboBox();
-            nudLinkInChannel = DcNumber(0, 63, 0, 0);
-            DcRow(grid, "Hub port", nudLinkInPort, "Hub port of the input.");
-            DcRow(grid, "Channel", nudLinkInChannel, "Channel of the input.");
+            DcSection(grid, "Input", "An Input or Voltage In set to Variable");
+            cboLinkInput = new ModernComboBox { DropDownStyle = ComboBoxStyle.DropDownList };
+            DcRow(grid, "Input", cboLinkInput, "The input that controls the output, by its variable name. Its wiring, curve, range and timing are edited under Inputs or Voltage In.", full: true);
+            lblLinkInInfo = grid.AddHint("");
 
-            chkLinkUseRange = new CheckBox { Text = "Read volts instead of ratio (0–1)" };
-            AddLinkVoltageRow(grid, null, chkLinkUseRange, "Check to use real volts (VoltageInput) instead of the 0–1 ratio.", true);
-            nudLinkInMin = new ModernNumeric { Minimum = -100, Maximum = 100, DecimalPlaces = 3, Increment = 0.01M, Value = 0 };
-            AddLinkVoltageRow(grid, "Input at min", nudLinkInMin, "Input reading that should give the minimum output (e.g. pot fully down).");
-            nudLinkInMax = new ModernNumeric { Minimum = -100, Maximum = 100, DecimalPlaces = 3, Increment = 0.01M, Value = 1 };
-            AddLinkVoltageRow(grid, "Input at max", nudLinkInMax, "Input reading that should give the maximum output (e.g. pot fully up).");
-            nudLinkCurve = new ModernNumeric { Minimum = 0.1M, Maximum = 10, DecimalPlaces = 2, Increment = 0.1M, Value = 1 };
-            AddLinkVoltageRow(grid, "Response curve", nudLinkCurve, "1 = linear. Above 1 the output starts slowly; below 1 it starts fast.");
-            lblLinkInHint = new Label { Text = "Ratio: 0 – 1", AutoSize = true, ForeColor = Theme.Muted, Font = Theme.Small, UseMnemonic = false };
-            lblLinkInHint.Margin = new Padding(0, 6, 0, 0);
-            AddLinkVoltageRow(grid, "Range", lblLinkInHint, "Unit of the two values above.");
-
-            chkLinkInvert = new CheckBox { Text = "Invert (high input = low output)" };
-            DcRow(grid, null, chkLinkInvert, "Swap which end of the input gives the minimum output.", full: true);
-
-            // ── Output ──
-            DcSection(grid, "Output (PWM)", "Digital output driven by duty cycle");
-            cboLinkOutHub = new ModernComboBox { DropDownStyle = ComboBoxStyle.DropDownList };
-            DcRow(grid, "Hub", cboLinkOutHub, "Phidgets hub the output is connected to.");
-            nudLinkOutPort = new HubPortComboBox();
-            nudLinkOutChannel = DcNumber(0, 63, 0, 0);
-            DcRow(grid, "Hub port", nudLinkOutPort, "Hub port of the output.");
-            DcRow(grid, "Channel", nudLinkOutChannel, "Channel of the output.");
-            nudLinkOutMin = new ModernNumeric { Minimum = 0, Maximum = 100, DecimalPlaces = 1, Value = 0 };
-            DcRow(grid, "Output at min (%)", nudLinkOutMin, "PWM duty cycle at the minimum input (0 = off).");
-            nudLinkOutMax = new ModernNumeric { Minimum = 0, Maximum = 100, DecimalPlaces = 1, Value = 100 };
-            DcRow(grid, "Output at max (%)", nudLinkOutMax, "PWM duty cycle at the maximum input (100 = fully on).");
-            txtLinkFreq = new ModernTextBox();
-            DcRow(grid, "Frequency (Hz)", txtLinkFreq, "Optional. PWM frequency, set once when the link starts and never changed. Empty keeps the device default.");
-            txtLinkFreq.HandleCreated += (s, e) => SendMessage(txtLinkFreq.Handle, EM_SETCUEBANNER, (IntPtr)1, "optional");
-
-            // ── Tuning (voltage only) ──
-            _linkVoltageOnly.Add(grid.Section("Tuning"));
-            nudLinkMinChange = new ModernNumeric { Minimum = 0, Maximum = 10, DecimalPlaces = 4, Increment = 0.001M, Value = 0.002M };
-            AddLinkVoltageRow(grid, "Min change", nudLinkMinChange, "Ignore input changes smaller than this.");
-            nudLinkInterval = DcNumber(8, 10000, 0, 50);
-            AddLinkVoltageRow(grid, "Interval (ms)", nudLinkInterval, "How often the input is sampled.");
+            DcSection(grid, "Output", "An Output or Voltage Out set to Variable");
+            cboLinkOutput = new ModernComboBox { DropDownStyle = ComboBoxStyle.DropDownList };
+            DcRow(grid, "Output", cboLinkOutput, "The output to drive, by its variable name. Its wiring, on / off values, invert and PWM frequency are edited under Outputs or Voltage Out.", full: true);
+            lblLinkOutInfo = grid.AddHint("");
 
             // ── Test ──
-            DcSection(grid, "Test (not saved)", "Run this link live using the values above");
+            DcSection(grid, "Test (not saved)", "Run this link live with the picked input and output");
             btnLinkTest = new ModernButton(); TestButtonStyle.Apply(btnLinkTest);
             lblLinkTestStatus = new Label { Text = "Stopped", ForeColor = Theme.Muted, Font = Theme.Small, UseMnemonic = false };
             grid.AddTestRow(btnLinkTest, lblLinkTestStatus, "Turn the potentiometer (or flip the switch) and watch the output follow. Stops when you switch item or page.");
 
-            cboLinkSource.SelectedIndexChanged += (s, e) => UpdateLinkSourceVisibility();
-            chkLinkUseRange.CheckedChanged += (s, e) => UpdateLinkSourceVisibility();
+            cboLinkInput.SelectedIndexChanged += (s, e) => UpdateLinkInfo();
+            cboLinkOutput.SelectedIndexChanged += (s, e) => UpdateLinkInfo();
             btnLinkTest.Click += async (s, e) => { if (_linkTest == null) await StartLinkTest(); else StopLinkTest(); };
             grid.VisibleChanged += (s, e) => { if (!grid.Visible) StopLinkTest(); };
             FormClosing += (s, e) => StopLinkTest();
@@ -109,34 +71,78 @@ namespace Phidgets2Prosim
             return host;
         }
 
-        // Adds a field and remembers it so it can be hidden for digital inputs
-        private void AddLinkVoltageRow(FormGrid grid, string label, Control input, string tip, bool full = false)
+        // ── Pickers ───────────────────────────────────────────────────────────────
+        private static void FillLinkChoices(ComboBox cbo, IEnumerable<PhidgetDevice> entries, string selected)
         {
-            DcRow(grid, label, input, tip, full ? (bool?)true : null);
-            _linkVoltageOnly.Add(input);
+            cbo.Items.Clear();
+            var seen = new HashSet<string>(StringComparer.Ordinal);
+            foreach (var e in entries)
+            {
+                string name = LinkNames.VariableOf(e).Trim();
+                if (seen.Add(name)) cbo.Items.Add(new LinkChoice { Name = name, Entry = e });   // a Link takes the first one
+            }
+            if (string.IsNullOrWhiteSpace(selected)) { cbo.SelectedIndex = -1; return; }
+            selected = selected.Trim();
+            int at = cbo.Items.Cast<LinkChoice>().ToList().FindIndex(c => c.Name == selected);
+            if (at < 0) { cbo.Items.Insert(0, new LinkChoice { Name = selected }); at = 0; }   // keep it so it is not lost on save
+            cbo.SelectedIndex = at;
         }
 
-        private void UpdateLinkSourceVisibility()
+        private void FillLinkPickers(string input, string output)
         {
-            bool voltage = LinkIsVoltage;
-            foreach (var c in _linkVoltageOnly) pnlLinkGrid.SetVisible(c, voltage);
-            if (voltage)
+            var cfg = _config.Load();
+            FillLinkChoices(cboLinkInput, LinkNames.Inputs(cfg), input);
+            FillLinkChoices(cboLinkOutput, LinkNames.Outputs(cfg), output);
+            UpdateLinkInfo();
+        }
+
+        private string DescribeLinkEnd(PhidgetDevice d)
+        {
+            string where = $"{HubSerialText(Hubs(), d.Serial)}, port {PortText(d.HubPort)}, channel {LinkNames.ChannelOf(d)}";
+            switch (d)
             {
-                chkLinkInvert.Text = "Invert (high input = low output)";
-                lblLinkInHint.Text = chkLinkUseRange.Checked ? "Volts" : "Ratio: 0 – 1";
+                case PhidgetsInputInst i:
+                    return $"Switch on {where}. Active value {i.InputValue}, inactive {i.OffInputValue} (any value but 0 is on).";
+                case PhidgetsVoltageInputInst v:
+                    double top = v.OutputPoints != null && v.OutputPoints.Count > 0 ? v.OutputPoints.Max() : 0;
+                    return $"Voltage input on {where}. {(v.UseRange ? "Volts" : "Ratio")} through its {v.InterpolationMode.ToString().ToLowerInvariant()} curve, 0 – {top:0.##}.";
+                case PhidgetsOutputInst o:
+                    string hz = o.Frequency.HasValue ? $", {o.Frequency:0.##} Hz" : "";
+                    return $"PWM output on {where}. {o.ValueOff * 100:0.#}% – {o.ValueOn * 100:0.#}%{(o.Inverse == true ? ", inverted" : "")}{hz}.";
+                case PhidgetsVoltageOutputInst vo:
+                    return $"Voltage output on {where}. Volts = value ÷ {vo.ScaleFactor:0.###} + {vo.Offset:0.###}.";
+                default:
+                    return "";
             }
-            else
-            {
-                chkLinkInvert.Text = "Invert (switch on = minimum output)";
-            }
+        }
+
+        private void UpdateLinkInfo()
+        {
+            if (lblLinkInInfo == null) return;
+            DescribePick(cboLinkInput, lblLinkInInfo, "input", "Input or Voltage In", "Inputs or Voltage In");
+            DescribePick(cboLinkOutput, lblLinkOutInfo, "output", "Output or Voltage Out", "Outputs or Voltage Out");
+        }
+
+        // The hint under a picker: what the picked entry is, or what to do when there is none
+        private void DescribePick(ComboBox cbo, Label lbl, string end, string kinds, string pages)
+        {
+            var pick = cbo.SelectedItem as LinkChoice;
+            lbl.Text = pick?.Entry != null ? DescribeLinkEnd(pick.Entry)
+                : pick != null ? $"No {kinds} is named '{pick.Name}' any more. Pick another one."
+                : cbo.Items.Count == 0 ? $"No named {end}s yet. Under {pages}, set Connect to = Variable and give it a name."
+                : $"Pick the {end}.";
+            lbl.ForeColor = pick != null && pick.Entry == null ? Theme.Danger : Theme.Muted;
         }
 
         // ── List / editor wiring ──────────────────────────────────────────────────
-        private static string LinkLabel(PhidgetsLinkInst l)
+        // Columns: the input's hub / port / channel, then the link
+        private static string LinkLabel(Config cfg, PhidgetsLinkInst l)
         {
-            string src = l.SourceType == LinkSourceType.DigitalInput ? "D" : "V";
-            string text = !string.IsNullOrWhiteSpace(l.Name) ? l.Name : $"{src}{l.Channel} → {l.OutChannel}";
-            return string.Join("\t", x_Short(l.Serial), PortText(l.HubPort), l.Channel.ToString(), text);
+            var input = LinkNames.FindInput(cfg, l.Input);
+            string ends = $"{l.Input ?? "?"} → {l.Output ?? "?"}";
+            string text = !string.IsNullOrWhiteSpace(l.Name) ? $"{l.Name}  ({ends})" : ends;
+            if (input == null || LinkNames.FindOutput(cfg, l.Output) == null) text += "  (not found)";
+            return BuildDeviceListLabel(input?.Serial ?? 0, input?.HubPort ?? 0, input?.Channel, text);
         }
 
         private void ResetLinkEditor()
@@ -144,123 +150,51 @@ namespace Phidgets2Prosim
             if (pnlAdvancedProperties_Links == null) return;
             StopLinkTest();
             txtLinkName.Text = "";
-            cboLinkSource.SelectedIndex = 0;
-            nudLinkInPort.Value = 0; nudLinkInChannel.Value = 0;
-            nudLinkOutPort.Value = 0; nudLinkOutChannel.Value = 0;
-            chkLinkUseRange.Checked = false;
-            chkLinkInvert.Checked = false;
-            nudLinkInMin.Value = 0; nudLinkInMax.Value = 1;
-            nudLinkCurve.Value = 1;
-            nudLinkOutMin.Value = 0; nudLinkOutMax.Value = 100;
-            txtLinkFreq.Text = "";
-            nudLinkMinChange.Value = 0.002M;
-            nudLinkInterval.Value = 50;
-            UpdateLinkSourceVisibility();
+            cboLinkInput.Items.Clear();
+            cboLinkOutput.Items.Clear();
+            UpdateLinkInfo();
             pnlLinkGrid.Visible = false;
             pnlAdvancedProperties_Links.Visible = false;
         }
 
-        private void SelectHub(ComboBox cbo, int serial)
-        {
-            var hub = Hubs().FirstOrDefault(h => h.Serial == serial);
-            if (hub != null) cbo.Text = HubText(hub);
-        }
-
         private void ShowLinkPanel()
         {
-            SetGeneralPropertiesVisibility(false); // Links have their own input + output hub selectors
+            SetGeneralPropertiesVisibility(false); // a Link has no hub of its own: its ends carry the wiring
             ShowEditorPanel(pnlAdvancedProperties_Links);
             pnlLinkGrid.Visible = true;
-            UpdateLinkSourceVisibility();
         }
 
         private void NewLinkEditor()
         {
-            var hubs = Hubs();
             ResetLinkEditor();
-            PopulateHubDropdown(cboLinkInHub, hubs);
-            PopulateHubDropdown(cboLinkOutHub, hubs);
+            FillLinkPickers(null, null);
             lblCardItemTitle.Text = "New Link";
             ShowLinkPanel();
         }
 
         private void LoadLinkEditor(PhidgetsLinkInst l)
         {
-            var hubs = Hubs();
             ResetLinkEditor();
-            PopulateHubDropdown(cboLinkInHub, hubs);
-            PopulateHubDropdown(cboLinkOutHub, hubs);
-            SelectHub(cboLinkInHub, l.Serial);
-            SelectHub(cboLinkOutHub, l.OutSerial);
-
             txtLinkName.Text = l.Name ?? "";
-            cboLinkSource.SelectedIndex = l.SourceType == LinkSourceType.DigitalInput ? 1 : 0;
-            nudLinkInPort.Value = ClampToRange(l.HubPort, nudLinkInPort.Minimum, nudLinkInPort.Maximum);
-            nudLinkInChannel.Value = ClampToRange(l.Channel, nudLinkInChannel.Minimum, nudLinkInChannel.Maximum);
-            nudLinkOutPort.Value = ClampToRange(l.OutHubPort, nudLinkOutPort.Minimum, nudLinkOutPort.Maximum);
-            nudLinkOutChannel.Value = ClampToRange(l.OutChannel, nudLinkOutChannel.Minimum, nudLinkOutChannel.Maximum);
-            chkLinkUseRange.Checked = l.UseRange;
-            chkLinkInvert.Checked = l.InvertInput;
-            SetNud(nudLinkInMin, l.InputMin);
-            SetNud(nudLinkInMax, l.InputMax);
-            SetNud(nudLinkCurve, l.CurvePower > 0 ? l.CurvePower : 1);
-            SetNud(nudLinkOutMin, l.OutputMin * 100);
-            SetNud(nudLinkOutMax, l.OutputMax * 100);
-            txtLinkFreq.Text = l.Frequency?.ToString(System.Globalization.CultureInfo.InvariantCulture) ?? "";
-            SetNud(nudLinkMinChange, l.MinChangeTriggerValue);
-            SetNud(nudLinkInterval, l.DataInterval > 0 ? l.DataInterval : 50);
+            FillLinkPickers(l.Input, l.Output);
             lblCardItemTitle.Text = "Edit Link";
             ShowLinkPanel();
         }
 
-        // Fills `l` from the form; returns false (with a message) when something is invalid
+        // Fills `l` from the form; returns false (with a message) when something is missing
         private bool TryReadLinkEditor(PhidgetsLinkInst l)
         {
-            var hubs = Hubs();
-            var inHub = hubs.FirstOrDefault(h => HubText(h) == cboLinkInHub.Text);
-            var outHub = hubs.FirstOrDefault(h => HubText(h) == cboLinkOutHub.Text);
-            if (inHub == null || outHub == null)
+            var input = cboLinkInput.SelectedItem as LinkChoice;
+            var output = cboLinkOutput.SelectedItem as LinkChoice;
+            if (input == null || output == null)
             {
-                MessageBox.Show("Select a Phidgets hub for both the input and the output.", "Link", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+                MessageBox.Show("Pick both the input and the output. Only Inputs, Voltage Ins, Outputs and Voltage Outs set to Variable (with a name) can be picked.",
+                    "Link", MessageBoxButtons.OK, MessageBoxIcon.Warning);
                 return false;
             }
-            if (LinkIsVoltage && nudLinkInMin.Value == nudLinkInMax.Value)
-            {
-                MessageBox.Show("Input at minimum and maximum must be different.", "Link", MessageBoxButtons.OK, MessageBoxIcon.Warning);
-                return false;
-            }
-
-            double? freq = null;
-            string freqText = txtLinkFreq.Text.Trim();
-            if (freqText != "")
-            {
-                if (!double.TryParse(freqText, System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out double hz) || hz <= 0)
-                {
-                    MessageBox.Show("Frequency must be a positive number of Hz, or empty.", "Link", MessageBoxButtons.OK, MessageBoxIcon.Warning);
-                    txtLinkFreq.Focus();
-                    return false;
-                }
-                freq = hz;
-            }
-
             l.Name = txtLinkName.Text.NullIfEmpty();
-            l.Frequency = freq;
-            l.SourceType = LinkIsVoltage ? LinkSourceType.VoltageInput : LinkSourceType.DigitalInput;
-            l.Serial = inHub.Serial;
-            l.HubPort = (int)nudLinkInPort.Value;
-            l.Channel = (int)nudLinkInChannel.Value;
-            l.UseRange = LinkIsVoltage && chkLinkUseRange.Checked;
-            l.InvertInput = chkLinkInvert.Checked;
-            l.InputMin = (double)nudLinkInMin.Value;
-            l.InputMax = (double)nudLinkInMax.Value;
-            l.CurvePower = (double)nudLinkCurve.Value;
-            l.MinChangeTriggerValue = (double)nudLinkMinChange.Value;
-            l.DataInterval = (int)nudLinkInterval.Value;
-            l.OutSerial = outHub.Serial;
-            l.OutHubPort = (int)nudLinkOutPort.Value;
-            l.OutChannel = (int)nudLinkOutChannel.Value;
-            l.OutputMin = (double)nudLinkOutMin.Value / 100.0;
-            l.OutputMax = (double)nudLinkOutMax.Value / 100.0;
+            l.Input = input.Name;
+            l.Output = output.Name;
             return true;
         }
 
@@ -292,31 +226,50 @@ namespace Phidgets2Prosim
         }
 
         // ── Live test ─────────────────────────────────────────────────────────────
+        // What a test closed to free its channels, and how to open each again (ReconnectLinksLive runs them)
+        private readonly List<Action> _linkTestReconnect = new List<Action>();
+
+        private void Released(Action reopen) { lock (_linkTestReconnect) _linkTestReconnect.Add(reopen); }
+
+        // Frees a channel a running link holds, for an editor test
+        private void ReleaseLinksOn(string key)
+        {
+            if (_devices == null) return;
+            foreach (var l in _devices.Links.ToArray())
+                if (l.IsRunning && (l.InputKey == key || l.OutputKey == key)) { l.Disconnect(); Released(l.Reconnect); }
+        }
+
         private async System.Threading.Tasks.Task StartLinkTest()
         {
             if (_linkTestStarting || _linkTest != null) return;
             var inst = new PhidgetsLinkInst();
             if (!TryReadLinkEditor(inst)) return;
+            var cfg = _config.Load();
+            var input = LinkNames.FindInput(cfg, inst.Input);
+            var output = LinkNames.FindOutput(cfg, inst.Output);
 
             _linkTestStarting = true;
             btnLinkTest.Enabled = false;
             SetLinkTestStatus("Connecting…", Theme.Warning);
-            var test = new PhidgetsLink(inst);
+            var test = new PhidgetsLink(inst, input, output);
             try
             {
-                // Release running links that use the same input or output channel so the test can open them
-                var live = _devices?.Links.Where(l => l.IsRunning && (l.InputKey == test.InputKey || l.OutputKey == test.OutputKey
-                                                                     || l.InputKey == test.OutputKey || l.OutputKey == test.InputKey)).ToList()
-                           ?? new List<PhidgetsLink>();
-                await System.Threading.Tasks.Task.Run(() => { foreach (var l in live) { l.Disconnect(); _linkReleased.Add(l); } });
+                // Free the two channels: running links that hold them, and the entries themselves when they run on their own
+                await System.Threading.Tasks.Task.Run(() =>
+                {
+                    foreach (var key in new[] { test.InputKey, test.OutputKey }) ReleaseLinksOn(key);
+                    ReleaseRunningDevicesOn(input);
+                    ReleaseRunningDevicesOn(output);
+                });
 
-                test.Changed += (x, duty) =>
+                test.Changed += (x, result) =>
                 {
                     if (IsDisposed || !IsHandleCreated) return;
-                    string input = inst.SourceType == LinkSourceType.DigitalInput
+                    string reading = input is PhidgetsInputInst
                         ? (x >= 0.5 ? "ON" : "OFF")
-                        : x.ToString("0.000") + (inst.UseRange ? " V" : "");
-                    BeginInvoke(new Action(() => SetLinkTestStatus($"Input {input}  →  Output {duty * 100:0.#}%", Theme.Success)));
+                        : x.ToString("0.000") + ((input as PhidgetsVoltageInputInst)?.UseRange == true ? " V" : "");
+                    string shown = test.IsVoltageOutput ? $"{result:0.00} V" : $"{result * 100:0.#}%";
+                    BeginInvoke(new Action(() => SetLinkTestStatus($"Input {reading}  →  Output {shown}", Theme.Success)));
                 };
                 if (await test.Start())
                 {
@@ -343,6 +296,18 @@ namespace Phidgets2Prosim
             }
         }
 
+        // A named Input or Output that no link owns runs on its own (following / setting its variable): close it for the test
+        private void ReleaseRunningDevicesOn(PhidgetDevice entry)
+        {
+            if (_devices == null || entry == null) return;
+            string key = LinkNames.KeyOf(entry);
+            bool Same(PhidgetDevice d) => d != null && LinkNames.KeyOf(d.Serial, d.HubPort, d.Channel) == key;
+            if (entry is PhidgetsOutputInst)
+                foreach (var o in _devices.Outputs.Where(Same).ToList()) { o.Disconnect(); Released(o.Reconnect); }
+            if (entry is PhidgetsInputInst)
+                foreach (var i in _devices.Inputs.Where(Same).ToList()) { i.Close(); Released(i.Open); }
+        }
+
         private void StopLinkTest()
         {
             var t = _linkTest;
@@ -356,12 +321,12 @@ namespace Phidgets2Prosim
             }
         }
 
-        // Hand the channels back to the running links once the test is done
+        // Hand the channels back to the running links (and devices) once a test is done
         private void ReconnectLinksLive()
         {
-            var released = _linkReleased.ToList();
-            _linkReleased.Clear();
-            foreach (var l in released) l.Reconnect();
+            List<Action> reopen;
+            lock (_linkTestReconnect) { reopen = _linkTestReconnect.ToList(); _linkTestReconnect.Clear(); }
+            foreach (var r in reopen) { try { r(); } catch { } }
         }
 
         private void SetLinkTestStatus(string text, Color color) => LiveTest.SetStatus(lblLinkTestStatus, text, color);

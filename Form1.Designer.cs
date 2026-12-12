@@ -501,11 +501,18 @@ namespace Phidgets2Prosim
             this.nudDeviceHubPort = new HubPortComboBox();
             this.cboDeviceChannel = new ModernComboBox();
             this.txtDeviceProsimRef = new ProsimRefBox { OmitPrefix = true };
+            this.cboDeviceSource = new ModernComboBox { DropDownStyle = ComboBoxStyle.DropDownList };
+            this.cboDeviceSource.Items.AddRange(new object[] { "ProSim DataRef", "Variable (name)" });
+            this.cboDeviceSource.SelectedIndex = 0;
+            this.txtDeviceVariable = new ModernTextBox();
 
             g.Add("Hub", this.cboDeviceHub, "Phidgets hub the device is plugged into (managed on the Manage Hubs page).", full: true);
             g.Add("Port", this.nudDeviceHubPort, "Hub port, or USB for a device connected straight to the PC.");
             g.Add("Channel", this.cboDeviceChannel, "Channel on the device.");
+            g.Add("Connect to", this.cboDeviceSource, "ProSim DataRef: the mapping talks to ProSim. Variable: no ProSim; the mapping gets a name, which Links use to pick their input and output.", full: true);
             g.Add("ProSim DataRef", this.txtDeviceProsimRef, "ProSim DataRef. Start typing to search; any part of the name matches.", full: true);
+            g.Add("Variable name", this.txtDeviceVariable, "Name of this mapping. Links pick their input and output by this name; an Input also sets this variable and an Output follows it.", full: true);
+            this.cboDeviceSource.SelectedIndexChanged += (s, e) => ApplySourceMode();
             this.pnlGeneralProperties = g;
         }
 
@@ -514,20 +521,18 @@ namespace Phidgets2Prosim
         private void InitializeInputsFields_Custom()
         {
             // Hub, hub port, channel and ProSim ref come from the common form (pnlGeneralProperties)
-            var grid = new FormGrid(_tips);
+            var grid = this.gridInputs = new FormGrid(_tips);
             this.txtInputValue = new ModernNumeric { Minimum = -2147483648, Maximum = 2147483647 };
             this.txtOffInputValue = new ModernNumeric { Minimum = -2147483648, Maximum = 2147483647 };
             this.txtInputRef2 = new ProsimRefBox { OmitPrefix = true, Prefixes = new[] { ProsimRefCatalog.Switches } };
             this.txtInputRef3 = new ProsimRefBox { OmitPrefix = true, Prefixes = new[] { ProsimRefCatalog.Switches } };
-            this.txtInputUserVar = new ModernTextBox();
 
             grid.Section("Values");
-            grid.Add("Active value", this.txtInputValue, "Value sent to ProSim when the input is active.");
-            grid.Add("Inactive value", this.txtOffInputValue, "Value sent to ProSim when the input is inactive.");
-            grid.Section("Also drive");
+            grid.Add("Active value", this.txtInputValue, "Value sent (to ProSim, or to its variable) when the input is active. A Link turns its output on for any value but 0.");
+            grid.Add("Inactive value", this.txtOffInputValue, "Value sent (to ProSim, or to its variable) when the input is inactive.");
+            this.sectionInputAlso = grid.Section("Also drive");
             grid.Add("DataRef 2", this.txtInputRef2, "Optional second DataRef that receives the same value.", full: true);
             grid.Add("DataRef 3", this.txtInputRef3, "Optional third DataRef that receives the same value.", full: true);
-            grid.Add("User variable", this.txtInputUserVar, "Optional ProSim user variable to update as well.", full: true);
             InitializeInputTestControls(grid);
             this.pnlAdvancedProperties_Inputs.Controls.Add(grid);
         }
@@ -555,7 +560,7 @@ namespace Phidgets2Prosim
             this.txtOutputDelayOn = new ModernNumeric { Maximum = 600000 };
             this.txtOutputMaxTimeOn = new ModernNumeric { Maximum = 600000 };
             this.txtOutputRefOff = new ProsimRefBox { OmitPrefix = true };
-            this.txtOutputUserVar = new ModernTextBox();
+            this.txtOutputFreq = new ModernTextBox();
             this.cboGateOperator = new ModernComboBox { DropDownStyle = ComboBoxStyle.DropDownList };
             this.cboGateOperator.Items.Add("OR"); this.cboGateOperator.Items.Add("AND");
             this.txtOutputRef2 = new ProsimRefBox { OmitPrefix = true };
@@ -568,14 +573,15 @@ namespace Phidgets2Prosim
             grid.Add("Max on (ms)", this.txtOutputMaxTimeOn, "Switch off again after this long (0 = stay on).");
             grid.AddCheck(this.chkOutputInverse, "Swap on and off.");
             grid.Add("Operator", this.cboGateOperator, "How the DataRef and the alternative DataRef combine.");
-            grid.Section("DataRefs");
+            this.sectionOutputRefs = grid.Section("DataRefs");
             grid.Add("Off trigger ref", this.txtOutputRefOff, "Optional DataRef that switches the output off when it is active.", full: true);
             grid.Add("Alternative ref 2", this.txtOutputRef2, "Gates: second DataRef combined with the first using the operator.", full: true);
-            grid.Add("User variable", this.txtOutputUserVar, "Optional ProSim user variable to update as well.", full: true);
             this.sectionOutputBrightness = grid.Section("Brightness");
-            grid.Add("On (0–1)", this.txtValueOn, "Voltage ratio used when the output is on.");
-            grid.Add("Off (0–1)", this.txtValueOff, "Voltage ratio used when the output is off.");
+            grid.Add("On (0–1)", this.txtValueOn, "Voltage ratio used when the output is on. A Link uses it at the top of its input.");
+            grid.Add("Off (0–1)", this.txtValueOff, "Voltage ratio used when the output is off. A Link uses it at the bottom of its input.");
             grid.Add("Dim (0–1)", this.txtValueDim, "Voltage ratio used when the output is dimmed.");
+            grid.Add("Frequency (Hz)", this.txtOutputFreq, "Optional PWM frequency, set whenever the output opens. Empty keeps the device default.");
+            this.txtOutputFreq.HandleCreated += (s, e) => SendMessage(this.txtOutputFreq.Handle, EM_SETCUEBANNER, (System.IntPtr)1, "optional");
             InitializeOutputTestControls();
             this.pnlAdvancedProperties_Outputs.Controls.Add(grid);
         }
@@ -874,6 +880,8 @@ namespace Phidgets2Prosim
         private HubPortComboBox nudDeviceHubPort;
         private ComboBox cboDeviceChannel;
         private ProsimRefBox txtDeviceProsimRef;
+        private ComboBox cboDeviceSource;
+        private TextBox txtDeviceVariable;
 
         // Type-specific blocks (shown per category)
         private FormGrid pnlGeneralProperties;
@@ -882,13 +890,13 @@ namespace Phidgets2Prosim
         private Panel pnlAdvancedProperties_Outputs;
         private Panel pnlAdvancedProperties_Voltages;
         private Panel pnlAdvancedProperties_Simple;
-        private FormGrid gridOutputs, gridVoltage, gridSimple;
+        private FormGrid gridOutputs, gridVoltage, gridSimple, gridInputs;
         private Control sectionOutputBrightness;
 
         // Specific editor fields (Inputs)
         private NumericUpDown txtInputValue;
         private NumericUpDown txtOffInputValue;
-        private TextBox txtInputUserVar;
+        private Control sectionInputAlso;
         private TextBox txtInputRef2;
         private TextBox txtInputRef3;
 
@@ -902,7 +910,8 @@ namespace Phidgets2Prosim
         private NumericUpDown txtValueOn;
         private NumericUpDown txtValueOff;
         private NumericUpDown txtValueDim;
-        private TextBox txtOutputUserVar;
+        private TextBox txtOutputFreq;
+        private Control sectionOutputRefs;
 
         // Specific editor fields (Voltages In & Out)
         private NumericUpDown txtVoltageMax;

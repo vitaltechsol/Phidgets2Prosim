@@ -742,7 +742,7 @@
                         lstDevices.Items.Add(new DeviceListItem
                         {
                             Label = label(list[i]), Tag = list[i], Index = i,
-                            StatusKey = StatusEntry.KeyOf(list[i] as PhidgetDevice),
+                            StatusKey = StatusEntry.KeyOf(list[i]),
                         });
                     }
                 }
@@ -750,10 +750,10 @@
                 switch (category)
                 {
                     case "Outputs":
-                        Fill(cfg.PhidgetsOutputInstances, x => x.ProsimDataRef, x => BuildDeviceListLabel(x.Serial, x.HubPort, x.Channel, x.ProsimDataRef));
+                        Fill(cfg.PhidgetsOutputInstances, x => RefOrVariable(x), x => BuildDeviceListLabel(x.Serial, x.HubPort, x.Channel, RefOrVariable(x)));
                         break;
                     case "Inputs":
-                        Fill(cfg.PhidgetsInputInstances, x => x.ProsimDataRef, x => BuildDeviceListLabel(x.Serial, x.HubPort, x.Channel, x.ProsimDataRef));
+                        Fill(cfg.PhidgetsInputInstances, x => RefOrVariable(x), x => BuildDeviceListLabel(x.Serial, x.HubPort, x.Channel, RefOrVariable(x)));
                         break;
                     case "Encoders":
                         Fill(cfg.PhidgetsEncoderInstances, x => x.ProsimDataRef, x => BuildDeviceListLabel(x.Serial, x.HubPort, x.Channel, x.ProsimDataRef));
@@ -765,10 +765,10 @@
                         Fill(cfg.PhidgetsAudioInstances, x => x.ProsimDataRef, x => BuildDeviceListLabel(x.Serial, x.HubPort, x.Channel, x.ProsimDataRef));
                         break;
                     case "Voltage Out":
-                        Fill(cfg.PhidgetsVoltageOutputInstances, x => x.ProsimDataRef, x => BuildDeviceListLabel(x.Serial, x.HubPort, null, x.ProsimDataRef));
+                        Fill(cfg.PhidgetsVoltageOutputInstances, x => RefOrVariable(x), x => BuildDeviceListLabel(x.Serial, x.HubPort, null, RefOrVariable(x)));
                         break;
                     case "Voltage In":
-                        Fill(cfg.PhidgetsVoltageInputInstances, x => x.ProsimDataRef, x => BuildDeviceListLabel(x.Serial, x.HubPort, x.Channel, x.ProsimDataRef));
+                        Fill(cfg.PhidgetsVoltageInputInstances, x => RefOrVariable(x), x => BuildDeviceListLabel(x.Serial, x.HubPort, x.Channel, RefOrVariable(x)));
                         break;
                     case "Multi-Input":
                         Fill(cfg.PhidgetsMultiInputInstances, x => x.ProsimDataRef, x => BuildDeviceListLabel(x.Serial, x.HubPort, null, x.ProsimDataRef));
@@ -780,7 +780,7 @@
                         Fill(cfg.PhidgetsBLDCMotorInstances, x => x.RefTargetPos, x => BuildDeviceListLabel(x.Serial, x.HubPort, null, x.RefTargetPos));
                         break;
                     case LinkCategory:
-                        Fill(cfg.PhidgetsLinkInstances, x => x.Name ?? ("C" + x.Channel), x => LinkLabel(x));
+                        Fill(cfg.PhidgetsLinkInstances, x => x.Name ?? x.Input, x => LinkLabel(cfg, x));
                         break;
                     case "Buttons":
                         Fill(cfg.PhidgetsButtonInstances, x => x.Name, x => BuildDeviceListLabel(x.Serial, x.HubPort, x.Channel, x.Name));
@@ -853,6 +853,10 @@
 
         private static string PortText(int hubPort) => hubPort < 0 ? "USB" : hubPort.ToString();
 
+        // The list's value column: the DataRef, or "var: <name>" for an entry set to Variable
+        private static string RefOrVariable(PhidgetDevice d)
+            => LinkNames.IsVariableMode(d) ? "var: " + LinkNames.VariableOf(d).Trim() : d.ProsimDataRef;
+
         private static string ShortDeviceValue(string value, int maxLength)
         {
             if (string.IsNullOrWhiteSpace(value)) return "-";
@@ -922,6 +926,7 @@
                     lblCardItemTitle.Text = "Edit Output";
                     SetHubAndPortChannel(o.Serial, o.HubPort, o.Channel, hubs);
                     txtDeviceProsimRef.Text = o.ProsimDataRef ?? "";
+                    SetSource(o.ProsimDataRef, o.UserVariable);
                     ShowAdvancedPanel(pnlAdvancedProperties_Outputs);
                     LoadOutputFields(o);
                     break;
@@ -930,11 +935,11 @@
                     ShowAdvancedPanel(pnlAdvancedProperties_Inputs);
                     SetHubAndPortChannel(i.Serial, i.HubPort, i.Channel, hubs);
                     txtDeviceProsimRef.Text = i.ProsimDataRef ?? "";
+                    SetSource(i.ProsimDataRef, i.UserVariable);
                     txtInputValue.Value = i.InputValue;
                     txtOffInputValue.Value = i.OffInputValue;
                     txtInputRef2.Text = i.ProsimDataRef2 ?? "";
                     txtInputRef3.Text = i.ProsimDataRef3 ?? "";
-                    txtInputUserVar.Text = i.UserVariable ?? "";
                     break;
                 case PhidgetsMultiInputInst m:
                     lblCardItemTitle.Text = "Edit Multi-Input";
@@ -961,6 +966,7 @@
                     lblCardItemTitle.Text = "Edit Voltage Output";
                     SetHubAndPortChannel(v.Serial, v.HubPort, 0, hubs);
                     txtDeviceProsimRef.Text = v.ProsimDataRef ?? "";
+                    SetSource(v.ProsimDataRef, v.UserVariable);
                     ShowAdvancedPanel(pnlAdvancedProperties_Voltages);
                     LoadVoltageOutputFields(v);
                     break;
@@ -968,6 +974,7 @@
                     lblCardItemTitle.Text = "Edit Voltage Input";
                     SetHubAndPortChannel(vi.Serial, vi.HubPort, vi.Channel, hubs);
                     txtDeviceProsimRef.Text = vi.ProsimDataRef ?? "";
+                    SetSource(vi.ProsimDataRef, vi.UserVariable);
                     ShowAdvancedPanel(pnlAdvancedProperties_Voltages);
                     LoadVoltageInputFields(vi);
                     break;
@@ -1015,16 +1022,65 @@
         {
             SetGeneralPropertiesVisibility(true);
             ShowEditorPanel(panel);
-            if (panel == pnlAdvancedProperties_Voltages) ReflowVoltageFields(_activeDeviceCategory == "Voltage Out");
-            if (panel == pnlAdvancedProperties_Outputs) ApplyOutputFieldVisibility(_activeDeviceCategory == "Gates", _activeDeviceCategory == "Audio");
-            if (panel == pnlAdvancedProperties_Simple)
+            ApplyCategoryFieldVisibility();
+        }
+
+        // Shows the rows the active category uses on its panel, minus the ProSim-only ones while it is set to Variable
+        private void ApplyCategoryFieldVisibility()
+        {
+            string cat = _activeDeviceCategory;
+            bool variable = VariableSource;
+            if (cat == "Voltage Out" || cat == "Voltage In") ReflowVoltageFields(cat == "Voltage Out", variable);
+            if (IsOutputCategory(cat)) ApplyOutputFieldVisibility(cat == "Gates", cat == "Audio", variable);
+            if (cat == "Inputs")
             {
-                gridSimple.SetVisible(txtEncoderScale, _activeDeviceCategory == "Encoders");
-                bool button = _activeDeviceCategory == "Buttons";
+                sectionInputAlso.Visible = !variable;
+                gridInputs.SetVisible(txtInputRef2, !variable);
+                gridInputs.SetVisible(txtInputRef3, !variable);
+            }
+            if (cat == "Encoders" || cat == "Buttons")
+            {
+                gridSimple.SetVisible(txtEncoderScale, cat == "Encoders");
+                bool button = cat == "Buttons";
                 gridSimple.SetVisible(txtButtonName, button);
                 gridSimple.SetVisible(txtButtonOnValue, button);
                 gridSimple.SetVisible(txtButtonOffValue, button);
             }
+        }
+
+        // ── ProSim DataRef or Variable ──────────────────────────────────────────────
+        // Inputs, Outputs, Voltage In and Voltage Out talk either to ProSim (a DataRef) or to a variable: a name that Links
+        // use to pick their input and output.
+        private static bool HasSourceToggle(string category) =>
+            category == "Inputs" || category == "Outputs" || category == "Voltage In" || category == "Voltage Out";
+
+        private bool VariableSource => HasSourceToggle(_activeDeviceCategory) && cboDeviceSource.SelectedIndex == 1;
+
+        /// <summary>The variable name to save: the trimmed name in Variable mode, null otherwise.</summary>
+        private string VariableName() => VariableSource ? txtDeviceVariable.Text.NullIfEmpty() : null;
+
+        // Variable mode is an entry with a variable name and no DataRef; anything else opens as ProSim DataRef
+        private void SetSource(string prosimRef, string variable)
+        {
+            txtDeviceVariable.Text = variable ?? "";
+            cboDeviceSource.SelectedIndex = string.IsNullOrWhiteSpace(prosimRef) && !string.IsNullOrWhiteSpace(variable) ? 1 : 0;   // a change re-applies the layout
+        }
+
+        // The DataRef (none for motors) or the variable name
+        private void ApplySourceRows()
+        {
+            bool variable = VariableSource;
+            bool isMotor = _activeDeviceCategory == DcMotorCategory || _activeDeviceCategory == BldcMotorCategory;
+            pnlGeneralProperties.SetVisible(cboDeviceSource, HasSourceToggle(_activeDeviceCategory));
+            pnlGeneralProperties.SetVisible(txtDeviceProsimRef, !isMotor && !variable);
+            pnlGeneralProperties.SetVisible(txtDeviceVariable, variable);
+        }
+
+        private void ApplySourceMode()
+        {
+            if (pnlGeneralProperties == null || gridOutputs == null || gridInputs == null || gridVoltage == null) return;
+            ApplySourceRows();
+            ApplyCategoryFieldVisibility();
         }
 
         private void ClearDeviceEditor()
@@ -1040,7 +1096,8 @@
             txtOffInputValue.Value = 0;
             txtInputRef2.Text = "";
             txtInputRef3.Text = "";
-            txtInputUserVar.Text = "";
+            cboDeviceSource.SelectedIndex = 0;
+            txtDeviceVariable.Text = "";
             txtEncoderScale.Value = 1;
             ResetOutputFields();
             txtButtonName.Text = "";
@@ -1103,18 +1160,17 @@
             txtDeviceProsimRef.Prefixes = refPrefixes;
             if (IsOutputCategory(_activeDeviceCategory))
                 txtOutputRefOff.Prefixes = txtOutputRef2.Prefixes = refPrefixes; // output panel is shared by both
-            if (_activeDeviceCategory == LinkCategory) visible = false; // Links carry their own input + output hub selectors
+            if (_activeDeviceCategory == LinkCategory) visible = false; // a Link has no hub of its own: its input and output carry the wiring
             pnlGeneralProperties.Visible = visible;
 
             bool isMotor = _activeDeviceCategory == DcMotorCategory || _activeDeviceCategory == BldcMotorCategory;
             bool showChannel = !isMotor
                             && _activeDeviceCategory != "Voltage Out"
                             && _activeDeviceCategory != "Multi-Input";
-            bool showRef = !isMotor;
 
-            // hub + port always; the channel and the ProSim ref only where the type uses them
+            // hub + port always; the channel and the ProSim ref (or the variable name) only where the type uses them
             pnlGeneralProperties.SetVisible(cboDeviceChannel, showChannel);
-            pnlGeneralProperties.SetVisible(txtDeviceProsimRef, showRef);
+            ApplySourceRows();
         }
 
         private static decimal ClampToRange(decimal value, decimal min, decimal max) => value < min ? min : value > max ? max : value;
@@ -1211,6 +1267,18 @@
             int hubPort = (int)nudDeviceHubPort.Value;
             int channel = int.TryParse(cboDeviceChannel.Text, out int ch) ? ch : 0;
             string prosimRef = txtDeviceProsimRef.Text.Trim();
+            if (VariableSource)
+            {
+                // Variable mode: a name instead of the DataRef
+                prosimRef = null;
+                if (VariableName() == null)
+                {
+                    MessageBox.Show("Enter a variable name, or set Connect to back to ProSim DataRef.", CategoryNoun(_activeDeviceCategory),
+                        MessageBoxButtons.OK, MessageBoxIcon.Warning);
+                    txtDeviceVariable.Focus();
+                    return;
+                }
+            }
 
             if (_activeDeviceCategory == "Multi-Input")
             {
@@ -1293,10 +1361,11 @@
                 {
                     case "Outputs":
                     {
+                        if (!TryReadOutputFrequency(out double? hz)) return;
                         cfg.PhidgetsOutputInstances = cfg.PhidgetsOutputInstances ?? new List<PhidgetsOutputInst>();
                         var o = EditTarget(cfg.PhidgetsOutputInstances, idx, out at, out isNew);
                         o.Serial = serial; o.HubPort = hubPort; o.Channel = channel; o.ProsimDataRef = prosimRef;
-                        ReadOutputFields(o);
+                        ReadOutputFields(o, hz);
                         break;
                     }
                     case "Inputs":
@@ -1306,9 +1375,9 @@
                         i.Serial = serial; i.HubPort = hubPort; i.Channel = channel; i.ProsimDataRef = prosimRef;
                         i.InputValue = (int)txtInputValue.Value;
                         i.OffInputValue = (int)txtOffInputValue.Value;
-                        i.ProsimDataRef2 = txtInputRef2.Text.NullIfEmpty();
-                        i.ProsimDataRef3 = txtInputRef3.Text.NullIfEmpty();
-                        i.UserVariable = txtInputUserVar.Text.NullIfEmpty();
+                        i.ProsimDataRef2 = VariableSource ? null : txtInputRef2.Text.NullIfEmpty();
+                        i.ProsimDataRef3 = VariableSource ? null : txtInputRef3.Text.NullIfEmpty();
+                        i.UserVariable = VariableName();
                         break;
                     }
                     case "Encoders":
@@ -1362,6 +1431,8 @@
                         var v = EditTarget(cfg.PhidgetsVoltageOutputInstances, idx, out at, out isNew);
                         v.Serial = serial; v.HubPort = hubPort; v.ProsimDataRef = prosimRef;
                         ReadVoltageOutputFields(v);
+                        v.UserVariable = VariableName();
+                        if (VariableSource) v.UseSinCos = false;   // a Link drives one channel
                         break;
                     }
                     case "Voltage In":
@@ -1371,6 +1442,7 @@
                         var vi = EditTarget(cfg.PhidgetsVoltageInputInstances, idx, out at, out isNew);
                         vi.Serial = serial; vi.HubPort = hubPort; vi.Channel = channel; vi.ProsimDataRef = prosimRef;
                         ApplyVoltageInputFields(vi, vf);
+                        vi.UserVariable = VariableName();
                         break;
                     }
                     default:

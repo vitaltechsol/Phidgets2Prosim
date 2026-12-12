@@ -168,7 +168,7 @@ namespace Phidgets2Prosim
                 var motor = new PhidgetsBLDCMotor(hub.Serial, port, _prosim.Connection, chkBldcReversed.Checked, (int)sldBldcOffset.Value,
                     null, refCurrent, null, sldBldcAccel.Value, _bldcTuning.Read());
                 motor.ErrorLog += DisplayErrorLog;
-                undo(() => { _bldcTestMotor = null; motor.Dispose(); });   // stops the motor, closes the channel, lets go of the refs
+                undo(() => { _bldcTestMotor = null; motor.Dispose(); });   // stops the motor, closes the channel, unhooks it from its refs
                 if (motor.StartupError != null) throw new Exception(motor.StartupError);
 
                 motor.BeginTest();

@@ -1,155 +1,177 @@
+using System.Collections.Generic;
+using System.Linq;
 using System.Threading.Tasks;
 using Xunit;
 
 namespace Phidgets2Prosim.Tests
 {
     /// <summary>
-    /// PhidgetsLinkInst: an input wired straight to a PWM output with no ProSim involved.
-    /// The mapping (PhidgetsLink.Map) is pure; the open/close lifecycle is exercised without hardware.
+    /// A link drives a named output from a named input with no ProSim involved. Every setting comes from the two entries:
+    /// the mapping (LinkMapping) is pure; the open/close lifecycle is exercised without hardware.
     /// </summary>
     public class PhidgetsLinkTests
     {
-        private static PhidgetsLinkInst Voltage(double inMin = 0, double inMax = 1, double outMin = 0, double outMax = 1,
-                                               bool invert = false, double power = 1.0)
-            => new PhidgetsLinkInst
+        private static PhidgetsInputInst Switch(int on = 1, int off = 0)
+            => new PhidgetsInputInst { Serial = 10, HubPort = 2, Channel = 3, UserVariable = "Sw", InputValue = on, OffInputValue = off };
+
+        private static PhidgetsVoltageInputInst Pot(double[] inPts = null, double[] outPts = null,
+                                                    InterpolationMode mode = InterpolationMode.Linear, double power = 2.0)
+            => new PhidgetsVoltageInputInst
             {
-                SourceType = LinkSourceType.VoltageInput,
-                InputMin = inMin, InputMax = inMax, OutputMin = outMin, OutputMax = outMax,
-                InvertInput = invert, CurvePower = power,
+                Serial = 11, HubPort = 0, Channel = 1, UserVariable = "Pot",
+                InputPoints = (inPts ?? new[] { 0.0, 1.0 }).ToList(),
+                OutputPoints = (outPts ?? new[] { 0.0, 255.0 }).ToList(),
+                InterpolationMode = mode, CurvePower = power,
             };
 
-        private static PhidgetsLinkInst Digital(double outMin = 0, double outMax = 1, bool invert = false)
-            => new PhidgetsLinkInst { SourceType = LinkSourceType.DigitalInput, OutputMin = outMin, OutputMax = outMax, InvertInput = invert };
+        private static PhidgetsOutputInst Lamp(double off = 0, double on = 1, bool invert = false)
+            => new PhidgetsOutputInst { Serial = 20, HubPort = 4, Channel = 5, UserVariable = "Lamp", ValueOff = off, ValueOn = on, Inverse = invert ? (bool?)true : null };
 
-        // ── Voltage source ────────────────────────────────────────────────────
+        private static PhidgetsVoltageOutputInst Gauge(double scale = 1, double offset = 0)
+            => new PhidgetsVoltageOutputInst { Serial = 21, HubPort = 1, SinChannel = 2, UserVariable = "Gauge", ScaleFactor = scale, Offset = offset };
+
+        private static double Map(PhidgetDevice input, PhidgetDevice output, double raw) => new LinkMapping(input, output).Map(raw);
+
+        // ── Switch → PWM output ───────────────────────────────────────────────
+
+        [Fact]
+        public void A_switch_drives_the_output_between_its_off_and_on_values()
+        {
+            Assert.Equal(0.9, Map(Switch(), Lamp(off: 0.1, on: 0.9), 1), 9);
+            Assert.Equal(0.1, Map(Switch(), Lamp(off: 0.1, on: 0.9), 0), 9);
+        }
+
+        [Fact]
+        public void The_outputs_invert_swaps_on_and_off()
+        {
+            Assert.Equal(0.0, Map(Switch(), Lamp(invert: true), 1), 9);
+            Assert.Equal(1.0, Map(Switch(), Lamp(invert: true), 0), 9);
+        }
+
+        [Fact]
+        public void A_switch_wired_the_other_way_uses_its_own_active_and_inactive_values()
+        {
+            // Active value 0, inactive 1 (a normally-closed switch): pressing it turns the output off
+            Assert.Equal(0.0, Map(Switch(on: 0, off: 1), Lamp(), 1), 9);
+            Assert.Equal(1.0, Map(Switch(on: 0, off: 1), Lamp(), 0), 9);
+        }
+
+        [Fact]
+        public void Any_non_zero_switch_value_is_on_and_the_threshold_is_one_half()
+        {
+            Assert.Equal(1.0, Map(Switch(on: 2), Lamp(), 0.5), 9);
+            Assert.Equal(0.0, Map(Switch(on: 2), Lamp(), 0.49), 9);
+        }
+
+        // ── Voltage input → PWM output ────────────────────────────────────────
 
         [Theory]
         [InlineData(0.0, 0.0)]
         [InlineData(0.25, 0.25)]
         [InlineData(1.0, 1.0)]
-        public void Voltage_default_mapping_is_identity(double x, double expected)
-            => Assert.Equal(expected, PhidgetsLink.Map(Voltage(), x), 9);
-
-        [Theory]
-        [InlineData(-1.0, 0.0)]
-        [InlineData(7.0, 1.0)]
-        public void Voltage_input_is_clamped_to_the_input_range(double x, double expected)
-            => Assert.Equal(expected, PhidgetsLink.Map(Voltage(), x), 9);
+        [InlineData(-1.0, 0.0)]   // below the curve: its first point
+        [InlineData(7.0, 1.0)]    // above the curve: its last point
+        public void The_curve_value_is_scaled_by_the_top_of_the_curve(double raw, double duty)
+            => Assert.Equal(duty, Map(Pot(), Lamp(), raw), 9);
 
         [Fact]
-        public void Voltage_range_is_rescaled_onto_the_output_range()
+        public void The_voltage_inputs_points_set_the_working_range()
         {
-            var c = Voltage(inMin: 1, inMax: 5, outMin: 0.2, outMax: 0.8);   // volts 1..5 -> duty 0.2..0.8
-            Assert.Equal(0.2, PhidgetsLink.Map(c, 1.0), 9);
-            Assert.Equal(0.5, PhidgetsLink.Map(c, 3.0), 9);
-            Assert.Equal(0.8, PhidgetsLink.Map(c, 5.0), 9);
-            Assert.Equal(0.2, PhidgetsLink.Map(c, 0.0), 9);   // below range holds at OutputMin
-            Assert.Equal(0.8, PhidgetsLink.Map(c, 9.0), 9);   // above range holds at OutputMax
+            var pot = Pot(inPts: new[] { 1.0, 5.0 }, outPts: new[] { 0.0, 100.0 });   // volts 1..5
+            Assert.Equal(0.2, Map(pot, Lamp(off: 0.2, on: 0.8), 1.0), 9);
+            Assert.Equal(0.5, Map(pot, Lamp(off: 0.2, on: 0.8), 3.0), 9);
+            Assert.Equal(0.8, Map(pot, Lamp(off: 0.2, on: 0.8), 5.0), 9);
+            Assert.Equal(0.8, Map(pot, Lamp(off: 0.2, on: 0.8), 9.0), 9);
         }
 
         [Fact]
-        public void InvertInput_flips_the_voltage_direction()
+        public void The_voltage_inputs_curve_mode_shapes_the_response()
+            => Assert.Equal(0.25, Map(Pot(mode: InterpolationMode.Curve, power: 2.0), Lamp(), 0.5), 9);
+
+        [Fact]
+        public void Falling_curve_points_reverse_the_direction()
+            => Assert.Equal(0.75, Map(Pot(outPts: new[] { 255.0, 0.0 }), Lamp(), 0.25), 9);
+
+        [Fact]
+        public void Invert_on_the_output_flips_the_voltage_direction()
         {
-            var c = Voltage(invert: true);
-            Assert.Equal(1.0, PhidgetsLink.Map(c, 0.0), 9);
-            Assert.Equal(0.75, PhidgetsLink.Map(c, 0.25), 9);
-            Assert.Equal(0.0, PhidgetsLink.Map(c, 1.0), 9);
+            Assert.Equal(1.0, Map(Pot(), Lamp(invert: true), 0.0), 9);
+            Assert.Equal(0.75, Map(Pot(), Lamp(invert: true), 0.25), 9);
         }
 
         [Fact]
-        public void CurvePower_above_one_is_a_slow_start_and_below_one_a_fast_start()
-        {
-            Assert.Equal(0.25, PhidgetsLink.Map(Voltage(power: 2.0), 0.5), 9);
-            Assert.Equal(System.Math.Sqrt(0.25), PhidgetsLink.Map(Voltage(power: 0.5), 0.25), 9);
-        }
-
-        [Fact]
-        public void Invert_is_applied_before_the_curve()
-            => Assert.Equal(0.75 * 0.75, PhidgetsLink.Map(Voltage(invert: true, power: 2.0), 0.25), 9);
-
-        [Fact]
-        public void Non_positive_CurvePower_is_ignored_and_treated_as_linear()
-        {
-            Assert.Equal(0.5, PhidgetsLink.Map(Voltage(power: 0), 0.5), 9);
-            Assert.Equal(0.5, PhidgetsLink.Map(Voltage(power: -2), 0.5), 9);
-        }
-
-        [Fact]
-        public void A_reversed_input_range_behaves_like_an_inverted_input()
-        {
-            var c = Voltage(inMin: 1, inMax: 0);
-            Assert.Equal(0.75, PhidgetsLink.Map(c, 0.25), 9);
-        }
-
-        [Fact]
-        public void A_zero_width_input_range_does_not_divide_by_zero()
-            => Assert.Equal(0.3, PhidgetsLink.Map(Voltage(inMin: 2, inMax: 2, outMin: 0.3, outMax: 0.9), 2.0), 9);
-
-        [Fact]
-        public void OutputMin_above_OutputMax_reverses_the_output()
-        {
-            var c = Voltage(outMin: 1.0, outMax: 0.0);
-            Assert.Equal(1.0, PhidgetsLink.Map(c, 0.0), 9);
-            Assert.Equal(0.0, PhidgetsLink.Map(c, 1.0), 9);
-        }
+        public void A_curve_that_tops_out_at_zero_gives_zero()
+            => Assert.Equal(0.0, Map(Pot(outPts: new[] { 0.0, 0.0 }), Lamp(off: 0, on: 1), 0.7), 9);
 
         [Fact]
         public void Duty_is_always_clamped_to_0_1()
         {
-            Assert.Equal(1.0, PhidgetsLink.Map(Voltage(outMin: 0, outMax: 3), 1.0), 9);
-            Assert.Equal(0.0, PhidgetsLink.Map(Voltage(outMin: -2, outMax: 0), 0.0), 9);
+            Assert.Equal(1.0, Map(Pot(), Lamp(off: 0, on: 3), 1.0), 9);
+            Assert.Equal(0.0, Map(Pot(), Lamp(off: -2, on: 0), 0.0), 9);
         }
 
-        // ── Digital source ────────────────────────────────────────────────────
+        // ── Voltage Out ───────────────────────────────────────────────────────
 
         [Fact]
-        public void Digital_on_maps_to_OutputMax_and_off_to_OutputMin()
+        public void A_voltage_out_treats_the_value_like_a_ProSim_value()
         {
-            var c = Digital(outMin: 0.1, outMax: 0.9);
-            Assert.Equal(0.9, PhidgetsLink.Map(c, 1), 9);
-            Assert.Equal(0.1, PhidgetsLink.Map(c, 0), 9);
-        }
-
-        [Fact]
-        public void Digital_InvertInput_swaps_on_and_off()
-        {
-            var c = Digital(invert: true);
-            Assert.Equal(0.0, PhidgetsLink.Map(c, 1), 9);
-            Assert.Equal(1.0, PhidgetsLink.Map(c, 0), 9);
+            // volts = value / scale + offset; a value of 0 or less gives just the offset
+            Assert.Equal(5.0, Map(Pot(), Gauge(scale: 25.5), 0.5), 9);       // 127.5 / 25.5
+            Assert.Equal(1.0, Map(Pot(), Gauge(scale: 25.5, offset: 1), 0.0), 9);
+            Assert.Equal(6.0, Map(Switch(on: 10), Gauge(scale: 2, offset: 1), 1), 9);
+            Assert.Equal(-2.0, Map(Switch(), Gauge(offset: -2), 0), 9);
         }
 
         [Fact]
-        public void Digital_threshold_is_one_half()
-        {
-            Assert.Equal(1.0, PhidgetsLink.Map(Digital(), 0.5), 9);
-            Assert.Equal(0.0, PhidgetsLink.Map(Digital(), 0.49), 9);
-        }
-
-        [Fact]
-        public void Digital_ignores_the_voltage_range_and_curve_settings()
-        {
-            var c = Digital();
-            c.InputMin = 3; c.InputMax = 9; c.CurvePower = 4;
-            Assert.Equal(1.0, PhidgetsLink.Map(c, 1), 9);
-        }
+        public void A_voltage_out_with_a_zero_scale_gives_only_its_offset()
+            => Assert.Equal(0.5, Map(Pot(), Gauge(scale: 0, offset: 0.5), 1.0), 9);
 
         // ── Lifecycle (no hardware attached) ──────────────────────────────────
 
         [Fact]
         public void Keys_describe_the_input_and_the_output_channel()
         {
-            var link = new PhidgetsLink(new PhidgetsLinkInst
-            { Serial = 10, HubPort = 2, Channel = 3, OutSerial = 20, OutHubPort = 4, OutChannel = 5 });
+            var link = new PhidgetsLink(new PhidgetsLinkInst { Input = "Sw", Output = "Lamp" }, Switch(), Lamp());
             Assert.Equal("10:2:3", link.InputKey);
             Assert.Equal("20:4:5", link.OutputKey);
             Assert.False(link.IsRunning);
+            Assert.False(link.IsVoltageOutput);
             Assert.Null(link.LastError);
+
+            var toGauge = new PhidgetsLink(new PhidgetsLinkInst(), Pot(), Gauge());
+            Assert.Equal("21:1:2", toGauge.OutputKey);   // a Voltage Out uses its SIN channel
+            Assert.True(toGauge.IsVoltageOutput);
+        }
+
+        [Fact]
+        public async Task A_link_with_a_missing_end_does_not_start_and_names_what_is_missing()
+        {
+            var noInput = new PhidgetsLink(new PhidgetsLinkInst { Input = "Gone", Output = "Lamp" }, null, Lamp());
+            var log = new LogCapture(noInput);
+            Assert.False(await noInput.Start());
+            Assert.False(noInput.IsRunning);
+            Assert.Contains("Gone", noInput.LastError);
+            Assert.True(log.Any("Gone"), log.ToString());
+            Assert.False(noInput.ReopenMissing((s, p) => true));   // nothing to reopen until the config changes
+
+            var noOutput = new PhidgetsLink(new PhidgetsLinkInst { Input = "Sw", Output = "Nowhere" }, Switch(), null);
+            Assert.False(await noOutput.Start());
+            Assert.Contains("Nowhere", noOutput.LastError);
+        }
+
+        [Fact]
+        public void Only_inputs_and_outputs_of_the_right_kind_are_used()
+        {
+            // An output passed as the input (or the other way round) counts as missing
+            var link = new PhidgetsLink(new PhidgetsLinkInst(), Lamp(), Switch());
+            Assert.Equal("", link.InputKey);
+            Assert.Equal("", link.OutputKey);
         }
 
         [Fact]
         public void Stop_before_Start_is_harmless()
         {
-            var link = new PhidgetsLink(new PhidgetsLinkInst());
+            var link = new PhidgetsLink(new PhidgetsLinkInst(), Switch(), Lamp());
             link.Stop();
             link.Disconnect();
             Assert.False(link.IsRunning);
@@ -159,11 +181,9 @@ namespace Phidgets2Prosim.Tests
         [Trait("Category", "Slow")]   // waits for the 5 s Phidget open timeout
         public async Task Start_without_the_device_fails_cleanly_and_reports_the_error()
         {
-            var link = new PhidgetsLink(new PhidgetsLinkInst
-            {
-                Serial = Sim.NextSerial(), HubPort = -1, Channel = 0,
-                OutSerial = Sim.NextSerial(), OutHubPort = -1, OutChannel = 0,
-            });
+            var input = Switch(); input.Serial = Sim.NextSerial(); input.HubPort = -1; input.Channel = 0;
+            var output = Lamp(); output.Serial = Sim.NextSerial(); output.HubPort = -1; output.Channel = 0;
+            var link = new PhidgetsLink(new PhidgetsLinkInst { Name = "Test" }, input, output);
             var log = new LogCapture(link);
 
             bool started = await link.Start();
@@ -172,6 +192,113 @@ namespace Phidgets2Prosim.Tests
             Assert.False(link.IsRunning);
             Assert.False(string.IsNullOrEmpty(link.LastError));
             Assert.True(log.Any("Error starting link"), log.ToString());
+        }
+    }
+
+    /// <summary>How a Link finds its two ends by name, and which entries it then owns.</summary>
+    public class LinkNamesTests
+    {
+        private static Config Cfg(string yaml) => Yaml.Parse(yaml);
+
+        private const string Entries = @"
+PhidgetsInputInstances:
+  - Serial: 1
+    HubPort: 0
+    Channel: 0
+    UserVariable: Door
+  - Serial: 1
+    HubPort: 0
+    Channel: 1
+    ProsimDataRef: S_REAL
+    UserVariable: Mirrored
+  - Serial: 1
+    HubPort: 0
+    Channel: 2
+  - Serial: 1
+    HubPort: 0
+    Channel: 3
+    UserVariable: Door
+PhidgetsVoltageInputInstances:
+  - Serial: 2
+    HubPort: 0
+    Channel: 0
+    UserVariable: Dimmer
+PhidgetsOutputInstances:
+  - Serial: 3
+    HubPort: 0
+    Channel: 0
+    UserVariable: Lamp
+PhidgetsVoltageOutputInstances:
+  - Serial: 4
+    HubPort: 0
+    UserVariable: Gauge
+  - Serial: 4
+    HubPort: 1
+    UserVariable: Compass
+    UseSinCos: true
+";
+
+        [Fact]
+        public void Only_entries_set_to_Variable_can_be_picked()
+        {
+            var cfg = Cfg(Entries);
+            var inputs = LinkNames.Inputs(cfg).Select(LinkNames.VariableOf).ToList();
+            Assert.Equal(new[] { "Door", "Door", "Dimmer" }, inputs);   // not the one with a ProSim ref, not the unnamed one
+            Assert.Equal(new[] { "Lamp", "Gauge" }, LinkNames.Outputs(cfg).Select(LinkNames.VariableOf));   // SIN/COS left out
+        }
+
+        [Fact]
+        public void The_first_entry_with_the_name_wins_and_names_are_trimmed_but_case_sensitive()
+        {
+            var cfg = Cfg(Entries);
+            Assert.Equal(0, LinkNames.FindInput(cfg, " Door ").Channel);
+            Assert.IsType<PhidgetsVoltageInputInst>(LinkNames.FindInput(cfg, "Dimmer"));
+            Assert.Null(LinkNames.FindInput(cfg, "door"));
+            Assert.Null(LinkNames.FindInput(cfg, "Mirrored"));
+            Assert.Null(LinkNames.FindInput(cfg, "Lamp"));            // an output is not an input
+            Assert.Null(LinkNames.FindOutput(cfg, "Compass"));
+            Assert.Null(LinkNames.FindInput(cfg, null));
+            Assert.IsType<PhidgetsVoltageOutputInst>(LinkNames.FindOutput(cfg, "Gauge"));
+        }
+
+        [Fact]
+        public void A_link_owns_exactly_the_entries_it_resolves_to()
+        {
+            var cfg = Cfg(Entries + @"
+PhidgetsLinkInstances:
+  - Input: Door
+    Output: Lamp
+  - Input: Missing
+    Output: Gauge
+");
+            var owned = LinkNames.Owned(cfg);
+            Assert.Equal(3, owned.Count);
+            Assert.Contains(cfg.PhidgetsInputInstances[0], owned);
+            Assert.DoesNotContain(cfg.PhidgetsInputInstances[3], owned);   // same name, but not the one the link uses
+            Assert.Contains(cfg.PhidgetsOutputInstances[0], owned);
+            Assert.Contains(cfg.PhidgetsVoltageOutputInstances[0], owned);
+        }
+
+        [Fact]
+        public void Nothing_is_owned_without_links()
+        {
+            Assert.Empty(LinkNames.Owned(Cfg(Entries)));
+            Assert.Empty(LinkNames.Owned(null));
+        }
+
+        [Fact]
+        public void The_dashboard_does_not_list_owned_inputs_or_named_voltage_inputs_as_waiting_for_ProSim()
+        {
+            var cfg = Cfg(Entries + @"
+PhidgetsLinkInstances:
+  - Input: Door
+    Output: Lamp
+");
+            var inputs = StatusEntry.PlannedFromConfig(cfg, DeviceCategories.Inputs).ToList();
+            Assert.Equal(3, inputs.Count);                              // 4 inputs, 1 owned by the link
+            Assert.Contains(inputs, e => e.Name == "S_REAL");
+            Assert.Contains(inputs, e => e.Name == "Door");             // the second "Door" runs on its own
+            Assert.Empty(StatusEntry.PlannedFromConfig(cfg, DeviceCategories.VoltageIn));
         }
     }
 }

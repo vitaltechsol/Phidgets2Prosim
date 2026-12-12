@@ -54,6 +54,7 @@ namespace Phidgets2Prosim
                 await System.Threading.Tasks.Task.Run(() =>
                 {
                     foreach (var o in live) { o.Disconnect(); _outputTestReleased.Add(o); }
+                    ReleaseLinksOn(LinkNames.KeyOf(hub.Serial, port, channel));   // a link may hold this output
                     output.DeviceSerialNumber = hub.Serial;
                     if (port >= 0) { output.HubPort = port; output.IsRemote = true; }
                     output.Channel = channel;
@@ -102,6 +103,7 @@ namespace Phidgets2Prosim
             var released = _outputTestReleased.ToList();
             _outputTestReleased.Clear();
             foreach (var o in released) o.Reconnect();
+            ReconnectLinksLive();
         }
 
         private void SetOutputTestStatus(string text, Color color) => LiveTest.SetStatus(lblOutputTestStatus, text, color);

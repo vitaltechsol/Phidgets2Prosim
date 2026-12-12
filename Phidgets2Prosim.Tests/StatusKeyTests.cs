@@ -52,9 +52,10 @@ namespace Phidgets2Prosim.Tests
             var m2 = new PhidgetsDCMotorInst { Serial = 1, HubPort = 0, RefTargetPos = "b" };
             Assert.NotEqual(StatusEntry.KeyOf(m1), StatusEntry.KeyOf(m2));
 
-            var l1 = new PhidgetsLinkInst { Serial = 1, HubPort = 0, Channel = 0, OutSerial = 2, OutHubPort = 1, OutChannel = 0 };
-            var l2 = new PhidgetsLinkInst { Serial = 1, HubPort = 0, Channel = 0, OutSerial = 2, OutHubPort = 2, OutChannel = 0 };
+            var l1 = new PhidgetsLinkInst { Name = "Dimmer", Input = "Pot", Output = "Lamp A" };
+            var l2 = new PhidgetsLinkInst { Name = "Dimmer", Input = "Pot", Output = "Lamp B" };
             Assert.NotEqual(StatusEntry.KeyOf(l1), StatusEntry.KeyOf(l2));
+            Assert.Equal(StatusEntry.KeyOf(l1), StatusEntry.KeyOf(new PhidgetsLinkInst { Name = "Dimmer", Input = "Pot", Output = "Lamp A" }));
         }
 
         [Fact]

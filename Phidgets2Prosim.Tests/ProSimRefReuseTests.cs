@@ -6,7 +6,8 @@ namespace Phidgets2Prosim.Tests
 {
     /// <summary>
     /// Devices that write to ProSim keep one ref per name: a ProSim DataRef stays registered (and subscribed at ProSim,
-    /// and re-subscribed on every reconnect) until it is disposed, so making one per switch flip piled them up.
+    /// and re-subscribed on every reconnect) for the life of the connection, so making one per switch flip piled them up.
+    /// A device that is closed forgets its refs, but they stay registered and are shared (disposing one crashed the SDK).
     /// </summary>
     public class ProSimRefReuseTests
     {
@@ -25,7 +26,7 @@ namespace Phidgets2Prosim.Tests
         }
 
         [Fact]
-        public void An_input_reuses_one_ref_for_every_flip_and_lets_go_of_it_when_closed()
+        public void An_input_reuses_one_ref_for_every_flip_and_forgets_it_when_closed()
         {
             var input = Sim.Detached(() => new PhidgetsInput(Sim.NextSerial(), 0, 1, Sim.Connection, "system.switches.S_REUSE", 1, 0));
             for (int i = 0; i < 50; i++) R.Call(input, "WriteState", i % 2 == 0);
@@ -35,11 +36,11 @@ namespace Phidgets2Prosim.Tests
             Assert.True(Registered(d));
             input.Close();
             Assert.Equal(0, input.WriteRefCount);
-            Assert.False(Registered(d));
+            Assert.True(Registered(d));    // stays registered (never disposed)
         }
 
         [Fact]
-        public void A_multi_input_reuses_one_ref_and_lets_go_of_it_when_closed()
+        public void A_multi_input_reuses_one_ref_and_forgets_it_when_closed()
         {
             var multi = Sim.Detached(() => new PhidgetsMultiInput(Sim.NextSerial(), 0, new[] { 0, 1 }, Sim.Connection,
                 "system.switches.S_MULTI_REUSE", new Dictionary<string, int> { { "01", 1 }, { "10", 2 } }));
@@ -49,7 +50,7 @@ namespace Phidgets2Prosim.Tests
             var d = OnlyRef(multi);
             multi.Close();
             Assert.Equal(0, multi.WriteRefCount);
-            Assert.False(Registered(d));
+            Assert.True(Registered(d));    // stays registered (never disposed)
         }
 
         [Fact]
@@ -61,7 +62,7 @@ namespace Phidgets2Prosim.Tests
         }
 
         [Fact]
-        public void A_voltage_input_switch_reuses_one_ref_and_lets_go_of_everything_when_disposed()
+        public void A_voltage_input_switch_reuses_one_ref_and_forgets_it_when_disposed()
         {
             var vi = Sim.Detached(() => new PhidgetsVoltageInput(Sim.NextSerial(), -1, 0, Sim.Connection, "system.analog.A_REUSE",
                 "system.switches.S_REUSE_ONOFF", new[] { 0.0, 1.0 }, new[] { 0.0, 10.0 }, InterpolationMode.Linear));
@@ -72,8 +73,8 @@ namespace Phidgets2Prosim.Tests
             var main = R.Get<ProSimSDK.DataRef>(vi, "_dataRef");
             vi.Dispose();
             Assert.Equal(0, vi.WriteRefCount);
-            Assert.False(Registered(onOff));
-            Assert.False(Registered(main));
+            Assert.True(Registered(onOff));
+            Assert.True(Registered(main));
         }
     }
 }

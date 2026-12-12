@@ -112,13 +112,13 @@ namespace Phidgets2Prosim
         /// row still matches after the config was edited (until a restart reloads it), and an entry that changed or moved
         /// simply has no match.
         /// </summary>
-        public static string KeyOf(PhidgetDevice inst)
+        public static string KeyOf(object inst)
         {
             switch (inst)
             {
                 case null: return null;
                 case PhidgetsLinkInst l:
-                    return Join(nameof(PhidgetsLinkInst), l.Serial, l.HubPort, l.Channel, l.OutSerial, l.OutHubPort, l.OutChannel, l.Name);
+                    return Join(nameof(PhidgetsLinkInst), l.Name, l.Input, l.Output);
                 case PhidgetsBLDCMotorInst b:
                     return Join(nameof(PhidgetsBLDCMotorInst), b.Serial, b.HubPort, b.RefTargetPos);
                 case PhidgetsDCMotorInst d:
@@ -128,8 +128,10 @@ namespace Phidgets2Prosim
                 case PhidgetsMultiInputInst m:
                     return Join(nameof(PhidgetsMultiInputInst), m.Serial, m.HubPort,
                         m.Channels == null ? "" : string.Join(",", m.Channels), m.ProsimDataRef);
+                case PhidgetDevice p:
+                    return Join(p.GetType().Name, p.Serial, p.HubPort, p.Channel, p.ProsimDataRef);
                 default:
-                    return Join(inst.GetType().Name, inst.Serial, inst.HubPort, inst.Channel, inst.ProsimDataRef);
+                    return null;
             }
         }
 
@@ -145,11 +147,15 @@ namespace Phidgets2Prosim
         public static IEnumerable<StatusEntry> PlannedFromConfig(Config cfg, string category)
         {
             if (cfg == null) yield break;
+            var owned = LinkNames.Owned(cfg);   // the entries links open, not their own category
             switch (category)
             {
                 case DeviceCategories.Inputs:
                     foreach (var i in cfg.PhidgetsInputInstances ?? new List<PhidgetsInputInst>())
-                        { var e = Planned(category, NameOf(i.ProsimDataRef), i.Serial, i.HubPort, i.Channel); e.Key = KeyOf(i); yield return e; }
+                    {
+                        if (LinkNames.LeftToLinks(i, owned)) continue;
+                        var e = Planned(category, NameOf(i.ProsimDataRef, i.UserVariable), i.Serial, i.HubPort, i.Channel); e.Key = KeyOf(i); yield return e;
+                    }
                     break;
                 case DeviceCategories.MultiInput:
                     foreach (var m in cfg.PhidgetsMultiInputInstances ?? new List<PhidgetsMultiInputInst>())
@@ -157,7 +163,10 @@ namespace Phidgets2Prosim
                     break;
                 case DeviceCategories.VoltageIn:
                     foreach (var v in cfg.PhidgetsVoltageInputInstances ?? new List<PhidgetsVoltageInputInst>())
-                        { var e = Planned(category, NameOf(v.ProsimDataRef), v.Serial, v.HubPort, v.Channel); e.Key = KeyOf(v); yield return e; }
+                    {
+                        if (LinkNames.LeftToLinks(v, owned)) continue;
+                        var e = Planned(category, NameOf(v.ProsimDataRef), v.Serial, v.HubPort, v.Channel); e.Key = KeyOf(v); yield return e;
+                    }
                     break;
             }
         }

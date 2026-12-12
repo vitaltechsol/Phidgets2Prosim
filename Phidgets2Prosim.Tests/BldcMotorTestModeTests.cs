@@ -13,7 +13,9 @@ namespace Phidgets2Prosim.Tests
         // A test instance as the editor makes it: no turn-on or target ref, the control loop ticked by hand
         private static PhidgetsBLDCMotor NewTestMotor(MotorTuningOptions opts = null, bool reversed = false, int offset = 0)
         {
-            var m = new PhidgetsBLDCMotor(Sim.NextSerial(), 0, Sim.Connection, reversed, offset, null, "system.analog.A_TEST", null, 0.8, opts);
+            // a ref name of its own: refs are shared, so another test's position pushed to "A_TEST" would be read back here
+            int serial = Sim.NextSerial();
+            var m = new PhidgetsBLDCMotor(serial, 0, Sim.Connection, reversed, offset, null, "system.analog.A_TEST_" + serial, null, 0.8, opts);
             Assert.Null(m.StartupError);
             R.Get<System.Timers.Timer>(m, "_loop").Stop();
             return m;

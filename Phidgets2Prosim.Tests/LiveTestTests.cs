@@ -111,6 +111,11 @@ namespace Phidgets2Prosim.Tests
         }
     }
 
+    /// <summary>
+    /// The ProSim SDK cannot unregister a DataRef: Dispose() only drops it from the SDK's table while ProSim keeps sending
+    /// its updates, and the next one threw KeyNotFoundException on the SDK's own thread, ending the app. Refs are therefore
+    /// shared and never disposed; a device that is done with one only unhooks its handlers.
+    /// </summary>
     public class ProSimRefReleaseTests
     {
         // (checks this ref's own registration: other tests register refs on the same connection in parallel)
@@ -120,28 +125,54 @@ namespace Phidgets2Prosim.Tests
             lock (refs) return refs.Contains(R.Get<int>(d, "channel"));
         }
 
+        // What the SDK's thread does when ProSim sends a value for `d`: queue it, then process the queue
+        private static void DeliverUpdate(ProSimSDK.DataRef d, object value)
+        {
+            var queue = R.Get<Queue<Dictionary<int, object>>>(Sim.Connection, "_dataRefUpdates");
+            lock (queue) queue.Enqueue(new Dictionary<int, object> { { R.Get<int>(d, "channel"), value } });
+            R.Call(Sim.Connection, "processDataRefUpdates");
+        }
+
         [Fact]
-        public void A_disposed_bldc_motor_lets_go_of_its_prosim_refs()
+        public void An_update_for_a_ref_a_closed_device_used_is_still_handled()
+        {
+            var vi = Sim.Detached(() => new PhidgetsVoltageInput(Sim.NextSerial(), -1, 0, Sim.Connection, "system.analog.A_CRASH", "",
+                new[] { 0.0, 1.0 }, new[] { 0.0, 10.0 }, InterpolationMode.Linear));
+            var d = R.Get<ProSimSDK.DataRef>(vi, "_dataRef");
+            vi.Dispose();
+
+            Assert.True(Registered(d));
+            var ex = Record.Exception(() => DeliverUpdate(d, 5));   // threw KeyNotFoundException when the ref was disposed
+            Assert.Null(ex);
+        }
+
+        [Fact]
+        public void Devices_on_the_same_DataRef_share_one_registration()
+        {
+            Func<PhidgetsVoltageInput> make = () => Sim.Detached(() => new PhidgetsVoltageInput(Sim.NextSerial(), -1, 0, Sim.Connection,
+                "system.analog.A_SHARED", "", new[] { 0.0, 1.0 }, new[] { 0.0, 10.0 }, InterpolationMode.Linear));
+            var first = make();
+            var d = R.Get<ProSimSDK.DataRef>(first, "_dataRef");
+            first.Dispose();
+            var second = make();                                   // e.g. the same input after a reload
+            Assert.Same(d, R.Get<ProSimSDK.DataRef>(second, "_dataRef"));
+            second.Dispose();
+        }
+
+        [Fact]
+        public void A_disposed_bldc_motor_unhooks_from_its_refs_but_leaves_them_registered()
         {
             var m = new PhidgetsBLDCMotor(Sim.NextSerial(), 0, Sim.Connection, false, 0, "a.on", "a.cur", "a.tgt", 0.8, null, "a.on2");
             var current = R.Get<ProSimSDK.DataRef>(m, "_drCurrent");
             Assert.True(Registered(current));
+            Assert.NotNull(R.Get<Delegate>(current, "onDataChange"));
             Assert.Equal(4, R.Get<List<Action>>(m, "_release").Count);   // one per ref
 
             m.Dispose();
-            Assert.False(Registered(current));
+            Assert.True(Registered(current));
+            Assert.Null(R.Get<Delegate>(current, "onDataChange"));     // no handler left: the old motor no longer reacts
             Assert.Empty(R.Get<List<Action>>(m, "_release"));
-        }
-
-        [Fact]
-        public void A_disposed_voltage_input_lets_go_of_its_prosim_ref()
-        {
-            var vi = Sim.Detached(() => new PhidgetsVoltageInput(Sim.NextSerial(), -1, 0, Sim.Connection, "", "",
-                new[] { 0.0, 1.0 }, new[] { 0.0, 10.0 }, InterpolationMode.Linear));
-            var d = R.Get<ProSimSDK.DataRef>(vi, "_dataRef");
-            Assert.True(Registered(d));
-            vi.Dispose();
-            Assert.False(Registered(d));
+            Assert.Null(Record.Exception(() => DeliverUpdate(current, 3.0)));
         }
     }
 }

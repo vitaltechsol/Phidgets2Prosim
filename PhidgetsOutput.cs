@@ -35,6 +35,23 @@ namespace Phidgets2Prosim
         public double ValueOn { get; set; } = 1;
         public double ValueOff { get; set; } = 0;
         public double ValueDim { get; set; } = 0.7;
+
+        /// <summary>PWM frequency in Hz, set (clamped to the device's range) whenever the output attaches; null keeps the default.</summary>
+        public double? Frequency
+        {
+            get => _frequency;
+            set
+            {
+                _frequency = value;
+                // set after the open was started: if the channel attached already, apply it now (else the attach does)
+                bool attached;
+                try { attached = digitalOutput.Attached; } catch { attached = false; }
+                if (attached) ApplyFrequency();
+            }
+        }
+        private double? _frequency;
+
+        private void ApplyFrequency() => TrySetFrequency(digitalOutput, Frequency, $"Output {ProsimDataRef} [{HubPort}] Ch:{Channel}");
 		private bool _initFromVarDone = false;
 
 		private string _variable;
@@ -194,7 +211,7 @@ namespace Phidgets2Prosim
                 digitalOutput.Channel = Channel;
                 digitalOutput.DeviceSerialNumber = Serial;
                 // Hundreds of outputs come back with a hub: their re-attach is not logged one by one
-                RestoreOnAttach(digitalOutput, $"Output {ProsimDataRef} [{HubPort}] Ch:{Channel}", RestoreDuty, logReattach: false);
+                RestoreOnAttach(digitalOutput, $"Output {ProsimDataRef} [{HubPort}] Ch:{Channel}", () => { ApplyFrequency(); RestoreDuty(); }, logReattach: false);
 
                 Open();
 

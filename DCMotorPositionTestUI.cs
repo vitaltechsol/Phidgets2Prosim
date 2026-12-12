@@ -144,7 +144,7 @@ namespace Phidgets2Prosim
                     _dcPosTestMotor = null;
                     try { motor.Dispose(); } catch { }      // stops the chase loop (and closes the sensor)
                     try { motor.Disconnect(); } catch { }   // stops and closes the motor
-                    sensor.Dispose();                       // and lets go of the sensor's ProSim ref
+                    sensor.Dispose();                       // and closes the sensor (its ProSim ref is shared and stays)
                 });
 
                 await motor.InitializeAsync();   // opens the motor (up to 5 s); the sensor opens on its own

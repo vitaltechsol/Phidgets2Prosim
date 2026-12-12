@@ -119,31 +119,31 @@ namespace Phidgets2Prosim
                 // The channel is opened by OpenAsync (in the background, so a motor that does not answer holds up nothing).
                 // Until it attaches the control loop does nothing.
 
-                // Each ref is let go in Dispose: an editor test makes a new motor every run, and a ref left registered with
-                // ProSim keeps receiving updates (and keeps the old motor alive)
-                var drCurrent = new DataRef(refCurrentPos, 100, connection);
+                // The refs are shared and never disposed (that crashes the SDK: see PhidgetDevice.SharedRef). Dispose unhooks
+                // this motor's handlers, so an editor test's old motor stops reacting and is not kept alive by them.
+                var drCurrent = SharedRef(refCurrentPos, 100, connection);
                 drCurrent.onDataChange += DataRef_onCurrentPosChanged;
-                _release.Add(() => { drCurrent.onDataChange -= DataRef_onCurrentPosChanged; drCurrent.Dispose(); });
+                _release.Add(() => drCurrent.onDataChange -= DataRef_onCurrentPosChanged);
                 _drCurrent = drCurrent;
 
                 // (the editor test drives the motor without these two: see BeginTest)
                 if (!string.IsNullOrWhiteSpace(refTurnOn))
                 {
-                    var drTurnOn = new DataRef(refTurnOn, 100, connection);
+                    var drTurnOn = SharedRef(refTurnOn, 100, connection);
                     drTurnOn.onDataChange += DataRef_onTurnOnChanged;
-                    _release.Add(() => { drTurnOn.onDataChange -= DataRef_onTurnOnChanged; drTurnOn.Dispose(); });
+                    _release.Add(() => drTurnOn.onDataChange -= DataRef_onTurnOnChanged);
                 }
                 if (!string.IsNullOrWhiteSpace(refTargetPos))
                 {
-                    var drTarget = new DataRef(refTargetPos, 100, connection);
+                    var drTarget = SharedRef(refTargetPos, 100, connection);
                     drTarget.onDataChange += DataRef_onTargetChanged;
-                    _release.Add(() => { drTarget.onDataChange -= DataRef_onTargetChanged; drTarget.Dispose(); });
+                    _release.Add(() => drTarget.onDataChange -= DataRef_onTargetChanged);
                 }
 				if (!string.IsNullOrWhiteSpace(refTurnOn2))
 				{
-					var drTurnOn2 = new DataRef(refTurnOn2, 100, connection);
+					var drTurnOn2 = SharedRef(refTurnOn2, 100, connection);
 					drTurnOn2.onDataChange += DataRef_onTurnOn2Changed;
-					_release.Add(() => { drTurnOn2.onDataChange -= DataRef_onTurnOn2Changed; drTurnOn2.Dispose(); });
+					_release.Add(() => drTurnOn2.onDataChange -= DataRef_onTurnOn2Changed);
 				}
 
 				_loop = new Timer(TickMs) { AutoReset = true, Enabled = true };

@@ -108,7 +108,7 @@ namespace Phidgets2Prosim
             MinChangeTriggerValue = minChangeDetection;
             DataInterval = dataInterval;
             UseRange = useRange;
-            _dataRef = new DataRef(ProsimDataRef, 200, Connection, true);
+            _dataRef = SharedRef(ProsimDataRef, 200, Connection);   // never disposed: see PhidgetDevice.SharedRef
 
             // A device that comes back after losing power reports at its default rate and sensitivity
             if (UseRange)
@@ -238,13 +238,13 @@ namespace Phidgets2Prosim
         }
 
         /// <summary>
-        /// Closes the channel for good and lets go of its ProSim ref (an editor test makes a new input every run; a ref
-        /// left registered keeps receiving updates). Use <see cref="Close"/> to release the channel for a while.
+        /// Closes the channel for good. Its ProSim refs are shared and stay registered (disposing one crashes the SDK: see
+        /// <see cref="PhidgetDevice.SharedRef"/>), so the next input on the same DataRef reuses them. Use <see cref="Close"/>
+        /// to release the channel for a while.
         /// </summary>
         public void Dispose()
         {
             Close();
-            try { _dataRef?.Dispose(); } catch { }
             ReleaseRefs();
             try { debounceTimer?.Dispose(); } catch { }
         }

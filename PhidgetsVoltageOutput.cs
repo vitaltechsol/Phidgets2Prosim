@@ -242,6 +242,10 @@ namespace Phidgets2Prosim
             channel.Voltage = ClampToDevice(channel, ReferenceEquals(channel, voltageOutput) ? sinV : cosV);
         }
 
+        /// <summary>A ProSim value as volts (single-channel mode): value ÷ scale + offset; a value of 0 or less gives the offset.</summary>
+        internal static double ToVolts(double value, double scaleFactor, double offset)
+            => (value > 0 ? Math.Round(value / scaleFactor, 2) : 0) + offset;
+
         public void GotoValue(double value, string name)
         {
             _hasValue = true;
@@ -250,8 +254,7 @@ namespace Phidgets2Prosim
             // - value > 0 -> (value / ScaleFactor) + Offset
             if (!UseSinCos)
             {
-                var convertedValue = value > 0 ? Math.Round((value / ScaleFactor), 2) : 0;
-                convertedValue = convertedValue + Offset;
+                var convertedValue = ToVolts(value, ScaleFactor, Offset);
 
                 if (convertedValue > 10 || convertedValue < -10)
                 {
@@ -449,7 +452,7 @@ namespace Phidgets2Prosim
 
         // Phidget throws 0x10 "Not enough space" when the requested voltage is outside the device's range
         // (e.g. a negative value on a 0..10V output), so clamp to what the attached device reports.
-        private static double ClampToDevice(VoltageOutput output, double v)
+        internal static double ClampToDevice(VoltageOutput output, double v)
         {
             try { return Clamp(v, output.MinVoltage, output.MaxVoltage); }
             catch { return v; }

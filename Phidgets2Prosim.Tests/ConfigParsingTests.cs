@@ -350,8 +350,53 @@ PhidgetsDCMotorInstances:
         }
 
         [Fact]
-        public void Link_digital_and_voltage_sources()
+        public void Link_ends_are_names_and_their_settings_live_on_the_named_entries()
         {
+            var c = Yaml.Parse(@"
+PhidgetsInputInstances:
+  - Serial: 618534
+    HubPort: 1
+    Channel: 7
+    UserVariable: DoorSwitch
+PhidgetsVoltageInputInstances:
+  - Serial: 1
+    HubPort: 0
+    Channel: 0
+    UseRange: true
+    UserVariable: Dimmer Pot
+PhidgetsOutputInstances:
+  - Serial: 741087
+    HubPort: 0
+    Channel: 15
+    UserVariable: DoorLock
+    Frequency: 1000
+PhidgetsVoltageOutputInstances:
+  - Serial: 2
+    HubPort: 3
+    UserVariable: Gauge
+PhidgetsLinkInstances:
+  - Name: Unlock
+    Input: DoorSwitch
+    Output: DoorLock
+  - Input: Dimmer Pot
+    Output: Gauge
+");
+            var d = c.PhidgetsLinkInstances[0];
+            Assert.Equal("Unlock", d.Name);
+            Assert.Equal("DoorSwitch", d.Input);
+            Assert.Equal("DoorLock", d.Output);
+            Assert.Null(c.PhidgetsLinkInstances[1].Name);
+            Assert.Equal("Dimmer Pot", c.PhidgetsLinkInstances[1].Input);
+
+            Assert.Equal(1000.0, c.PhidgetsOutputInstances[0].Frequency);
+            Assert.Equal("Dimmer Pot", c.PhidgetsVoltageInputInstances[0].UserVariable);
+            Assert.Equal("Gauge", c.PhidgetsVoltageOutputInstances[0].UserVariable);
+        }
+
+        [Fact]
+        public void An_old_style_link_still_parses_but_names_nothing()
+        {
+            // Links used to carry their own wiring; those fields are ignored now, so the link has no input or output
             var c = Yaml.Parse(@"
 PhidgetsLinkInstances:
   - Serial: 618534
@@ -362,37 +407,11 @@ PhidgetsLinkInstances:
     OutSerial: 741087
     OutHubPort: 0
     OutChannel: 15
-  - Serial: 1
-    HubPort: 0
-    Channel: 0
-    Name: Dimmer
-    SourceType: VoltageInput
-    UseRange: true
-    InputMin: 1
-    InputMax: 5
-    InvertInput: true
-    CurvePower: 2
-    OutSerial: 2
-    OutHubPort: 3
-    OutChannel: 4
-    OutputMin: 0.1
-    OutputMax: 0.9
-    Frequency: 1000
 ");
-            var d = c.PhidgetsLinkInstances[0];
-            Assert.Equal(LinkSourceType.DigitalInput, d.SourceType);
-            Assert.Equal("Unlock", d.Name);
-            Assert.Equal(15, d.OutChannel);
-
-            var v = c.PhidgetsLinkInstances[1];
-            Assert.Equal(LinkSourceType.VoltageInput, v.SourceType);
-            Assert.True(v.UseRange && v.InvertInput);
-            Assert.Equal(1.0, v.InputMin);
-            Assert.Equal(5.0, v.InputMax);
-            Assert.Equal(2.0, v.CurvePower);
-            Assert.Equal(0.1, v.OutputMin);
-            Assert.Equal(0.9, v.OutputMax);
-            Assert.Equal(1000.0, v.Frequency);
+            var l = Assert.Single(c.PhidgetsLinkInstances);
+            Assert.Equal("Unlock", l.Name);
+            Assert.Null(l.Input);
+            Assert.Null(l.Output);
         }
 
         [Fact]
@@ -517,6 +536,14 @@ PhidgetsOutputInstances:
             var yaml = File.ReadAllText(Yaml.RepoFile(file));
             var ex = Record.Exception(() => Yaml.Parse(yaml));
             Assert.True(ex == null, $"{file} does not load: {(ex as YamlException)?.Message ?? ex?.Message}");
+
+            // and every link in it names an input and an output that exist
+            var cfg = Yaml.Parse(yaml);
+            foreach (var l in cfg.PhidgetsLinkInstances ?? new System.Collections.Generic.List<PhidgetsLinkInst>())
+            {
+                Assert.True(LinkNames.FindInput(cfg, l.Input) != null, $"{file}: link {l.Name} has no input named '{l.Input}'");
+                Assert.True(LinkNames.FindOutput(cfg, l.Output) != null, $"{file}: link {l.Name} has no output named '{l.Output}'");
+            }
         }
     }
 }

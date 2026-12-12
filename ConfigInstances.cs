@@ -64,7 +64,11 @@ namespace Phidgets2Prosim
 		// (Optional) Value when dim (0.7 is 70%), default is 0.7
 		public double ValueDim { get; set; } = 0.7;
 
+		// (Optional) Variable name, used instead of a ProSim ref. A Link drives the output by this name.
 		public string UserVariable { get; set; } = null;
+
+		// (Optional) PWM frequency in Hz, set whenever the output opens. Leave empty to keep the device default.
+		public double? Frequency { get; set; }
 	}
 
 	public class PhidgetsAudioInst : PhidgetsOutputInst
@@ -126,6 +130,8 @@ namespace Phidgets2Prosim
 		// Use voltage range input instead of ratio
 		public bool UseRange { get; set; } = false;
 
+		// (Optional) Variable name, used instead of a ProSim ref. A Link reads the input by this name.
+		public string UserVariable { get; set; } = null;
 	}
 
 	public class PhidgetsMultiInputInst : PhidgetDevice
@@ -167,40 +173,15 @@ namespace Phidgets2Prosim
 	}
 
 
-	public enum LinkSourceType
-	{
-		VoltageInput,
-		DigitalInput
-	}
-
-	// Maps an input directly to a PWM (duty cycle) output. No ProSim involved.
-	// Serial / HubPort / Channel (inherited) describe the INPUT; Out* describe the output.
-	public class PhidgetsLinkInst : PhidgetDevice
+	// Drives an output straight from an input, with no ProSim. Both ends are referenced by their variable name
+	// (UserVariable): Input names an Input or a Voltage In, Output names an Output or a Voltage Out. Every setting (wiring,
+	// curve, on/off values, invert, PWM frequency) lives on those entries, which the link then owns: they are not opened
+	// on their own.
+	public class PhidgetsLinkInst
 	{
 		public string Name { get; set; }
-		public LinkSourceType SourceType { get; set; } = LinkSourceType.VoltageInput;
-
-		// Voltage input only: read volts (VoltageInput) instead of ratio (VoltageRatioInput)
-		public bool UseRange { get; set; } = false;
-		// Voltage input range (ratio 0..1, or volts when UseRange) mapped onto OutputMin..OutputMax
-		public double InputMin { get; set; } = 0.0;
-		public double InputMax { get; set; } = 1.0;
-		// Flip the direction (voltage: high input = low output; digital: on = OutputMin)
-		public bool InvertInput { get; set; } = false;
-		// 1 = linear; >1 = slow start; <1 = fast start
-		public double CurvePower { get; set; } = 1.0;
-		public double MinChangeTriggerValue { get; set; } = 0.002;
-		public int DataInterval { get; set; } = 50;
-
-		public int OutSerial { get; set; }
-		public int OutHubPort { get; set; }
-		public int OutChannel { get; set; }
-		// Duty cycle 0..1 (0 = off, 1 = fully on) at the low / high end of the input
-		public double OutputMin { get; set; } = 0.0;
-		public double OutputMax { get; set; } = 1.0;
-
-		// (Optional) PWM frequency in Hz. Set once when the output opens and never changed. Leave empty to keep the device default.
-		public double? Frequency { get; set; }
+		public string Input { get; set; }
+		public string Output { get; set; }
 	}
 
 
@@ -267,6 +248,8 @@ namespace Phidgets2Prosim
 		public int SinChannel { get; set; } = 0;
 		public int CosChannel { get; set; } = 0;
 
+		// (Optional) Variable name, used instead of a ProSim ref. A Link drives the output by this name.
+		public string UserVariable { get; set; } = null;
 	}
 
 	public class PhidgetsEncoderInst : PhidgetDevice

@@ -57,6 +57,11 @@ PhidgetsOutputInstances:
   - Serial: 1002
     HubPort: 1
     Channel: 5
+  - Serial: 1008
+    HubPort: 0
+    Channel: 15
+    UserVariable: SVC_LINK_OUT
+    Frequency: 500
 
 PhidgetsAudioInstances:
   - Serial: 1003
@@ -115,14 +120,9 @@ PhidgetsButtonInstances:
   - Name: No Ref
 
 PhidgetsLinkInstances:
-  - Serial: 1007
-    HubPort: 1
-    Channel: 7
-    Name: Unlock
-    SourceType: DigitalInput
-    OutSerial: 1008
-    OutHubPort: 0
-    OutChannel: 15
+  - Name: Unlock
+    Input: SVC_LINK_IN
+    Output: SVC_LINK_OUT
 
 PhidgetsBLDCMotorInstances:
   - Serial: 1009
@@ -198,6 +198,10 @@ PhidgetsInputInstances:
   - Serial: 1012
     HubPort: 0
     Channel: 14
+  - Serial: 1007
+    HubPort: 1
+    Channel: 7
+    UserVariable: SVC_LINK_IN
 
 PhidgetsMultiInputInstances:
   - Serial: 1013
@@ -489,6 +493,15 @@ PhidgetsVoltageInputInstances:
             Assert.Equal("1007:1:7", l.InputKey);
             Assert.Equal("1008:0:15", l.OutputKey);
             Assert.True(l.IsRunning || Log.Any("Error starting link"), "link neither started nor reported a failure");
+        }
+
+        [Fact]
+        public void The_input_and_output_a_link_names_are_not_opened_on_their_own()
+        {
+            Assert.Null(S.Outputs[3]);   // SVC_LINK_OUT
+            Assert.Null(S.Inputs[2]);    // SVC_LINK_IN
+            Assert.NotNull(S.Outputs[2]);
+            Assert.NotNull(S.Inputs[1]);
         }
 
         // â”€â”€ Motors / custom devices â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
@@ -856,16 +869,7 @@ PhidgetsVoltageInputInstances:
         [Fact]
         public void ReloadCategory_Links_replaces_the_running_links()
         {
-            var yaml = @"
-PhidgetsLinkInstances:
-  - Serial: 2003
-    HubPort: 0
-    Channel: 1
-    SourceType: DigitalInput
-    OutSerial: 2004
-    OutHubPort: 0
-    OutChannel: 2
-";
+            var yaml = LinkedPair;
             LoadOut(Cfg(yaml));
             Assert.Single(_s.Links);
             var first = _s.Links[0];
@@ -881,15 +885,7 @@ PhidgetsLinkInstances:
         [Fact]
         public void UnloadLinks_stops_and_clears_links()
         {
-            LoadOut(Cfg(@"
-PhidgetsLinkInstances:
-  - Serial: 2003
-    HubPort: 0
-    Channel: 1
-    OutSerial: 2004
-    OutHubPort: 0
-    OutChannel: 2
-"));
+            LoadOut(Cfg(LinkedPair));
             var link = _s.Links.Single();
             System.Threading.Thread.Sleep(500);            // let the link's opens settle; Stop() racing their start can block
 
@@ -897,6 +893,94 @@ PhidgetsLinkInstances:
 
             Assert.Empty(_s.Links);
             Assert.False(link.IsRunning);
+        }
+
+        // An input and an output set to Variable, and a link between them
+        private const string LinkedPair = @"
+PhidgetsInputInstances:
+  - Serial: 2003
+    HubPort: 0
+    Channel: 1
+    UserVariable: Door Switch
+PhidgetsOutputInstances:
+  - Serial: 2004
+    HubPort: 0
+    Channel: 2
+    UserVariable: Door Lock
+PhidgetsLinkInstances:
+  - Name: Unlock
+    Input: Door Switch
+    Output: Door Lock
+";
+
+        [Fact]
+        public void A_link_whose_names_match_nothing_is_kept_and_reports_what_is_missing()
+        {
+            LoadOut(Cfg(@"
+PhidgetsLinkInstances:
+  - Name: Old style
+    Input: Nope
+"));
+            var link = Assert.Single(_s.Links);
+            Assert.False(link.IsRunning);
+            System.Threading.SpinWait.SpinUntil(() => link.LastError != null, 2000);
+            Assert.Contains("Nope", link.LastError);
+            Assert.Equal("", link.InputKey);
+        }
+
+        [Fact]
+        public void Reloading_the_links_closes_a_running_output_that_a_link_now_owns()
+        {
+            var outputOnly = @"
+PhidgetsOutputInstances:
+  - Serial: 2004
+    HubPort: 0
+    Channel: 2
+    UserVariable: Door Lock
+";
+            LoadOut(Cfg(outputOnly));
+            Assert.NotNull(_s.Outputs[0]);                 // named but not linked: it follows its variable on its own
+            System.Threading.Thread.Sleep(500);
+
+            Assert.True(Reload("Links", Cfg(LinkedPair), inputsLoaded: false));
+
+            Assert.Null(_s.Outputs[0]);
+            Assert.Equal("2004:0:2", _s.Links.Single().OutputKey);
+        }
+
+        [Fact]
+        public void Variable_mode_voltage_entries_are_only_opened_by_a_link()
+        {
+            LoadOut(Cfg(@"
+PhidgetsVoltageOutputInstances:
+  - Serial: 2005
+    HubPort: 1
+    UserVariable: Gauge
+  - Serial: 2005
+    HubPort: 2
+    ProsimDataRef: G_REAL
+"));
+            Assert.Null(_s.VoltageOutputs[0]);
+            Assert.NotNull(_s.VoltageOutputs[1]);
+        }
+
+        [Fact]
+        public void An_output_gets_its_pwm_frequency_from_the_config()
+        {
+            LoadOut(Cfg(@"
+PhidgetsOutputInstances:
+  - Serial: 2006
+    HubPort: 0
+    Channel: 1
+    ProsimDataRef: I_LAMP
+    Frequency: 250
+  - Serial: 2006
+    HubPort: 0
+    Channel: 2
+    ProsimDataRef: I_LAMP2
+"));
+            Assert.Equal(250.0, _s.Outputs[0].Frequency);
+            Assert.Null(_s.Outputs[1].Frequency);
         }
 
         [Fact]

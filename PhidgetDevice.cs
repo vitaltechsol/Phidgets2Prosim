@@ -34,15 +34,37 @@ namespace Phidgets2Prosim
 
         public event Action<string> InfoLog;
 
-        // ── ProSim refs this device writes to ─────────────────────────────────────
-        // A DataRef registers with ProSim when it is created and stays registered (and subscribed at ProSim, and
-        // re-subscribed on every reconnect) until it is disposed. So a device keeps one per name and reuses it: creating
-        // one per write (per switch flip) piled up thousands of them.
+        // ── ProSim refs ───────────────────────────────────────────────────────────
+        // A DataRef registers with ProSim when it is created and stays subscribed (and is re-subscribed on every reconnect)
+        // for the life of the connection: the SDK has no way to unregister one. DataRef.Dispose() only drops it from the
+        // SDK's own table while ProSim keeps sending its updates, and the next update for it throws KeyNotFoundException
+        // on the SDK's thread (ProSimConnect.processDataRefUpdates), which ends the app. So a DataRef is NEVER disposed:
+        // one per connection, name and interval is made on first use and shared by every device, and every reload of a
+        // device, that uses that name. That also keeps the registrations bounded (making one per write piled up thousands).
+        private static readonly object _sharedRefsLock = new object();
+        private static readonly System.Collections.Generic.Dictionary<(ProSimConnect, string, int), DataRef> _sharedRefs =
+            new System.Collections.Generic.Dictionary<(ProSimConnect, string, int), DataRef>();
+
+        /// <summary>
+        /// The one DataRef for <paramref name="name"/> on <paramref name="connection"/>, registered on first use and kept for
+        /// the life of the app. Never dispose it; a device that subscribes to <c>onDataChange</c> unsubscribes when it is done.
+        /// </summary>
+        internal static DataRef SharedRef(string name, int interval, ProSimConnect connection)
+        {
+            lock (_sharedRefsLock)
+            {
+                var key = (connection, name, interval);
+                if (!_sharedRefs.TryGetValue(key, out var d)) _sharedRefs[key] = d = new DataRef(name, interval, connection, true);
+                return d;
+            }
+        }
+
+        // The refs this device writes to (shared, see SharedRef), by name
         private readonly object _refsLock = new object();
         private System.Collections.Generic.Dictionary<string, DataRef> _refs;
 
         /// <summary>
-        /// The ref named <paramref name="name"/> to write to, created (and registered) on first use and kept until
+        /// The ref named <paramref name="name"/> to write to (see <see cref="SharedRef"/>), remembered by this device until
         /// <see cref="ReleaseRefs"/>. <paramref name="connection"/> defaults to <see cref="Connection"/>.
         /// </summary>
         protected DataRef WriteRef(string name, int interval = 100, ProSimConnect connection = null)
@@ -51,22 +73,15 @@ namespace Phidgets2Prosim
             {
                 if (_refs == null) _refs = new System.Collections.Generic.Dictionary<string, DataRef>();
                 if (!_refs.TryGetValue(name, out var d))
-                    _refs[name] = d = new DataRef(name, interval, connection ?? Connection, true);
+                    _refs[name] = d = SharedRef(name, interval, connection ?? Connection);
                 return d;
             }
         }
 
-        /// <summary>Lets go of the refs from <see cref="WriteRef"/> (call when the device is closed or unloaded).</summary>
+        /// <summary>Forgets the refs from <see cref="WriteRef"/> (when the device is closed or unloaded). They stay registered: see SharedRef.</summary>
         protected void ReleaseRefs()
         {
-            System.Collections.Generic.List<DataRef> refs;
-            lock (_refsLock)
-            {
-                if (_refs == null) return;
-                refs = new System.Collections.Generic.List<DataRef>(_refs.Values);
-                _refs = null;
-            }
-            foreach (var d in refs) { try { d.Dispose(); } catch { } }
+            lock (_refsLock) _refs = null;
         }
 
         /// <summary>How many refs <see cref="WriteRef"/> holds (for tests).</summary>
@@ -102,6 +117,17 @@ namespace Phidgets2Prosim
                     SendErrorLog($"[Reattach] {what}: could not restore its settings: {ex.Message}");
                 }
             };
+        }
+
+        /// <summary>
+        /// Sets a PWM frequency, clamped to what the output supports (null keeps the device default). A failure (e.g. a
+        /// relay, which has no PWM) is logged, not thrown, so whatever follows in an attach handler still runs.
+        /// </summary>
+        protected void TrySetFrequency(Phidget22.DigitalOutput output, double? hz, string what)
+        {
+            if (!hz.HasValue || output == null) return;
+            try { output.Frequency = Math.Max(output.MinFrequency, Math.Min(output.MaxFrequency, hz.Value)); }
+            catch (Exception ex) { SendErrorLog($"{what}: could not set the frequency: {ex.Message}"); }
         }
 
         /// <summary>True when the channel exists and is open (attached or still waiting for its device); never throws.</summary>

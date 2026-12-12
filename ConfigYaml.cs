@@ -20,7 +20,7 @@ namespace Phidgets2Prosim
         // Always written so an entry stays easy to identify even when the values are 0
         private static readonly HashSet<string> AlwaysKeep = new HashSet<string>
         {
-            "Name", "Serial", "HubPort", "Channel", "OutSerial", "OutHubPort", "OutChannel",
+            "Name", "Serial", "HubPort", "Channel",
         };
 
         // ── Object -> tree (dictionaries / lists / scalars) ───────────────────────

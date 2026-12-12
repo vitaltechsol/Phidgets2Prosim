@@ -142,16 +142,9 @@ PhidgetsButtonInstances:
     OffInputValue: 1
 
 PhidgetsLinkInstances:
-  - Serial: 12
-    HubPort: 1
-    Channel: 7
-    Name: Unlock
-    SourceType: DigitalInput
-    OutSerial: 13
-    OutHubPort: 0
-    OutChannel: 15
-    OutputMax: 0.8
-    Frequency: 1000
+  - Name: Unlock
+    Input: DoorSwitch
+    Output: DoorLock
 
 UserVariableInstances:
   - Name: ParkingBrakeSwitch
@@ -228,8 +221,8 @@ CustomParkingBrakeInstance:
             Assert.Equal(0.6, dc.Options.Kp);
             Assert.Equal(2, back.PhidgetsButtonInstances.Single().InputValue);
             var link = back.PhidgetsLinkInstances.Single();
-            Assert.Equal(LinkSourceType.DigitalInput, link.SourceType);
-            Assert.Equal(1000.0, link.Frequency);
+            Assert.Equal("DoorSwitch", link.Input);
+            Assert.Equal("DoorLock", link.Output);
             Assert.Equal("ParkingBrakeSwitch", back.UserVariableInstances.Single().Name);
             var tw = back.CustomTrimWheelInstance;
             Assert.Equal(new[] { 0.0, 1.0 }, tw.Range);
@@ -284,8 +277,8 @@ CustomParkingBrakeInstance:
         public void Enums_are_written_by_name()
         {
             var tree = (Dictionary<string, object>)ConfigYaml.ToTree(
-                new PhidgetsLinkInst { Name = "L", SourceType = LinkSourceType.DigitalInput }, true);
-            Assert.Equal("DigitalInput", tree["SourceType"]);
+                new PhidgetsVoltageInputInst { InterpolationMode = InterpolationMode.Spline }, true);
+            Assert.Equal("Spline", tree["InterpolationMode"]);
         }
 
         [Fact]
@@ -489,7 +482,7 @@ CustomParkingBrakeInstance:
             edited.PhidgetsBLDCMotorInstances[0].Offset = 9;
             edited.PhidgetsDCMotorInstances[0].Acceleration = 60;
             edited.PhidgetsButtonInstances[0].OffInputValue = 0;
-            edited.PhidgetsLinkInstances[0].OutputMax = 0.5;
+            edited.PhidgetsLinkInstances[0].Output = "OtherLock";
             edited.PhidgetsHubsInstances.Add(new PhidgetsHubInst { Name = "hub-b", Serial = 200 });
 
             Assert.True(ConfigYaml.TrySplice(text0, orig, edited, out var text));
