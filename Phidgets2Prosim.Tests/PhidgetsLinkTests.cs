@@ -168,6 +168,98 @@ namespace Phidgets2Prosim.Tests
             Assert.Equal("", link.OutputKey);
         }
 
+        // ── A Button holding the switch on ────────────────────────────────────
+
+        private static (PhidgetsLink link, List<(double reading, double duty)> seen) HoldableLink(string sw, PhidgetDevice output = null)
+        {
+            var input = Switch(); input.UserVariable = sw;
+            var link = new PhidgetsLink(new PhidgetsLinkInst(), input, output ?? Lamp(0.1, 0.9));
+            var seen = new List<(double, double)>();
+            link.Changed += (r, d) => seen.Add((r, d));
+            return (link, seen);
+        }
+
+        [Fact]
+        public void A_held_switch_drives_the_output_as_if_it_were_on_and_letting_go_goes_back_to_the_switch()
+        {
+            var (link, seen) = HoldableLink("Held1");
+            R.Call(link, "Update", 0.0);                     // the switch itself is off
+            Assert.Equal(0.1, seen.Last().duty, 6);
+
+            HeldSwitches.Hold("Held1");
+            try
+            {
+                R.Call(link, "OnHeldChanged", "Held1");      // what the Changed event does while the link runs
+                Assert.Equal((1.0, 0.9), seen.Last());
+                R.Call(link, "Update", 0.0);                 // the switch moving while held changes nothing
+                Assert.Equal(0.9, seen.Last().duty, 6);
+            }
+            finally { HeldSwitches.LetGo("Held1"); }
+
+            R.Call(link, "OnHeldChanged", "Held1");
+            Assert.Equal((0.0, 0.1), seen.Last());           // back to the switch's own reading
+        }
+
+        [Fact]
+        public void A_held_switch_also_sets_the_inputs_variable()
+        {
+            var (link, _) = HoldableLink("Held2");
+            HeldSwitches.Hold("Held2");
+            try
+            {
+                R.Call(link, "Update", 0.0);
+                Assert.Equal(1, VariableManager.Get("Held2"));
+            }
+            finally { HeldSwitches.LetGo("Held2"); }
+            R.Call(link, "Update", 0.0);
+            Assert.Equal(0, VariableManager.Get("Held2"));
+        }
+
+        [Fact]
+        public void Holding_another_switch_or_a_voltage_input_does_nothing()
+        {
+            var (link, seen) = HoldableLink("Held3");
+            HeldSwitches.Hold("Other");
+            try
+            {
+                R.Call(link, "OnHeldChanged", "Other");
+                Assert.Empty(seen);
+                R.Call(link, "Update", 0.0);
+                Assert.Equal(0.1, seen.Last().duty, 6);
+            }
+            finally { HeldSwitches.LetGo("Other"); }
+
+            var pot = Pot(); pot.UserVariable = "HeldPot";
+            var potLink = new PhidgetsLink(new PhidgetsLinkInst(), pot, Lamp());
+            double duty = -1;
+            potLink.Changed += (r, d) => duty = d;
+            HeldSwitches.Hold("HeldPot");
+            try { R.Call(potLink, "Update", 0.0); }
+            finally { HeldSwitches.LetGo("HeldPot"); }
+            Assert.Equal(0, duty, 6);                         // a pot is not a switch: the reading counts
+        }
+
+        [Fact]
+        public void A_switch_stays_held_until_every_button_on_it_lets_go()
+        {
+            var changes = new List<string>();
+            void Seen(string n) { if (n == "Held4") changes.Add(n); }
+            HeldSwitches.Changed += Seen;
+            try
+            {
+                HeldSwitches.Hold(" Held4 ");                 // names are trimmed
+                HeldSwitches.Hold("Held4");
+                HeldSwitches.LetGo("Held4");
+                Assert.True(HeldSwitches.IsHeld("Held4"));
+                HeldSwitches.LetGo("Held4");
+                Assert.False(HeldSwitches.IsHeld("Held4"));
+                HeldSwitches.LetGo("Held4");                  // an extra let go is harmless
+                Assert.False(HeldSwitches.IsHeld("Held4"));
+                Assert.Equal(2, changes.Count);               // held, let go: not once per button
+            }
+            finally { HeldSwitches.Changed -= Seen; }
+        }
+
         [Fact]
         public void Stop_before_Start_is_harmless()
         {
@@ -277,6 +369,33 @@ PhidgetsLinkInstances:
             Assert.DoesNotContain(cfg.PhidgetsInputInstances[3], owned);   // same name, but not the one the link uses
             Assert.Contains(cfg.PhidgetsOutputInstances[0], owned);
             Assert.Contains(cfg.PhidgetsVoltageOutputInstances[0], owned);
+        }
+
+        [Fact]
+        public void A_button_can_hold_the_switches_links_read_and_names_the_links()
+        {
+            var cfg = Cfg(Entries + @"
+PhidgetsLinkInstances:
+  - Name: Unlock
+    Input: Door
+    Output: Lamp
+  - Input: Dimmer
+    Output: Gauge
+  - Input: Door
+    Output: Gauge
+PhidgetsButtonInstances:
+  - Name: Open door
+    UserVariable: Door
+");
+            var switches = LinkNames.LinkedSwitches(cfg).ToList();
+            Assert.Single(switches);                                        // the pot is not a switch
+            Assert.Same(cfg.PhidgetsInputInstances[0], switches[0]);
+            Assert.Equal(new[] { "Unlock", null }, LinkNames.LinksReading(cfg, switches[0]).Select(l => l.Name).ToArray());
+
+            var button = cfg.PhidgetsButtonInstances[0];
+            Assert.True(LinkNames.IsVariableMode(button));
+            Assert.Equal("Door", LinkNames.VariableOf(button));
+            Assert.Contains("UserVariable: Door", ConfigYaml.FullDocument(cfg));   // kept on save
         }
 
         [Fact]

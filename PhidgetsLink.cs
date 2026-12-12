@@ -1,5 +1,6 @@
 using Phidget22;
 using System;
+using System.Collections.Generic;
 using System.Linq;
 using System.Threading.Tasks;
 
@@ -70,6 +71,44 @@ namespace Phidgets2Prosim
     }
 
     /// <summary>
+    /// Switches held on from the app: a Button set to a Link switch holds the switch Input with that variable name on while
+    /// it is pressed. A Link reading that switch then works as if the switch were on, until the last button lets go.
+    /// </summary>
+    internal static class HeldSwitches
+    {
+        private static readonly Dictionary<string, int> _held = new Dictionary<string, int>(StringComparer.Ordinal);
+
+        /// <summary>Raised with the (trimmed) switch name when it becomes held or is let go.</summary>
+        public static event Action<string> Changed;
+
+        public static bool IsHeld(string name)
+        {
+            name = name?.Trim();
+            if (string.IsNullOrEmpty(name)) return false;
+            lock (_held) return _held.ContainsKey(name);
+        }
+
+        public static void Hold(string name) => Adjust(name, +1);
+        public static void LetGo(string name) => Adjust(name, -1);
+
+        // Counted, so two buttons on the same switch keep it on until both let go
+        private static void Adjust(string name, int by)
+        {
+            name = name?.Trim();
+            if (string.IsNullOrEmpty(name)) return;
+            bool changed;
+            lock (_held)
+            {
+                _held.TryGetValue(name, out int was);
+                int now = Math.Max(0, was + by);
+                if (now == 0) _held.Remove(name); else _held[name] = now;
+                changed = (was > 0) != (now > 0);
+            }
+            if (changed) Changed?.Invoke(name);
+        }
+    }
+
+    /// <summary>
     /// Input → output link (no ProSim). The two ends are config entries picked by their variable name (see
     /// <see cref="LinkNames"/>); the link opens their channels itself. Serial / HubPort / Channel (from
     /// <see cref="PhidgetDevice"/>) describe the input.
@@ -81,6 +120,8 @@ namespace Phidgets2Prosim
         private readonly PhidgetDevice _output;   // PhidgetsOutputInst or PhidgetsVoltageOutputInst (null: not found)
         private readonly LinkMapping _map;
         private readonly string _inputVariable;
+        private readonly bool _holdable;          // a switch input: a Button can hold it on (HeldSwitches)
+        private double _raw;                      // the last reading from the input itself
 
         private VoltageRatioInput _ratio;
         private VoltageInput _volts;
@@ -90,7 +131,7 @@ namespace Phidgets2Prosim
         private double _lastOut = double.NaN;
         private bool _running;
 
-        /// <summary>Raised on every update with (raw input reading, output value: duty 0..1, or volts for a Voltage Out).</summary>
+        /// <summary>Raised on every update with (input reading, 1 while a Button holds the switch on; output value: duty 0..1, or volts for a Voltage Out).</summary>
         public event Action<double, double> Changed;
 
         public string LastError { get; private set; }
@@ -111,6 +152,7 @@ namespace Phidgets2Prosim
             _output = output is PhidgetsOutputInst || output is PhidgetsVoltageOutputInst ? output : null;
             _map = new LinkMapping(_input, _output);
             _inputVariable = LinkNames.VariableOf(_input)?.Trim();
+            _holdable = _input is PhidgetsInputInst && !string.IsNullOrEmpty(_inputVariable);
             if (_input != null)
             {
                 Serial = _input.Serial;
@@ -146,6 +188,7 @@ namespace Phidgets2Prosim
                 return false;
             }
             _running = true;
+            if (_holdable) { HeldSwitches.Changed -= OnHeldChanged; HeldSwitches.Changed += OnHeldChanged; }
             string name = $"Link {Title} {Where(_input)} -> {Where(_output)}";
             try
             {
@@ -229,10 +272,18 @@ namespace Phidgets2Prosim
             throw new InvalidOperationException("no input");
         }
 
-        private void Update(double raw)
+        // A Button pressed or let go on this link's switch: apply it with the switch's own last reading
+        private void OnHeldChanged(string name)
+        {
+            if (name == _inputVariable) Update(_raw);
+        }
+
+        private void Update(double reading)
         {
             try
             {
+                _raw = reading;
+                double raw = _holdable && HeldSwitches.IsHeld(_inputVariable) ? 1 : reading;   // held: as if the switch were on
                 double value = _map.Value(raw);
                 // The input still sets its variable, as it would when it runs on its own
                 if (!string.IsNullOrEmpty(_inputVariable)) VariableManager.Set(_inputVariable, (int)Math.Round(value));
@@ -257,6 +308,7 @@ namespace Phidgets2Prosim
         public void Stop()
         {
             _running = false;
+            HeldSwitches.Changed -= OnHeldChanged;
             try { if (_pwm != null && _pwm.IsOpen) _pwm.DutyCycle = 0; } catch { }
             try { if (_vout != null && _vout.IsOpen) _vout.Voltage = 0; } catch { }
             foreach (var p in new Phidget[] { _ratio, _volts, _digital, _pwm, _vout })
@@ -265,6 +317,7 @@ namespace Phidgets2Prosim
             }
             _ratio = null; _volts = null; _digital = null; _pwm = null; _vout = null;
             _lastOut = double.NaN;
+            _raw = 0;
         }
 
         // Used by the editor tests to free the channels, then hand them back

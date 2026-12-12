@@ -11,7 +11,10 @@ namespace Phidgets2Prosim
     /// </summary>
     internal static class LinkNames
     {
-        /// <summary>The variable name of an entry that has one (Inputs, Voltage In, Outputs, Voltage Out), else null.</summary>
+        /// <summary>
+        /// The variable name of an entry that has one (Inputs, Voltage In, Outputs, Voltage Out; for a Button, the switch it
+        /// holds on), else null.
+        /// </summary>
         public static string VariableOf(object inst)
         {
             switch (inst)
@@ -20,6 +23,7 @@ namespace Phidgets2Prosim
                 case PhidgetsVoltageInputInst v:  return v.UserVariable;
                 case PhidgetsOutputInst o:        return o.UserVariable;
                 case PhidgetsVoltageOutputInst v: return v.UserVariable;
+                case PhidgetsButtonInst b:        return b.UserVariable;
                 default:                          return null;
             }
         }
@@ -73,6 +77,17 @@ namespace Phidgets2Prosim
             }
             return owned;
         }
+
+        /// <summary>The switch Inputs some Link reads: a Button can hold one on while it is pressed.</summary>
+        public static IEnumerable<PhidgetDevice> LinkedSwitches(Config cfg)
+        {
+            var owned = Owned(cfg);
+            return Inputs(cfg).Where(i => i is PhidgetsInputInst && owned.Contains(i));
+        }
+
+        /// <summary>The Links that read <paramref name="input"/>.</summary>
+        public static IEnumerable<PhidgetsLinkInst> LinksReading(Config cfg, PhidgetDevice input)
+            => (cfg?.PhidgetsLinkInstances ?? new List<PhidgetsLinkInst>()).Where(l => l != null && input != null && FindInput(cfg, l.Input) == input);
 
         /// <summary>Kind of the entry, as shown in the Link editor ("Input", "Voltage In", "Output", "Voltage Out").</summary>
         public static string KindOf(PhidgetDevice inst)

@@ -301,6 +301,10 @@ namespace Phidgets2Prosim
 
 		// value to send to prosim when button is off
 		public int OffInputValue { get; set; } = 0;
+
+		// Instead of a ProSim ref (ProsimDataRef empty): the variable name of a switch Input a Link reads. While the
+		// button is held, the Link works as if that switch were on.
+		public string UserVariable { get; set; }
 	}
 
 	public class GeneralConfig

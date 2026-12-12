@@ -783,7 +783,7 @@
                         Fill(cfg.PhidgetsLinkInstances, x => x.Name ?? x.Input, x => LinkLabel(cfg, x));
                         break;
                     case "Buttons":
-                        Fill(cfg.PhidgetsButtonInstances, x => x.Name, x => BuildDeviceListLabel(x.Serial, x.HubPort, x.Channel, x.Name));
+                        Fill(cfg.PhidgetsButtonInstances, x => ButtonLabel(x), x => "\t\t\t" + (ButtonLabel(x)?.Trim() ?? "-"));   // no hub, port or channel
                         break;
                 }
 
@@ -852,6 +852,37 @@
         }
 
         private static string PortText(int hubPort) => hubPort < 0 ? "USB" : hubPort.ToString();
+
+        // A Button in the list: its name, else its DataRef or the switch it holds
+        private static string ButtonLabel(PhidgetsButtonInst b)
+            => !string.IsNullOrWhiteSpace(b.Name) ? b.Name : LinkNames.IsVariableMode(b) ? "switch: " + b.UserVariable.Trim() : b.ProsimDataRef;
+
+        // The Button editor's switch picker: the switch Inputs that Links read
+        private void FillButtonSwitches(string selected)
+        {
+            FillLinkChoices(cboButtonSwitch, LinkNames.LinkedSwitches(_config.Load()), selected);
+            UpdateButtonSwitchInfo();
+        }
+
+        private void UpdateButtonSwitchInfo()
+        {
+            if (lblButtonSwitchInfo == null) return;
+            var pick = cboButtonSwitch.SelectedItem as LinkChoice;
+            if (pick?.Entry is PhidgetsInputInst sw)
+            {
+                var cfg = _config.Load();   // a new copy: find the switch in it again
+                var links = LinkNames.LinksReading(cfg, LinkNames.FindInput(cfg, pick.Name))
+                    .Select(l => !string.IsNullOrWhiteSpace(l.Name) ? l.Name.Trim() : $"{l.Input} → {l.Output}").ToList();
+                lblButtonSwitchInfo.Text = $"While held, {(links.Count == 1 ? "the Link" : "the Links")} {string.Join(", ", links)} " +
+                                           $"{(links.Count == 1 ? "works" : "work")} as if this switch were on (active value {sw.InputValue}). Works without ProSim.";
+                lblButtonSwitchInfo.ForeColor = Theme.Muted;
+                return;
+            }
+            lblButtonSwitchInfo.Text = pick != null ? $"No Link reads a switch named '{pick.Name}' any more. Pick another one."
+                : cboButtonSwitch.Items.Count == 0 ? "No Link reads a switch yet. Under Inputs, set Connect to = Variable and give it a name, then pick it in a Link."
+                : "Pick the switch.";
+            lblButtonSwitchInfo.ForeColor = pick != null ? Theme.Danger : Theme.Muted;
+        }
 
         // The list's value column: the DataRef, or "var: <name>" for an entry set to Variable
         private static string RefOrVariable(PhidgetDevice d)
@@ -991,6 +1022,8 @@
                     lblCardItemTitle.Text = "Edit Button";
                     SetHubAndPortChannel(bt.Serial, bt.HubPort, bt.Channel, hubs);
                     txtDeviceProsimRef.Text = bt.ProsimDataRef ?? "";
+                    FillButtonSwitches(bt.UserVariable);
+                    SetSource(bt.ProsimDataRef, bt.UserVariable);
                     ShowAdvancedPanel(pnlAdvancedProperties_Simple);
                     txtButtonName.Text      = bt.Name ?? "";
                     txtButtonOnValue.Value  = bt.InputValue;
@@ -1043,21 +1076,28 @@
                 gridSimple.SetVisible(txtEncoderScale, cat == "Encoders");
                 bool button = cat == "Buttons";
                 gridSimple.SetVisible(txtButtonName, button);
-                gridSimple.SetVisible(txtButtonOnValue, button);
-                gridSimple.SetVisible(txtButtonOffValue, button);
+                gridSimple.SetVisible(txtButtonOnValue, button && !variable);    // a Link switch uses the switch's own values
+                gridSimple.SetVisible(txtButtonOffValue, button && !variable);
+                gridSimple.SetVisible(cboButtonSwitch, button && variable);
+                lblButtonSwitchInfo.Visible = button && variable;
             }
         }
 
         // ── ProSim DataRef or Variable ──────────────────────────────────────────────
         // Inputs, Outputs, Voltage In and Voltage Out talk either to ProSim (a DataRef) or to a variable: a name that Links
-        // use to pick their input and output.
+        // use to pick their input and output. A Button talks to ProSim or holds a Link's switch on (picked by its name).
         private static bool HasSourceToggle(string category) =>
-            category == "Inputs" || category == "Outputs" || category == "Voltage In" || category == "Voltage Out";
+            category == "Inputs" || category == "Outputs" || category == "Voltage In" || category == "Voltage Out" || category == "Buttons";
 
         private bool VariableSource => HasSourceToggle(_activeDeviceCategory) && cboDeviceSource.SelectedIndex == 1;
 
-        /// <summary>The variable name to save: the trimmed name in Variable mode, null otherwise.</summary>
-        private string VariableName() => VariableSource ? txtDeviceVariable.Text.NullIfEmpty() : null;
+        /// <summary>The variable name to save (a Button: the switch it holds): the trimmed name in Variable mode, null otherwise.</summary>
+        private string VariableName()
+        {
+            if (!VariableSource) return null;
+            if (_activeDeviceCategory == "Buttons") return (cboButtonSwitch.SelectedItem as LinkChoice)?.Name;
+            return txtDeviceVariable.Text.NullIfEmpty();
+        }
 
         // Variable mode is an entry with a variable name and no DataRef; anything else opens as ProSim DataRef
         private void SetSource(string prosimRef, string variable)
@@ -1071,14 +1111,17 @@
         {
             bool variable = VariableSource;
             bool isMotor = _activeDeviceCategory == DcMotorCategory || _activeDeviceCategory == BldcMotorCategory;
+            bool button = _activeDeviceCategory == "Buttons";
+            string second = button ? "Link switch" : "Variable (name)";
+            if (!Equals(cboDeviceSource.Items[1], second)) cboDeviceSource.Items[1] = second;
             pnlGeneralProperties.SetVisible(cboDeviceSource, HasSourceToggle(_activeDeviceCategory));
             pnlGeneralProperties.SetVisible(txtDeviceProsimRef, !isMotor && !variable);
-            pnlGeneralProperties.SetVisible(txtDeviceVariable, variable);
+            pnlGeneralProperties.SetVisible(txtDeviceVariable, variable && !button);   // a Button picks its switch below instead
         }
 
         private void ApplySourceMode()
         {
-            if (pnlGeneralProperties == null || gridOutputs == null || gridInputs == null || gridVoltage == null) return;
+            if (pnlGeneralProperties == null || gridOutputs == null || gridInputs == null || gridVoltage == null || gridSimple == null) return;
             ApplySourceRows();
             ApplyCategoryFieldVisibility();
         }
@@ -1164,11 +1207,14 @@
             pnlGeneralProperties.Visible = visible;
 
             bool isMotor = _activeDeviceCategory == DcMotorCategory || _activeDeviceCategory == BldcMotorCategory;
-            bool showChannel = !isMotor
+            bool isButton = _activeDeviceCategory == "Buttons";   // a sidebar button: no hardware
+            bool showChannel = !isMotor && !isButton
                             && _activeDeviceCategory != "Voltage Out"
                             && _activeDeviceCategory != "Multi-Input";
 
-            // hub + port always; the channel and the ProSim ref (or the variable name) only where the type uses them
+            // hub + port (not for a Button); the channel and the ProSim ref (or the variable name) only where the type uses them
+            pnlGeneralProperties.SetVisible(cboDeviceHub, !isButton);
+            pnlGeneralProperties.SetVisible(nudDeviceHubPort, !isButton);
             pnlGeneralProperties.SetVisible(cboDeviceChannel, showChannel);
             ApplySourceRows();
         }
@@ -1233,8 +1279,11 @@
                     ShowAdvancedPanel(pnlAdvancedProperties_MultiInputs);
                     RebuildMultiMappingsGrid();
                     break;
-                case "Encoders":
                 case "Buttons":
+                    FillButtonSwitches(null);
+                    ShowAdvancedPanel(pnlAdvancedProperties_Simple);
+                    break;
+                case "Encoders":
                     ShowAdvancedPanel(pnlAdvancedProperties_Simple);
                     break;
                 default: // Inputs
@@ -1273,9 +1322,11 @@
                 prosimRef = null;
                 if (VariableName() == null)
                 {
-                    MessageBox.Show("Enter a variable name, or set Connect to back to ProSim DataRef.", CategoryNoun(_activeDeviceCategory),
-                        MessageBoxButtons.OK, MessageBoxIcon.Warning);
-                    txtDeviceVariable.Focus();
+                    bool button = _activeDeviceCategory == "Buttons";
+                    MessageBox.Show(button ? "Pick the switch, or set Connect to back to ProSim DataRef."
+                                           : "Enter a variable name, or set Connect to back to ProSim DataRef.",
+                        CategoryNoun(_activeDeviceCategory), MessageBoxButtons.OK, MessageBoxIcon.Warning);
+                    if (button) cboButtonSwitch.Focus(); else txtDeviceVariable.Focus();
                     return;
                 }
             }
@@ -1408,8 +1459,9 @@
                     {
                         cfg.PhidgetsButtonInstances = cfg.PhidgetsButtonInstances ?? new List<PhidgetsButtonInst>();
                         var b = EditTarget(cfg.PhidgetsButtonInstances, idx, out at, out isNew);
-                        b.Serial = serial; b.HubPort = hubPort; b.Channel = channel; b.ProsimDataRef = prosimRef;
+                        b.Serial = 0; b.HubPort = 0; b.Channel = 0; b.ProsimDataRef = prosimRef;   // no hardware
                         b.Name = txtButtonName.Text.NullIfEmpty();
+                        b.UserVariable = VariableName();
                         b.InputValue    = (int)txtButtonOnValue.Value;
                         b.OffInputValue = (int)txtButtonOffValue.Value;
                         break;

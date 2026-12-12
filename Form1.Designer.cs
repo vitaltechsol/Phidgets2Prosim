@@ -545,6 +545,10 @@ namespace Phidgets2Prosim
             this.txtButtonName = new ModernTextBox();
             this.gridSimple.Add("Scale factor", this.txtEncoderScale, "Multiplies the encoder count before it is sent to ProSim.");
             this.gridSimple.Add("Button name", this.txtButtonName, "A label for this button, shown in the list and on its ProSim Shortcuts button.", full: true);
+            this.cboButtonSwitch = new ModernComboBox { DropDownStyle = ComboBoxStyle.DropDownList };
+            this.gridSimple.Add("Switch", this.cboButtonSwitch, "A switch Input that a Link reads, by its variable name. Holding the shortcut button is the same as that switch being on.", full: true);
+            this.lblButtonSwitchInfo = this.gridSimple.AddHint("");
+            this.cboButtonSwitch.SelectedIndexChanged += (s, e) => UpdateButtonSwitchInfo();
             this.txtButtonOnValue  = new ModernNumeric { Minimum = -2147483648, Maximum = 2147483647, Value = 1 };
             this.txtButtonOffValue = new ModernNumeric { Minimum = -2147483648, Maximum = 2147483647, Value = 0 };
             this.gridSimple.Add("On value", this.txtButtonOnValue, "Value sent to ProSim while the shortcut button is held down.");
@@ -931,6 +935,8 @@ namespace Phidgets2Prosim
         // Specific editor fields (Encoders & Buttons)
         private NumericUpDown txtEncoderScale;
         private TextBox txtButtonName;
+        private ComboBox cboButtonSwitch;
+        private Label lblButtonSwitchInfo;
         private ModernNumeric txtButtonOnValue, txtButtonOffValue;
 
         // Special settings tabs controls
