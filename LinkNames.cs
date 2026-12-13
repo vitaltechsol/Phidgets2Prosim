@@ -5,9 +5,9 @@ using System.Linq;
 namespace Phidgets2Prosim
 {
     /// <summary>
-    /// How a Link finds its two ends. An Input, Voltage In, Output or Voltage Out set to "Variable" (no ProSim ref, a
-    /// variable name instead) can be picked by a Link by that name. The entry a Link resolves to is owned by the Link: the
-    /// Link opens its channel, so the entry is not opened on its own.
+    /// How a Link finds its ends (one input, one or more outputs). An Input, Voltage In, Output or Voltage Out set to
+    /// "Variable" (no ProSim ref, a variable name instead) can be picked by a Link by that name. The entries a Link
+    /// resolves to are owned by the Link: the Link opens their channels, so they are not opened on their own.
     /// </summary>
     internal static class LinkNames
     {
@@ -63,6 +63,29 @@ namespace Phidgets2Prosim
         public static PhidgetDevice FindOutput(Config cfg, string name)
             => string.IsNullOrWhiteSpace(name) ? null : Outputs(cfg).FirstOrDefault(o => Matches(o, name));
 
+        /// <summary>The output names a Link lists: trimmed, with blanks and repeats left out.</summary>
+        public static List<string> OutputNames(PhidgetsLinkInst l)
+        {
+            var names = new List<string>();
+            foreach (var n in l?.Outputs ?? new List<string>())
+            {
+                string t = n?.Trim();
+                if (!string.IsNullOrEmpty(t) && !names.Contains(t)) names.Add(t);
+            }
+            return names;
+        }
+
+        /// <summary>"Input → Out A, Out B": what a link connects, for titles and lists.</summary>
+        public static string Ends(PhidgetsLinkInst l)
+        {
+            var outs = OutputNames(l);
+            return $"{(string.IsNullOrWhiteSpace(l?.Input) ? "?" : l.Input.Trim())} → {(outs.Count == 0 ? "?" : string.Join(", ", outs))}";
+        }
+
+        /// <summary>The link's name, or what it connects when it has none.</summary>
+        public static string TitleOf(PhidgetsLinkInst l)
+            => !string.IsNullOrWhiteSpace(l?.Name) ? l.Name.Trim() : Ends(l);
+
         /// <summary>The config entries some Link resolves to (compared by reference).</summary>
         public static HashSet<object> Owned(Config cfg)
         {
@@ -71,12 +94,20 @@ namespace Phidgets2Prosim
             {
                 if (l == null) continue;
                 var i = FindInput(cfg, l.Input);
-                var o = FindOutput(cfg, l.Output);
                 if (i != null) owned.Add(i);
-                if (o != null) owned.Add(o);
+                foreach (var name in OutputNames(l))
+                {
+                    var o = FindOutput(cfg, name);
+                    if (o != null) owned.Add(o);
+                }
             }
             return owned;
         }
+
+        /// <summary>The Links that drive <paramref name="output"/>.</summary>
+        public static IEnumerable<PhidgetsLinkInst> LinksDriving(Config cfg, PhidgetDevice output)
+            => (cfg?.PhidgetsLinkInstances ?? new List<PhidgetsLinkInst>())
+                .Where(l => l != null && output != null && OutputNames(l).Any(n => FindOutput(cfg, n) == output));
 
         /// <summary>The switch Inputs some Link reads: a Button can hold one on while it is pressed.</summary>
         public static IEnumerable<PhidgetDevice> LinkedSwitches(Config cfg)

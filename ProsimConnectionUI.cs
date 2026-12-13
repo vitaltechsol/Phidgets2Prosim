@@ -74,7 +74,8 @@ namespace Phidgets2Prosim
                 }
 
                 string yamlContent = File.ReadAllText(configPath);
-                var deserializer = new YamlDotNet.Serialization.DeserializerBuilder().Build();
+                // fields the app no longer has (e.g. a link's old single Output) must not stop the IP from loading
+                var deserializer = new YamlDotNet.Serialization.DeserializerBuilder().IgnoreUnmatchedProperties().Build();
                 var config = deserializer.Deserialize<Config>(yamlContent);
 
                 CurrentProsimIP = config?.GeneralConfig?.ProSimIP ?? "127.0.0.1";

@@ -144,7 +144,9 @@ PhidgetsButtonInstances:
 PhidgetsLinkInstances:
   - Name: Unlock
     Input: DoorSwitch
-    Output: DoorLock
+    Outputs:
+      - DoorLock
+      - Beacon
 
 UserVariableInstances:
   - Name: ParkingBrakeSwitch
@@ -222,7 +224,7 @@ CustomParkingBrakeInstance:
             Assert.Equal(2, back.PhidgetsButtonInstances.Single().InputValue);
             var link = back.PhidgetsLinkInstances.Single();
             Assert.Equal("DoorSwitch", link.Input);
-            Assert.Equal("DoorLock", link.Output);
+            Assert.Equal(new[] { "DoorLock", "Beacon" }, link.Outputs);
             Assert.Equal("ParkingBrakeSwitch", back.UserVariableInstances.Single().Name);
             var tw = back.CustomTrimWheelInstance;
             Assert.Equal(new[] { 0.0, 1.0 }, tw.Range);
@@ -482,7 +484,7 @@ CustomParkingBrakeInstance:
             edited.PhidgetsBLDCMotorInstances[0].Offset = 9;
             edited.PhidgetsDCMotorInstances[0].Acceleration = 60;
             edited.PhidgetsButtonInstances[0].OffInputValue = 0;
-            edited.PhidgetsLinkInstances[0].Output = "OtherLock";
+            edited.PhidgetsLinkInstances[0].Outputs.Add("OtherLock");
             edited.PhidgetsHubsInstances.Add(new PhidgetsHubInst { Name = "hub-b", Serial = 200 });
 
             Assert.True(ConfigYaml.TrySplice(text0, orig, edited, out var text));

@@ -2450,9 +2450,11 @@ PhidgetsDCMotorInstances:
       SetpointSlewPerTick: 0.012 
         
 PhidgetsLinkInstances:
-  # Drives an Output (or Voltage Out) straight from an Input (or Voltage In), with no ProSim. Both ends are picked
-  # by their UserVariable: the Input / Output must be set to Variable (a name and no ProsimDataRef). Every setting
-  # (wiring, curve, on/off values, invert, PWM frequency) is on those two entries.
+  # Drives one or more Outputs (or Voltage Outs) straight from an Input (or Voltage In), with no ProSim. The ends are
+  # picked by their UserVariable: the Input / Outputs must be set to Variable (a name and no ProsimDataRef). Every
+  # setting (wiring, curve, on/off values, invert, PWM frequency) is on those entries. An Input or Output can belong
+  # to one link only.
   - Name: Unlock
     Input: Door Unlock Switch
-    Output: Door Unlock Solenoid
+    Outputs:
+      - Door Unlock Solenoid

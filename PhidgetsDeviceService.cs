@@ -243,26 +243,57 @@ namespace Phidgets2Prosim
             BeginStatus(DeviceCategories.Links);
             _linkInputKeys = LinkInputKeys(config);
             if (config?.PhidgetsLinkInstances == null) return;
+            // A channel can be opened once: an input or output an earlier link already uses is not opened again
+            var usedBy = new Dictionary<object, string>();
             foreach (var inst in config.PhidgetsLinkInstances)
             {
                 if (inst == null) continue;
+                string title = LinkNames.TitleOf(inst);
                 var input = LinkNames.FindInput(config, inst.Input);
-                var output = LinkNames.FindOutput(config, inst.Output);
+                var names = LinkNames.OutputNames(inst);
+                var outputs = names.Select(n => LinkNames.FindOutput(config, n)).ToArray();
+                bool inputTaken = input != null && usedBy.ContainsKey(input);
+                if (inputTaken)
+                    RaiseError($"Link {title}: the input '{inst.Input}' is already read by link {usedBy[input]}; this link is not started. Add its outputs to that link instead.");
+                else
+                {
+                    if (input != null) usedBy[input] = title;
+                    for (int i = 0; i < outputs.Length; i++)
+                    {
+                        if (outputs[i] == null) continue;
+                        if (usedBy.TryGetValue(outputs[i], out var other))
+                        {
+                            RaiseError($"Link {title}: the output '{names[i]}' is already driven by link {other}; this link leaves it out.");
+                            outputs[i] = null;
+                        }
+                        else usedBy[outputs[i]] = title;
+                    }
+                }
+
                 PhidgetsLink link = null;
                 try
                 {
-                    link = new PhidgetsLink(inst, input, output);
+                    link = new PhidgetsLink(inst, input, outputs);
                     link.ErrorLog += RaiseError;
                     link.InfoLog  += RaiseInfo;
                     Links.Add(link);
-                    _ = link.Start();   // reports a missing input / output itself
+                    if (!inputTaken) _ = link.Start();   // reports a missing input / output itself
                 }
                 catch (Exception ex) { RaiseError("Error loading link config: " + ex.Message); }
 
-                // A link has an input and an output, possibly on two hubs: each is checked where it lives
-                Track(DeviceCategories.Links, StatusEntry.NameOf(inst.Name, "Link"), input?.HubPort ?? 0, input?.Channel,
+                // A link has an input and its outputs, possibly on other hubs: each is checked where it lives
+                var parts = new List<StatusPart>
+                {
                     new StatusPart(input?.Serial ?? 0, input?.HubPort ?? 0, () => PhidgetDevice.IsAttached(link?.InputChannel)),
-                    new StatusPart(output?.Serial ?? 0, output?.HubPort ?? 0, () => PhidgetDevice.IsAttached(link?.OutputChannel))).Key = StatusEntry.KeyOf(inst);
+                };
+                for (int i = 0; i < Math.Max(1, outputs.Length); i++)
+                {
+                    int at = i;
+                    var o = i < outputs.Length ? outputs[i] : null;
+                    parts.Add(new StatusPart(o?.Serial ?? 0, o?.HubPort ?? 0, () => PhidgetDevice.IsAttached(link?.OutputChannel(at))));
+                }
+                Track(DeviceCategories.Links, StatusEntry.NameOf(inst.Name, "Link"), input?.HubPort ?? 0, input?.Channel, parts.ToArray())
+                    .Key = StatusEntry.KeyOf(inst);
             }
         }
 

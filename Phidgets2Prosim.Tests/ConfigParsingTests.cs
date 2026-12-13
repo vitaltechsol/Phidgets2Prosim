@@ -377,14 +377,16 @@ PhidgetsVoltageOutputInstances:
 PhidgetsLinkInstances:
   - Name: Unlock
     Input: DoorSwitch
-    Output: DoorLock
+    Outputs:
+      - DoorLock
   - Input: Dimmer Pot
-    Output: Gauge
+    Outputs: [Gauge, DoorLock]
 ");
             var d = c.PhidgetsLinkInstances[0];
             Assert.Equal("Unlock", d.Name);
             Assert.Equal("DoorSwitch", d.Input);
-            Assert.Equal("DoorLock", d.Output);
+            Assert.Equal(new[] { "DoorLock" }, d.Outputs);
+            Assert.Equal(new[] { "Gauge", "DoorLock" }, c.PhidgetsLinkInstances[1].Outputs);
             Assert.Null(c.PhidgetsLinkInstances[1].Name);
             Assert.Equal("Dimmer Pot", c.PhidgetsLinkInstances[1].Input);
 
@@ -411,7 +413,7 @@ PhidgetsLinkInstances:
             var l = Assert.Single(c.PhidgetsLinkInstances);
             Assert.Equal("Unlock", l.Name);
             Assert.Null(l.Input);
-            Assert.Null(l.Output);
+            Assert.Null(l.Outputs);
         }
 
         [Fact]
@@ -537,12 +539,14 @@ PhidgetsOutputInstances:
             var ex = Record.Exception(() => Yaml.Parse(yaml));
             Assert.True(ex == null, $"{file} does not load: {(ex as YamlException)?.Message ?? ex?.Message}");
 
-            // and every link in it names an input and an output that exist
+            // and every link in it names an input and outputs that exist
             var cfg = Yaml.Parse(yaml);
             foreach (var l in cfg.PhidgetsLinkInstances ?? new System.Collections.Generic.List<PhidgetsLinkInst>())
             {
                 Assert.True(LinkNames.FindInput(cfg, l.Input) != null, $"{file}: link {l.Name} has no input named '{l.Input}'");
-                Assert.True(LinkNames.FindOutput(cfg, l.Output) != null, $"{file}: link {l.Name} has no output named '{l.Output}'");
+                Assert.NotEmpty(LinkNames.OutputNames(l));
+                foreach (var o in LinkNames.OutputNames(l))
+                    Assert.True(LinkNames.FindOutput(cfg, o) != null, $"{file}: link {l.Name} has no output named '{o}'");
             }
         }
     }

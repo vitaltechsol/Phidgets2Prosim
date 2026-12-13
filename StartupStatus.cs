@@ -118,7 +118,7 @@ namespace Phidgets2Prosim
             {
                 case null: return null;
                 case PhidgetsLinkInst l:
-                    return Join(nameof(PhidgetsLinkInst), l.Name, l.Input, l.Output);
+                    return Join(nameof(PhidgetsLinkInst), l.Name, l.Input, string.Join(",", LinkNames.OutputNames(l)));
                 case PhidgetsBLDCMotorInst b:
                     return Join(nameof(PhidgetsBLDCMotorInst), b.Serial, b.HubPort, b.RefTargetPos);
                 case PhidgetsDCMotorInst d:

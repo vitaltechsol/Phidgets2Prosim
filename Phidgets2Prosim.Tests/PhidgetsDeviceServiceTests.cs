@@ -122,7 +122,7 @@ PhidgetsButtonInstances:
 PhidgetsLinkInstances:
   - Name: Unlock
     Input: SVC_LINK_IN
-    Output: SVC_LINK_OUT
+    Outputs: [SVC_LINK_OUT]
 
 PhidgetsBLDCMotorInstances:
   - Serial: 1009
@@ -491,7 +491,7 @@ PhidgetsVoltageInputInstances:
         {
             var l = Assert.Single(S.Links);
             Assert.Equal("1007:1:7", l.InputKey);
-            Assert.Equal("1008:0:15", l.OutputKey);
+            Assert.Equal(new[] { "1008:0:15" }, l.OutputKeys);
             Assert.True(l.IsRunning || Log.Any("Error starting link"), "link neither started nor reported a failure");
         }
 
@@ -910,7 +910,7 @@ PhidgetsOutputInstances:
 PhidgetsLinkInstances:
   - Name: Unlock
     Input: Door Switch
-    Output: Door Lock
+    Outputs: [Door Lock]
 ";
 
         [Fact]
@@ -926,6 +926,46 @@ PhidgetsLinkInstances:
             System.Threading.SpinWait.SpinUntil(() => link.LastError != null, 2000);
             Assert.Contains("Nope", link.LastError);
             Assert.Equal("", link.InputKey);
+        }
+
+        [Fact]
+        public void A_link_drives_every_output_it_names_and_a_channel_another_link_has_is_not_opened_twice()
+        {
+            LoadOut(Cfg(@"
+PhidgetsInputInstances:
+  - Serial: 2006
+    HubPort: 0
+    Channel: 1
+    UserVariable: Sw
+PhidgetsOutputInstances:
+  - Serial: 2007
+    HubPort: 0
+    Channel: 2
+    UserVariable: Lamp A
+  - Serial: 2007
+    HubPort: 0
+    Channel: 3
+    UserVariable: Lamp B
+PhidgetsLinkInstances:
+  - Name: Both
+    Input: Sw
+    Outputs: [Lamp A, Lamp B]
+  - Name: Again
+    Input: Sw
+    Outputs: [Lamp B]
+  - Name: Shared
+    Input: Other
+    Outputs: [Lamp A]
+"));
+            Assert.Equal(3, _s.Links.Count);
+            Assert.Equal(new[] { "2007:0:2", "2007:0:3" }, _s.Links[0].OutputKeys);
+            Assert.Null(_s.Outputs[0]);                    // both outputs are the link's, not opened on their own
+            Assert.Null(_s.Outputs[1]);
+
+            Assert.False(_s.Links[1].IsRunning);           // the same input again: not started
+            Assert.Contains(_log.Errors, e => e.Contains("Link Again") && e.Contains("already read by link Both"));
+            Assert.Empty(_s.Links[2].OutputKeys);          // Lamp A stays with the first link
+            Assert.Contains(_log.Errors, e => e.Contains("Link Shared") && e.Contains("already driven by link Both"));
         }
 
         [Fact]
@@ -945,7 +985,7 @@ PhidgetsOutputInstances:
             Assert.True(Reload("Links", Cfg(LinkedPair), inputsLoaded: false));
 
             Assert.Null(_s.Outputs[0]);
-            Assert.Equal("2004:0:2", _s.Links.Single().OutputKey);
+            Assert.Equal(new[] { "2004:0:2" }, _s.Links.Single().OutputKeys);
         }
 
         [Fact]

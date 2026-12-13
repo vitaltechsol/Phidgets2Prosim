@@ -173,15 +173,15 @@ namespace Phidgets2Prosim
 	}
 
 
-	// Drives an output straight from an input, with no ProSim. Both ends are referenced by their variable name
-	// (UserVariable): Input names an Input or a Voltage In, Output names an Output or a Voltage Out. Every setting (wiring,
-	// curve, on/off values, invert, PWM frequency) lives on those entries, which the link then owns: they are not opened
-	// on their own.
+	// Drives one or more outputs straight from an input, with no ProSim. The ends are referenced by their variable name
+	// (UserVariable): Input names an Input or a Voltage In, each of Outputs names an Output or a Voltage Out. Every setting
+	// (wiring, curve, on/off values, invert, PWM frequency) lives on those entries, which the link then owns: they are not
+	// opened on their own. The input's channel is opened once and drives every output.
 	public class PhidgetsLinkInst
 	{
 		public string Name { get; set; }
 		public string Input { get; set; }
-		public string Output { get; set; }
+		public List<string> Outputs { get; set; }
 	}
 
 

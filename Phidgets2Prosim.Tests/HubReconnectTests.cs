@@ -268,7 +268,7 @@ namespace Phidgets2Prosim.Tests
         [Fact]
         public void A_link_reopens_only_after_a_failed_start_and_not_while_released_for_a_test()
         {
-            var link = new PhidgetsLink(new PhidgetsLinkInst { Input = "In", Output = "Out" },
+            var link = new PhidgetsLink(new PhidgetsLinkInst { Input = "In", Outputs = new System.Collections.Generic.List<string> { "Out" } },
                 new PhidgetsInputInst { Serial = Sim.NextSerial(), HubPort = 0, Channel = 0, UserVariable = "In" },
                 new PhidgetsOutputInst { Serial = Sim.NextSerial(), HubPort = 1, Channel = 0, UserVariable = "Out" });
             Assert.False(link.ReopenMissing((s, p) => true));   // never started

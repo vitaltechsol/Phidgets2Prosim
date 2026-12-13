@@ -36,8 +36,6 @@ namespace Phidgets2Prosim
             _volts = output as PhidgetsVoltageOutputInst;
         }
 
-        public bool IsVoltageOutput => _volts != null;
-
         /// <summary>The value the input stands for (what it would send to ProSim).</summary>
         public double Value(double raw)
         {
@@ -108,17 +106,44 @@ namespace Phidgets2Prosim
         }
     }
 
+    /// <summary>One output a Link drives: the entry its name picks, how the input maps onto it, and its channel.</summary>
+    internal sealed class LinkOutput
+    {
+        internal LinkOutput(string name, PhidgetDevice entry, PhidgetDevice input)
+        {
+            Entry = entry is PhidgetsOutputInst || entry is PhidgetsVoltageOutputInst ? entry : null;
+            Name = !string.IsNullOrWhiteSpace(name) ? name.Trim() : LinkNames.VariableOf(Entry)?.Trim() ?? "?";
+            Map = new LinkMapping(input, Entry);
+        }
+
+        /// <summary>The variable name the link lists.</summary>
+        public string Name { get; }
+        /// <summary>PhidgetsOutputInst or PhidgetsVoltageOutputInst (null: no output has that name).</summary>
+        public PhidgetDevice Entry { get; }
+        public bool IsVoltage => Entry is PhidgetsVoltageOutputInst;
+        public string Key => LinkNames.KeyOf(Entry);
+        /// <summary>Why this output is not driven (not found, or its channel did not open); null when it is fine.</summary>
+        public string Error { get; internal set; }
+
+        internal LinkMapping Map { get; }
+        internal DigitalOutput Pwm;
+        internal VoltageOutput Vout;
+        internal double LastOut = double.NaN;
+        internal Phidget Channel => (Phidget)Pwm ?? Vout;
+    }
+
     /// <summary>
-    /// Input → output link (no ProSim). The two ends are config entries picked by their variable name (see
-    /// <see cref="LinkNames"/>); the link opens their channels itself. Serial / HubPort / Channel (from
-    /// <see cref="PhidgetDevice"/>) describe the input.
+    /// Input → outputs link (no ProSim). The ends are config entries picked by their variable name (see
+    /// <see cref="LinkNames"/>); the link opens their channels itself: the input once, then every output it drives.
+    /// An output that is missing or does not open is reported and left out; the others still follow the input.
+    /// Serial / HubPort / Channel (from <see cref="PhidgetDevice"/>) describe the input.
     /// </summary>
     internal class PhidgetsLink : PhidgetDevice
     {
         private readonly PhidgetsLinkInst _cfg;
         private readonly PhidgetDevice _input;    // PhidgetsInputInst or PhidgetsVoltageInputInst (null: not found)
-        private readonly PhidgetDevice _output;   // PhidgetsOutputInst or PhidgetsVoltageOutputInst (null: not found)
-        private readonly LinkMapping _map;
+        private readonly LinkMapping _inMap;      // the input's own value (what it would send to ProSim)
+        private readonly List<LinkOutput> _outputs;
         private readonly string _inputVariable;
         private readonly bool _holdable;          // a switch input: a Button can hold it on (HeldSwitches)
         private double _raw;                      // the last reading from the input itself
@@ -126,31 +151,42 @@ namespace Phidgets2Prosim
         private VoltageRatioInput _ratio;
         private VoltageInput _volts;
         private DigitalInput _digital;
-        private DigitalOutput _pwm;
-        private VoltageOutput _vout;
-        private double _lastOut = double.NaN;
         private bool _running;
 
-        /// <summary>Raised on every update with (input reading, 1 while a Button holds the switch on; output value: duty 0..1, or volts for a Voltage Out).</summary>
-        public event Action<double, double> Changed;
+        /// <summary>
+        /// Raised on every update with (input reading, 1 while a Button holds the switch on; one value per output, in the
+        /// order of <see cref="Outputs"/>: duty 0..1, or volts for a Voltage Out).
+        /// </summary>
+        public event Action<double, double[]> Changed;
 
         public string LastError { get; private set; }
         public bool IsRunning => _running;
-        public bool IsVoltageOutput => _map.IsVoltageOutput;
         /// <summary>The input channel that is open now (null when the link is not running).</summary>
         internal Phidget InputChannel => (Phidget)_digital ?? (Phidget)_volts ?? _ratio;
-        internal Phidget OutputChannel => (Phidget)_pwm ?? _vout;
+        /// <summary>The outputs the link names, in order (also the ones that were not found).</summary>
+        public IReadOnlyList<LinkOutput> Outputs => _outputs;
+        /// <summary>The channel of output <paramref name="i"/> that is open now (null when it is not).</summary>
+        internal Phidget OutputChannel(int i) => i >= 0 && i < _outputs.Count ? _outputs[i].Channel : null;
 
         public string InputKey => LinkNames.KeyOf(_input);
-        public string OutputKey => LinkNames.KeyOf(_output);
-        public string Title => !string.IsNullOrWhiteSpace(_cfg.Name) ? _cfg.Name : $"{_cfg.Input} → {_cfg.Output}";
+        /// <summary>The channels of the outputs that were found.</summary>
+        public IEnumerable<string> OutputKeys => _outputs.Where(o => o.Entry != null).Select(o => o.Key);
+        public string Title => LinkNames.TitleOf(_cfg);
 
-        public PhidgetsLink(PhidgetsLinkInst cfg, PhidgetDevice input, PhidgetDevice output)
+        /// <summary>
+        /// <paramref name="outputs"/> are the entries the link's output names resolve to, in the same order (null where a
+        /// name matches nothing). Without names in <paramref name="cfg"/>, each output goes by its own variable name.
+        /// </summary>
+        public PhidgetsLink(PhidgetsLinkInst cfg, PhidgetDevice input, params PhidgetDevice[] outputs)
         {
             _cfg = cfg ?? new PhidgetsLinkInst();
             _input = input is PhidgetsInputInst || input is PhidgetsVoltageInputInst ? input : null;
-            _output = output is PhidgetsOutputInst || output is PhidgetsVoltageOutputInst ? output : null;
-            _map = new LinkMapping(_input, _output);
+            _inMap = new LinkMapping(_input, null);
+            outputs = outputs ?? new PhidgetDevice[0];
+            var names = LinkNames.OutputNames(_cfg);
+            _outputs = new List<LinkOutput>();
+            for (int i = 0; i < Math.Max(names.Count, outputs.Length); i++)
+                _outputs.Add(new LinkOutput(i < names.Count ? names[i] : null, i < outputs.Length ? outputs[i] : null, _input));
             _inputVariable = LinkNames.VariableOf(_input)?.Trim();
             _holdable = _input is PhidgetsInputInst && !string.IsNullOrEmpty(_inputVariable);
             if (_input != null)
@@ -160,6 +196,11 @@ namespace Phidgets2Prosim
                 Channel = _input.Channel;
             }
         }
+
+        /// <summary>The link <paramref name="inst"/> with its ends looked up by name in <paramref name="cfg"/>.</summary>
+        public static PhidgetsLink For(PhidgetsLinkInst inst, Config cfg)
+            => new PhidgetsLink(inst, LinkNames.FindInput(cfg, inst?.Input),
+                LinkNames.OutputNames(inst).Select(n => LinkNames.FindOutput(cfg, n)).ToArray());
 
         private static void Configure(Phidget p, int serial, int hubPort, int channel, bool hubPortDevice = false)
         {
@@ -175,45 +216,56 @@ namespace Phidgets2Prosim
 
         private static string Where(PhidgetDevice d) => $"[{d.HubPort}] Ch:{LinkNames.ChannelOf(d)}";
 
+        private string NameOf(LinkOutput o) => $"Link {Title} {Where(_input)} -> {o.Name} {Where(o.Entry)}";
+
+        // The outputs that are not driven, and why; null when every one is
+        private string Problems()
+        {
+            var bad = _outputs.Where(o => o.Error != null).Select(o => o.Entry == null ? o.Error : $"{o.Name}: {o.Error}").ToList();
+            return bad.Count == 0 ? null : string.Join("; ", bad);
+        }
+
         public async Task<bool> Start()
         {
             if (_running) return true;
             LastError = null;
-            if (_input == null || _output == null)
+            if (_input == null)
             {
-                LastError = _input == null
-                    ? $"no Input or Voltage In named '{_cfg.Input}'"
-                    : $"no Output or Voltage Out named '{_cfg.Output}'";
+                LastError = $"no Input or Voltage In named '{_cfg.Input}'";
                 SendErrorLog($"Link {Title}: {LastError}. Set that entry to Variable with this name, or pick another one in the Links editor.");
                 return false;
             }
+            if (_outputs.Count == 0)
+            {
+                LastError = "no output picked";
+                SendErrorLog($"Link {Title}: {LastError}. Pick at least one output in the Links editor.");
+                return false;
+            }
+            foreach (var o in _outputs)
+            {
+                o.Error = o.Entry == null ? $"no Output or Voltage Out named '{o.Name}'" : null;
+                if (o.Entry == null)
+                    SendErrorLog($"Link {Title}: {o.Error}. Set that entry to Variable with this name, or remove it from the link in the Links editor.");
+            }
+            if (_outputs.All(o => o.Entry == null)) { LastError = Problems(); return false; }
+
             _running = true;
             if (_holdable) { HeldSwitches.Changed -= OnHeldChanged; HeldSwitches.Changed += OnHeldChanged; }
-            string name = $"Link {Title} {Where(_input)} -> {Where(_output)}";
+            string name = $"Link {Title} {Where(_input)}";
             try
             {
-                // Each channel gets its settings (and the current value) back whenever it re-attaches: a hub that lost
-                // power comes back with the output off at its default frequency and the input at its default rate
-                Phidget output;
-                if (_output is PhidgetsVoltageOutputInst vo)
+                // Outputs first, one after the other: one that does not open is left out, the others still run
+                foreach (var o in _outputs.Where(x => x.Entry != null))
                 {
-                    output = _vout = new VoltageOutput();
-                    Configure(output, vo.Serial, vo.HubPort, vo.SinChannel);
+                    await OpenOutput(o);
+                    if (!_running) { Stop(); return false; }     // stopped (e.g. config reloaded) while opening
                 }
-                else
+                if (_outputs.All(o => o.Channel == null))
                 {
-                    output = _pwm = new DigitalOutput();
-                    Configure(output, _output.Serial, _output.HubPort, _output.Channel, hubPortDevice: _output.Channel == -1);
+                    LastError = Problems();
+                    Stop();
+                    return false;
                 }
-                RestoreOnAttach(output, name + " (output)", () =>
-                {
-                    ApplyFrequency();
-                    _lastOut = double.NaN;                    // write the value again even if it did not change
-                    TryInitial(() => Update(ReadInput()));
-                });
-                await Task.Run(() => output.Open(5000));
-                if (!_running) { Stop(); return false; }     // stopped (e.g. config reloaded) while opening
-                ApplyFrequency();
 
                 // The input: its change event feeds Update; a voltage input also gets its trigger and rate (again on attach)
                 Phidget input;
@@ -245,7 +297,8 @@ namespace Phidgets2Prosim
                 configure?.Invoke();
                 TryInitial(() => Update(ReadInput()));
 
-                SendInfoLog($"-> {name} started");
+                LastError = Problems();
+                SendInfoLog($"-> {name} -> {string.Join(", ", _outputs.Where(o => o.Channel != null).Select(o => $"{o.Name} {Where(o.Entry)}"))} started");
                 return true;
             }
             catch (Exception ex)
@@ -257,11 +310,63 @@ namespace Phidgets2Prosim
             }
         }
 
+        // Opens one output; on failure it records why on the output, logs it and closes the channel again (no throw).
+        // Each channel gets its settings (and the current value) back whenever it re-attaches: a hub that lost power
+        // comes back with the output off at its default frequency.
+        private async Task<bool> OpenOutput(LinkOutput o)
+        {
+            o.Error = null;
+            o.LastOut = double.NaN;
+            Phidget ch;
+            if (o.Entry is PhidgetsVoltageOutputInst vo)
+            {
+                ch = o.Vout = new VoltageOutput();
+                Configure(ch, vo.Serial, vo.HubPort, vo.SinChannel);
+            }
+            else
+            {
+                ch = o.Pwm = new DigitalOutput();
+                Configure(ch, o.Entry.Serial, o.Entry.HubPort, o.Entry.Channel, hubPortDevice: o.Entry.Channel == -1);
+            }
+            RestoreOnAttach(ch, NameOf(o) + " (output)", () =>
+            {
+                ApplyFrequency(o);
+                o.LastOut = double.NaN;                   // write the value again even if it did not change
+                TryInitial(() => Update(ReadInput()));
+            });
+            try
+            {
+                await Task.Run(() => ch.Open(5000));
+                ApplyFrequency(o);
+                return true;
+            }
+            catch (Exception ex)
+            {
+                o.Error = ex.Message;
+                SendErrorLog($"Error starting link {NameOf(o)}: {ex.Message}");
+                CloseOutput(o);
+                return false;
+            }
+        }
+
+        private static void CloseOutput(LinkOutput o)
+        {
+            var pwm = o.Pwm; var vout = o.Vout;
+            try { if (pwm != null && pwm.IsOpen) pwm.DutyCycle = 0; } catch { }
+            try { if (vout != null && vout.IsOpen) vout.Voltage = 0; } catch { }
+            foreach (var p in new Phidget[] { pwm, vout })
+            {
+                try { if (p != null && p.IsOpen) p.Close(); } catch { }
+            }
+            o.Pwm = null; o.Vout = null;
+            o.LastOut = double.NaN;
+        }
+
         // The first reading may not be available yet; the change events will deliver it
         private static void TryInitial(Action a) { try { a(); } catch { } }
 
         // The Output's PWM frequency (it resets to the default when the device restarts); nothing for a Voltage Out
-        private void ApplyFrequency() => TrySetFrequency(_pwm, (_output as PhidgetsOutputInst)?.Frequency, $"Link {Title}");
+        private void ApplyFrequency(LinkOutput o) => TrySetFrequency(o.Pwm, (o.Entry as PhidgetsOutputInst)?.Frequency, $"Link {Title} -> {o.Name}");
 
         // The current input reading (0/1 for digital); throws when the input is not attached or has no reading yet
         private double ReadInput()
@@ -284,39 +389,46 @@ namespace Phidgets2Prosim
             {
                 _raw = reading;
                 double raw = _holdable && HeldSwitches.IsHeld(_inputVariable) ? 1 : reading;   // held: as if the switch were on
-                double value = _map.Value(raw);
+                double value = _inMap.Value(raw);
                 // The input still sets its variable, as it would when it runs on its own
                 if (!string.IsNullOrEmpty(_inputVariable)) VariableManager.Set(_inputVariable, (int)Math.Round(value));
-                double result = _map.Output(value);
-                Changed?.Invoke(raw, result);
+                var results = new double[_outputs.Count];
+                for (int i = 0; i < results.Length; i++) results[i] = _outputs[i].Map.Output(value);
+                Changed?.Invoke(raw, results);
+                for (int i = 0; i < results.Length; i++) Drive(_outputs[i], results[i]);
+            }
+            catch (Exception ex) { SendErrorLog($"Link {Title} update failed: " + ex.Message); }
+        }
 
-                var pwm = _pwm;
-                var vout = _vout;
-                if (pwm == null && vout == null) return;
-                double step = vout != null ? 0.005 : 0.0005;
-                if (!double.IsNaN(_lastOut) && Math.Abs(result - _lastOut) < step) return;
-                _lastOut = result;
-                // not blocking: this runs on the input's event thread
+        private void Drive(LinkOutput o, double result)
+        {
+            var pwm = o.Pwm;
+            var vout = o.Vout;
+            if (pwm == null && vout == null) return;
+            double step = vout != null ? 0.005 : 0.0005;
+            if (!double.IsNaN(o.LastOut) && Math.Abs(result - o.LastOut) < step) return;
+            o.LastOut = result;
+            // not blocking: this runs on the input's event thread
+            try
+            {
                 if (pwm != null)
                     pwm.BeginSetDutyCycle(result, ar => { try { pwm.EndSetDutyCycle(ar); } catch { } }, null);
                 else
                     vout.BeginSetVoltage(PhidgetsVoltageOutput.ClampToDevice(vout, result), ar => { try { vout.EndSetVoltage(ar); } catch { } }, null);
             }
-            catch (Exception ex) { SendErrorLog($"Link {Title} update failed: " + ex.Message); }
+            catch (Exception ex) { SendErrorLog($"Link {Title} -> {o.Name} update failed: " + ex.Message); }
         }
 
         public void Stop()
         {
             _running = false;
             HeldSwitches.Changed -= OnHeldChanged;
-            try { if (_pwm != null && _pwm.IsOpen) _pwm.DutyCycle = 0; } catch { }
-            try { if (_vout != null && _vout.IsOpen) _vout.Voltage = 0; } catch { }
-            foreach (var p in new Phidget[] { _ratio, _volts, _digital, _pwm, _vout })
+            foreach (var o in _outputs) CloseOutput(o);
+            foreach (var p in new Phidget[] { _ratio, _volts, _digital })
             {
                 try { if (p != null && p.IsOpen) p.Close(); } catch { }
             }
-            _ratio = null; _volts = null; _digital = null; _pwm = null; _vout = null;
-            _lastOut = double.NaN;
+            _ratio = null; _volts = null; _digital = null;
             _raw = 0;
         }
 
@@ -325,13 +437,40 @@ namespace Phidgets2Prosim
         public void Reconnect() { _released = false; _ = Start(); }
         private bool _released;
 
-        /// <summary>A link that failed to start is started again when the hub of its input or its output comes back.</summary>
+        /// <summary>
+        /// A link that failed to start is started again when the hub of its input or of one of its outputs comes back.
+        /// While it runs, an output whose channel did not open is opened again when its own hub comes back.
+        /// </summary>
         public override bool ReopenMissing(Func<int, int, bool> isBack)
         {
-            if (_running || _released || LastError == null || _input == null || _output == null) return false;
-            if (!isBack(_input.Serial, _input.HubPort) && !isBack(_output.Serial, _output.HubPort)) return false;
-            _ = Start();
-            return true;
+            if (_released || _input == null) return false;
+            bool OutputBack(LinkOutput o) => o.Entry != null && isBack(o.Entry.Serial, o.Entry.HubPort);
+            if (!_running)
+            {
+                if (LastError == null || _outputs.All(o => o.Entry == null)) return false;
+                if (!isBack(_input.Serial, _input.HubPort) && !_outputs.Any(OutputBack)) return false;
+                _ = Start();
+                return true;
+            }
+            bool any = false;
+            foreach (var o in _outputs.Where(x => x.Entry != null && x.Error != null && x.Channel == null && OutputBack(x)).ToList())
+            {
+                any = true;
+                _ = ReopenOutput(o);
+            }
+            return any;
+        }
+
+        private async Task ReopenOutput(LinkOutput o)
+        {
+            bool opened = await OpenOutput(o);
+            if (!_running) { CloseOutput(o); return; }       // the link stopped meanwhile
+            LastError = Problems();
+            if (opened)
+            {
+                SendInfoLog($"-> {NameOf(o)} started");
+                TryInitial(() => Update(ReadInput()));
+            }
         }
     }
 }

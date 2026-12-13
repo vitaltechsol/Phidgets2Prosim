@@ -128,25 +128,66 @@ namespace Phidgets2Prosim.Tests
 
         // ── Lifecycle (no hardware attached) ──────────────────────────────────
 
+        private static PhidgetsLinkInst Named(string input, params string[] outputs)
+            => new PhidgetsLinkInst { Input = input, Outputs = outputs.ToList() };
+
         [Fact]
-        public void Keys_describe_the_input_and_the_output_channel()
+        public void Keys_describe_the_input_and_the_output_channels()
         {
-            var link = new PhidgetsLink(new PhidgetsLinkInst { Input = "Sw", Output = "Lamp" }, Switch(), Lamp());
+            var link = new PhidgetsLink(Named("Sw", "Lamp"), Switch(), Lamp());
             Assert.Equal("10:2:3", link.InputKey);
-            Assert.Equal("20:4:5", link.OutputKey);
+            Assert.Equal(new[] { "20:4:5" }, link.OutputKeys);
             Assert.False(link.IsRunning);
-            Assert.False(link.IsVoltageOutput);
+            Assert.False(link.Outputs.Single().IsVoltage);
             Assert.Null(link.LastError);
 
             var toGauge = new PhidgetsLink(new PhidgetsLinkInst(), Pot(), Gauge());
-            Assert.Equal("21:1:2", toGauge.OutputKey);   // a Voltage Out uses its SIN channel
-            Assert.True(toGauge.IsVoltageOutput);
+            Assert.Equal(new[] { "21:1:2" }, toGauge.OutputKeys);   // a Voltage Out uses its SIN channel
+            Assert.True(toGauge.Outputs.Single().IsVoltage);
+            Assert.Equal("Gauge", toGauge.Outputs.Single().Name);   // no names in the link: the output's own name
+        }
+
+        [Fact]
+        public void One_input_can_drive_several_outputs_in_the_order_the_link_names_them()
+        {
+            var link = new PhidgetsLink(Named("Sw", "Lamp", "Gauge"), Switch(), Lamp(), Gauge());
+            Assert.Equal(new[] { "Lamp", "Gauge" }, link.Outputs.Select(o => o.Name));
+            Assert.Equal(new[] { "20:4:5", "21:1:2" }, link.OutputKeys);
+            Assert.Equal(new[] { false, true }, link.Outputs.Select(o => o.IsVoltage));
+        }
+
+        [Fact]
+        public void Every_output_gets_its_own_value_from_the_same_reading()
+        {
+            var pot = Pot(); pot.UserVariable = "FanOutPot";
+            var link = new PhidgetsLink(Named("FanOutPot", "Lamp", "Dim", "Gauge"), pot,
+                Lamp(), Lamp(off: 0.2, on: 0.8, invert: true), Gauge(scale: 25.5));
+            double[] seen = null;
+            link.Changed += (r, values) => seen = values;
+
+            R.Call(link, "Update", 0.5);                     // half way up the curve (127.5)
+
+            Assert.Equal(3, seen.Length);
+            Assert.Equal(0.5, seen[0], 9);                   // PWM 0..1
+            Assert.Equal(0.5, seen[1], 9);                   // inverted 0.8..0.2
+            Assert.Equal(5.0, seen[2], 9);                   // 127.5 / 25.5 volts
+            Assert.Equal(128, VariableManager.Get("FanOutPot"));   // the input's variable is set once, as before
+        }
+
+        [Fact]
+        public void Repeated_or_blank_output_names_are_left_out()
+        {
+            var l = new PhidgetsLinkInst { Input = "Sw", Outputs = new List<string> { " Lamp ", "", null, "Lamp", "Gauge" } };
+            Assert.Equal(new[] { "Lamp", "Gauge" }, LinkNames.OutputNames(l));
+            Assert.Empty(LinkNames.OutputNames(new PhidgetsLinkInst()));
+            Assert.Equal("Sw → Lamp, Gauge", LinkNames.TitleOf(l));
+            Assert.Equal("Door", LinkNames.TitleOf(new PhidgetsLinkInst { Name = " Door ", Input = "Sw" }));
         }
 
         [Fact]
         public async Task A_link_with_a_missing_end_does_not_start_and_names_what_is_missing()
         {
-            var noInput = new PhidgetsLink(new PhidgetsLinkInst { Input = "Gone", Output = "Lamp" }, null, Lamp());
+            var noInput = new PhidgetsLink(Named("Gone", "Lamp"), null, Lamp());
             var log = new LogCapture(noInput);
             Assert.False(await noInput.Start());
             Assert.False(noInput.IsRunning);
@@ -154,9 +195,14 @@ namespace Phidgets2Prosim.Tests
             Assert.True(log.Any("Gone"), log.ToString());
             Assert.False(noInput.ReopenMissing((s, p) => true));   // nothing to reopen until the config changes
 
-            var noOutput = new PhidgetsLink(new PhidgetsLinkInst { Input = "Sw", Output = "Nowhere" }, Switch(), null);
+            var noOutput = new PhidgetsLink(Named("Sw", "Nowhere"), Switch(), null);
             Assert.False(await noOutput.Start());
             Assert.Contains("Nowhere", noOutput.LastError);
+            Assert.False(noOutput.ReopenMissing((s, p) => true));
+
+            var noneListed = new PhidgetsLink(Named("Sw"), Switch());
+            Assert.False(await noneListed.Start());
+            Assert.Contains("no output", noneListed.LastError);
         }
 
         [Fact]
@@ -165,7 +211,33 @@ namespace Phidgets2Prosim.Tests
             // An output passed as the input (or the other way round) counts as missing
             var link = new PhidgetsLink(new PhidgetsLinkInst(), Lamp(), Switch());
             Assert.Equal("", link.InputKey);
-            Assert.Equal("", link.OutputKey);
+            Assert.Empty(link.OutputKeys);
+            Assert.Null(link.Outputs.Single().Entry);
+        }
+
+        [Fact]
+        public void For_looks_up_the_input_and_every_output_by_name()
+        {
+            var cfg = Yaml.Parse(@"
+PhidgetsInputInstances:
+  - Serial: 1
+    UserVariable: Sw
+PhidgetsOutputInstances:
+  - Serial: 2
+    HubPort: 3
+    Channel: 4
+    UserVariable: A
+  - Serial: 5
+    HubPort: 0
+    Channel: 1
+    UserVariable: B
+");
+            var link = PhidgetsLink.For(Named("Sw", "A", "Missing", "B"), cfg);
+            Assert.Equal("1:0:0", link.InputKey);
+            Assert.Equal(new[] { "2:3:4", "5:0:1" }, link.OutputKeys);
+            Assert.Null(link.Outputs[1].Entry);
+            Assert.Null(link.OutputChannel(0));                 // not running: nothing open
+            Assert.Null(link.OutputChannel(7));
         }
 
         // ── A Button holding the switch on ────────────────────────────────────
@@ -175,7 +247,7 @@ namespace Phidgets2Prosim.Tests
             var input = Switch(); input.UserVariable = sw;
             var link = new PhidgetsLink(new PhidgetsLinkInst(), input, output ?? Lamp(0.1, 0.9));
             var seen = new List<(double, double)>();
-            link.Changed += (r, d) => seen.Add((r, d));
+            link.Changed += (r, d) => seen.Add((r, d[0]));
             return (link, seen);
         }
 
@@ -232,7 +304,7 @@ namespace Phidgets2Prosim.Tests
             var pot = Pot(); pot.UserVariable = "HeldPot";
             var potLink = new PhidgetsLink(new PhidgetsLinkInst(), pot, Lamp());
             double duty = -1;
-            potLink.Changed += (r, d) => duty = d;
+            potLink.Changed += (r, d) => duty = d[0];
             HeldSwitches.Hold("HeldPot");
             try { R.Call(potLink, "Update", 0.0); }
             finally { HeldSwitches.LetGo("HeldPot"); }
@@ -275,7 +347,7 @@ namespace Phidgets2Prosim.Tests
         {
             var input = Switch(); input.Serial = Sim.NextSerial(); input.HubPort = -1; input.Channel = 0;
             var output = Lamp(); output.Serial = Sim.NextSerial(); output.HubPort = -1; output.Channel = 0;
-            var link = new PhidgetsLink(new PhidgetsLinkInst { Name = "Test" }, input, output);
+            var link = new PhidgetsLink(new PhidgetsLinkInst { Name = "Test", Input = "Sw", Outputs = new List<string> { "Lamp" } }, input, output);
             var log = new LogCapture(link);
 
             bool started = await link.Start();
@@ -359,9 +431,9 @@ PhidgetsVoltageOutputInstances:
             var cfg = Cfg(Entries + @"
 PhidgetsLinkInstances:
   - Input: Door
-    Output: Lamp
+    Outputs: [Lamp]
   - Input: Missing
-    Output: Gauge
+    Outputs: [Gauge]
 ");
             var owned = LinkNames.Owned(cfg);
             Assert.Equal(3, owned.Count);
@@ -372,17 +444,52 @@ PhidgetsLinkInstances:
         }
 
         [Fact]
+        public void A_link_owns_every_output_it_names_and_knows_which_link_drives_an_output()
+        {
+            var cfg = Cfg(Entries + @"
+PhidgetsLinkInstances:
+  - Name: Dim
+    Input: Dimmer
+    Outputs:
+      - Lamp
+      - Gauge
+      - Nowhere
+");
+            var owned = LinkNames.Owned(cfg);
+            Assert.Equal(3, owned.Count);
+            Assert.Contains(cfg.PhidgetsVoltageInputInstances[0], owned);
+            Assert.Contains(cfg.PhidgetsOutputInstances[0], owned);
+            Assert.Contains(cfg.PhidgetsVoltageOutputInstances[0], owned);
+            Assert.Equal("Dim", LinkNames.LinksDriving(cfg, cfg.PhidgetsVoltageOutputInstances[0]).Single().Name);
+            Assert.Empty(LinkNames.LinksDriving(cfg, cfg.PhidgetsVoltageOutputInstances[1]));
+        }
+
+        [Fact]
+        public void An_old_single_Output_is_ignored()
+        {
+            // Links used to name one Output; that field is gone, so such a link names no output until it is edited
+            var cfg = Cfg(Entries + @"
+PhidgetsLinkInstances:
+  - Input: Door
+    Output: Lamp
+");
+            var l = cfg.PhidgetsLinkInstances.Single();
+            Assert.Empty(LinkNames.OutputNames(l));
+            Assert.DoesNotContain(cfg.PhidgetsOutputInstances[0], LinkNames.Owned(cfg));
+        }
+
+        [Fact]
         public void A_button_can_hold_the_switches_links_read_and_names_the_links()
         {
             var cfg = Cfg(Entries + @"
 PhidgetsLinkInstances:
   - Name: Unlock
     Input: Door
-    Output: Lamp
+    Outputs: [Lamp]
   - Input: Dimmer
-    Output: Gauge
+    Outputs: [Gauge]
   - Input: Door
-    Output: Gauge
+    Outputs: [Gauge]
 PhidgetsButtonInstances:
   - Name: Open door
     UserVariable: Door
@@ -411,7 +518,7 @@ PhidgetsButtonInstances:
             var cfg = Cfg(Entries + @"
 PhidgetsLinkInstances:
   - Input: Door
-    Output: Lamp
+    Outputs: [Lamp]
 ");
             var inputs = StatusEntry.PlannedFromConfig(cfg, DeviceCategories.Inputs).ToList();
             Assert.Equal(3, inputs.Count);                              // 4 inputs, 1 owned by the link

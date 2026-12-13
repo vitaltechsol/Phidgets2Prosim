@@ -872,7 +872,7 @@
             {
                 var cfg = _config.Load();   // a new copy: find the switch in it again
                 var links = LinkNames.LinksReading(cfg, LinkNames.FindInput(cfg, pick.Name))
-                    .Select(l => !string.IsNullOrWhiteSpace(l.Name) ? l.Name.Trim() : $"{l.Input} → {l.Output}").ToList();
+                    .Select(LinkNames.TitleOf).ToList();
                 lblButtonSwitchInfo.Text = $"While held, {(links.Count == 1 ? "the Link" : "the Links")} {string.Join(", ", links)} " +
                                            $"{(links.Count == 1 ? "works" : "work")} as if this switch were on (active value {sw.InputValue}). Works without ProSim.";
                 lblButtonSwitchInfo.ForeColor = Theme.Muted;

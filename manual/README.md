@@ -154,7 +154,7 @@ A mapping whose device is not detected is shown in **red** in the list (it updat
    - **Hub**: the hub the module is plugged into. Only hubs added on [Manage Hubs](#manage-hubs) appear here.
    - **Port**: the hub port (0–7) the module is connected to, or **USB** for a module connected straight to the PC.
    - **Channel**: the channel on the module (for example the input number on a digital input board).
-   - **Connect to** (Inputs, Outputs, Voltage In and Voltage Out): **ProSim DataRef** to talk to ProSim, or **Variable (name)** to give the mapping a name instead. A [Link](#links) picks its input and output by that name. (Buttons have a Connect to of their own; see [Buttons](#buttons).)
+   - **Connect to** (Inputs, Outputs, Voltage In and Voltage Out): **ProSim DataRef** to talk to ProSim, or **Variable (name)** to give the mapping a name instead. A [Link](#links) picks its input and outputs by that name. (Buttons have a Connect to of their own; see [Buttons](#buttons).)
    - **ProSim DataRef**: start typing and pick from the suggestions; any part of the name matches. Each category only suggests the DataRefs that fit it (for example Inputs suggest switches, Outputs suggest indicators), and you don't need to type the `system.switches.` / `system.indicators.` prefix. The full list of DataRefs is loaded from ProSim when it connects; until then the last known list is used.
    - **Variable name** (shown instead of the DataRef when *Connect to* is Variable): the name of this mapping, for example `Cabin Dimmer Pot`. The fields that only matter to ProSim (extra DataRefs, delays, dim level) are hidden.
 3. Fill in the fields specific to the type (described below). Hover over a field label to see a short explanation.
@@ -418,21 +418,27 @@ Drives a brushless DC motor to follow a ProSim position, for example motorised t
 
 ## Links
 
-Drives an output directly from an input, **without ProSim**. For example, a potentiometer that dims the panel backlighting, or a switch that turns a light on.
+Drives one or more outputs directly from an input, **without ProSim**. For example, a potentiometer that dims all the panel backlighting, or a switch that turns a light on.
 
-A link only picks its two ends, by name. Everything else is set on those mappings, in their own editors:
+A link only picks its ends, by name: one input and any number of outputs. Everything else is set on those mappings, in their own editors:
 
 1. Add the input under **Inputs** (a switch) or **Voltage In** (a potentiometer or sensor). Set **Connect to** to **Variable** and give it a name, for example `Cabin Dimmer Pot`.
-2. Add the output under **Outputs** (PWM) or **Voltage Out**, also with **Connect to: Variable** and a name, for example `Cabin Lights`.
-3. Under **Links**, pick the two names.
+2. Add each output under **Outputs** (PWM) or **Voltage Out**, also with **Connect to: Variable** and a name, for example `Cabin Lights` and `Galley Lights`.
+3. Under **Links**, pick the input and the first output. Press **+ Add output** for each further output.
 
 Only mappings set to **Variable** with a name appear in the Link's lists. Names must match exactly (capitals and spaces count), so give each mapping its own name. If you rename a mapping later, pick it again in the link. The editor shows these steps at the top under **How links work**.
 
 | Field | Description |
 |---|---|
-| Name (optional) | A label shown in the list, for example `Cabin light dimmer`. |
+| Name (optional) | A label shown in the list, for example `Cabin light dimmer`. Without a name, the list shows the input and outputs, for example `Cabin Dimmer Pot → Cabin Lights, Galley Lights`. |
 | Input | An Input or Voltage In set to Variable. Below it, the form shows where it is wired and how it reads. |
-| Output | An Output or Voltage Out set to Variable. Below it, the form shows where it is wired and its range. |
+| Output | An Output or Voltage Out set to Variable. Below each one, the form shows where it is wired and its range. |
+| + Add output | Adds another Output row. It is available once every row has an output picked, as long as there are outputs left to pick. Each row only lists the outputs the other rows haven't picked. |
+| ✕ | Removes that Output row (shown when the link has more than one). |
+
+One input drives all of a link's outputs together, but each output follows its own settings (On / Off, Invert, Frequency, Scale factor), so one pot can, for example, take one light from 0 to 100 % and another only from 10 to 90 %, while also moving a Voltage Out gauge.
+
+An input or output can belong to one link only. To drive more outputs from an input, add them to the link that already reads it rather than making a second link. The form shows in red, under the input or output, when another link already uses it, and won't save the link until you pick another one. (A config edited by hand that has two links on the same input only starts the first; an output already driven by an earlier link is left out of the later one. The console log says which.)
 
 **Where each setting lives**
 
@@ -446,9 +452,11 @@ Only mappings set to **Variable** with a name appear in the Link's lists. Names 
 | PWM frequency | The Output's **Frequency (Hz)** |
 | Volts for a Voltage Out | The Voltage Out's **Scale factor** and **Offset** |
 
-The input and output a link uses belong to it: they are not opened on their own while the link uses them. An Input set to Variable still sets its variable while a link uses it.
+The input and outputs a link uses belong to it: they are not opened on their own while the link uses them. An Input set to Variable still sets its variable while a link uses it.
 
-**Test:** press **Test**, turn the pot or flip the switch, and watch the output follow. The form shows the input reading and the output percentage (or volts).
+If one of the outputs can't be found or opened (its name changed, or its module is missing), the link still runs the others; the console log and the startup status show which output is missing, and it is opened when its hub or module comes back.
+
+**Test:** press **Test**, turn the pot or flip the switch, and watch the outputs follow. The form shows the input reading and each output's percentage (or volts).
 
 ---
 
@@ -523,7 +531,7 @@ Defaults for dimmable and blinking outputs. Changes are saved automatically.
 
 | Change | Takes effect |
 |---|---|
-| Inputs, Multi-Input, Voltage In, Links, Buttons | Immediately after **Save** (a Link also picks up changes to the Output or Voltage Out it uses right away) |
+| Inputs, Multi-Input, Voltage In, Links, Buttons | Immediately after **Save** (a Link also picks up changes to the Outputs and Voltage Outs it uses right away) |
 | Outputs, Gates, Audio, Encoders, Voltage Out, DC Motors, BL DC Motors, Special Drives, hubs | After restarting the application |
 
 The editor and the console log tell you when a restart is needed ("Saved (restart to apply)").
@@ -536,6 +544,7 @@ The editor and the console log tell you when a restart is needed ("Saved (restar
 - Older versions listed hubs by name only. On first start the application upgrades the file automatically, searches the network to fill in each hub's serial number, and keeps a backup of the original file as `config.yaml.v1.bak`. Afterwards, open **Manage Hubs** to check that all your hubs are listed with a serial number.
 - All your existing mappings appear on the I/O Mappings page and can be edited there. Settings that the editor doesn't show (for example the advanced SIN/COS settings of a Voltage Out) are kept when you save.
 - Links made with an older version carried their own hub, port and channel. Those links no longer run and show **(not found)** in the list. Set the input and the output to **Connect to: Variable** with a name, then pick them in the link.
+- Links can now drive several outputs. A link saved by the previous version keeps its input, but its output is dropped: open the link under **Links**, pick the output again (and press **+ Add output** for any more), then **Save**.
 
 ---
 

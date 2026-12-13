@@ -210,7 +210,7 @@ namespace Phidgets2Prosim.Tests
             var l = new PhidgetsLinkInst();
             Assert.Null(l.Name);
             Assert.Null(l.Input);
-            Assert.Null(l.Output);
+            Assert.Null(l.Outputs);
             Assert.False(l is PhidgetDevice);
         }
 
