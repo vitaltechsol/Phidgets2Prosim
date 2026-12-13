@@ -126,10 +126,36 @@ namespace Phidgets2Prosim
         {
             if ((int)table.RowStyles[row].Height == height) return;
             if (!table.IsHandleCreated) { table.RowStyles[row].Height = height; return; }
-            table.BeginInvoke(new System.Action(() =>
+            System.Action apply = () =>
             {
                 if (!table.IsDisposed && (int)table.RowStyles[row].Height != height) table.RowStyles[row].Height = height;
+            };
+            // Deferred: this runs inside a layout pass, which must not resize rows. A paused page applies it before it
+            // repaints (FlushRowHeights), so the page does not show once and then jump to the new height.
+            lock (_pendingRowHeights) _pendingRowHeights.Add(apply);
+            table.BeginInvoke(new System.Action(() =>
+            {
+                lock (_pendingRowHeights) _pendingRowHeights.Remove(apply);
+                apply();
             }));
+        }
+
+        private static readonly System.Collections.Generic.List<System.Action> _pendingRowHeights = new System.Collections.Generic.List<System.Action>();
+
+        /// <summary>Applies the row heights waiting for the next message loop turn now (outside any layout pass).</summary>
+        private static void FlushRowHeights()
+        {
+            for (int pass = 0; pass < 3; pass++)   // a new height can lay out a strip again, which may ask for another one
+            {
+                System.Action[] pending;
+                lock (_pendingRowHeights)
+                {
+                    if (_pendingRowHeights.Count == 0) return;
+                    pending = _pendingRowHeights.ToArray();
+                    _pendingRowHeights.Clear();
+                }
+                foreach (var a in pending) a();
+            }
         }
 
         private ModernButton CreateNavButton(string text, int top)

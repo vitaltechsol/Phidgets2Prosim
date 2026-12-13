@@ -77,15 +77,12 @@
             this.FormClosed += new FormClosedEventHandler(Form1_Closed);
 
             // Wire sidebar navigation
-            btnNavDashboard.Click += (s, e) => ShowPage(pnlPageDashboard, btnNavDashboard);
-            btnNavDashboard.Click += (s, e) => RefreshStatusBoard();
-            btnNavHubs.Click      += (s, e) => ShowPage(pnlPageHubs,      btnNavHubs);
-            btnNavDevices.Click   += (s, e) => ShowPage(pnlPageDevices,   btnNavDevices);
-            btnNavDevices.Click   += (s, e) => OnDevicesPageShown();
-            btnNavSpecial.Click   += (s, e) => ShowPage(pnlPageSpecial,   btnNavSpecial);
-            btnNavSpecial.Click   += (s, e) => OnSpecialPageShown();
+            btnNavDashboard.Click += (s, e) => Navigate(pnlPageDashboard, btnNavDashboard, RefreshStatusBoard);
+            btnNavHubs.Click      += (s, e) => Navigate(pnlPageHubs,      btnNavHubs);
+            btnNavDevices.Click   += (s, e) => Navigate(pnlPageDevices,   btnNavDevices, OnDevicesPageShown);
+            btnNavSpecial.Click   += (s, e) => Navigate(pnlPageSpecial,   btnNavSpecial, OnSpecialPageShown);
             WireSpecialPage();
-            btnNavSettings.Click  += (s, e) => ShowPage(pnlPageSettings,  btnNavSettings);
+            btnNavSettings.Click  += (s, e) => Navigate(pnlPageSettings,  btnNavSettings);
 
             // The sidebar shows the ProSim status on every page: mirror the dashboard label
             connectionStatusLabel.TextChanged      += (s, e) => lblSidebarStatus.Text = connectionStatusLabel.Text;
@@ -145,6 +142,17 @@
 
         // ── Navigation ────────────────────────────────────────────────────────────
         private ModernButton _activeNavBtn = null;
+
+        // A sidebar click: swap the page and fill it with painting paused, so the old page, an empty area or a
+        // half-filled page never flash by; the content area repaints once with the finished page
+        private void Navigate(Panel page, ModernButton navBtn, Action shown = null)
+        {
+            PausePainting(pnlMainContent, () =>
+            {
+                ShowPage(page, navBtn);
+                shown?.Invoke();
+            });
+        }
 
         private void ShowPage(Panel page, ModernButton navBtn)
         {
@@ -932,6 +940,7 @@
             {
                 _paintPaused.Remove(c);
                 c.ResumeLayout(true);
+                FlushRowHeights();   // final layout before the repaint, not just after it
                 SendMessage(c.Handle, WM_SETREDRAW, (IntPtr)1, IntPtr.Zero);
                 c.Invalidate(true);
             }
@@ -1121,9 +1130,13 @@
 
         private void ApplySourceMode()
         {
-            if (pnlGeneralProperties == null || gridOutputs == null || gridInputs == null || gridVoltage == null || gridSimple == null) return;
-            ApplySourceRows();
-            ApplyCategoryFieldVisibility();
+            if (pnlDeviceEditorCard == null || pnlGeneralProperties == null || gridOutputs == null || gridInputs == null || gridVoltage == null || gridSimple == null) return;
+            // Many rows appear / disappear: repaint once at the end instead of after each one (no flicker)
+            PausePainting(pnlDeviceEditorCard, () =>
+            {
+                ApplySourceRows();
+                ApplyCategoryFieldVisibility();
+            });
         }
 
         private void ClearDeviceEditor()
