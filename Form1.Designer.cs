@@ -778,15 +778,18 @@ namespace Phidgets2Prosim
             this.txtBrakeReleaseMaxTime = SpecialNud(0, 600000, 0, 100);
 
             b.Section("Variables");
-            b.Add("Switch", this.txtBrakeSwitchVar, "ProSim variable of the parking brake switch.", full: true);
-            b.Add("Relay", this.txtBrakeRelayVar, "ProSim variable that drives the brake relay.", full: true);
-            b.Add("Release", this.txtBrakeReleaseVar, "ProSim variable that drives the release solenoid.", full: true);
+            b.AddHint("These are variable names, not ProSim DataRefs. Under I/O Mappings, set Connect to = Variable (name) " +
+                      "on an Input for the switch, and on an Output for the relay and for the release, then type the same names here " +
+                      "(capitals and spaces count).");
+            b.Add("Switch", this.txtBrakeSwitchVar, "Variable name of the Input wired to the parking brake switch (its Active value must be 1).", full: true);
+            b.Add("Relay", this.txtBrakeRelayVar, "Variable name of the Output that drives the brake relay.", full: true);
+            b.Add("Release", this.txtBrakeReleaseVar, "Variable name of the Output that drives the release solenoid. Leave empty to never drive a release.", full: true);
             b.Section("Toe brakes");
-            b.Add("Engage threshold", this.txtBrakeToeThresh, "Toe brake pressure that sets the parking brake.");
-            b.Add("Release threshold", this.txtBrakeReleaseThresh, "Toe brake pressure that releases the parking brake.");
+            b.Add("Engage threshold", this.txtBrakeToeThresh, "The relay turns on when both toe brakes are pressed past this, the switch is on and ProSim's parking brake is not set yet.");
+            b.Add("Release threshold", this.txtBrakeReleaseThresh, "Not used at the moment: the release follows ProSim's own parking brake release.");
             b.Section("Release timing");
-            b.Add("Delay (ms)", this.txtBrakeReleaseDelay, "Wait this long before releasing.");
-            b.Add("Max on time (ms)", this.txtBrakeReleaseMaxTime, "Stop driving the release after this long.");
+            b.Add("Delay (ms)", this.txtBrakeReleaseDelay, "Wait this long after ProSim releases the parking brake before driving the release.");
+            b.Add("Max on time (ms)", this.txtBrakeReleaseMaxTime, "Stop driving the release after this long (0 = leave it on).");
             this.pnlSpecialBrake.Controls.Add(b);
             host.Controls.Add(this.pnlSpecialBrake);
 

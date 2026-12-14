@@ -503,15 +503,26 @@ Uses a DC motor to spin the stabiliser trim wheel, with different speeds dependi
 
 ### Parking Brake
 
+The parking brake works with **variable names**, not ProSim DataRefs (it reads the toe brakes and ProSim's parking brake state by itself). Set it up like this:
+
+1. Under **Inputs**, add the parking brake switch with **Connect to: Variable** and a name, for example `BrakeLatchSwitch`. Leave its **Active value** at `1`.
+2. Under **Outputs**, add the brake relay with **Connect to: Variable** and a name, for example `BrakeLatchRelay`.
+3. Under **Outputs**, add the release solenoid the same way, for example `BrakeReleaseTrigger`.
+4. On **Special Drives > Parking Brake**, type those three names. They must match exactly (capitals and spaces count).
+
+Gates can't be set to Variable, so the relay and the release must be Outputs.
+
+**How it works:** the relay turns on while the switch is on, both toe brakes are pressed past the *Engage threshold* and ProSim's parking brake is not set yet. When ProSim releases its parking brake, the release output is pulsed: it turns on after *Delay* and off again after *Max on time*.
+
 | Field | Description |
 |---|---|
-| Switch | ProSim variable of the parking brake switch. |
-| Relay | ProSim variable that drives the brake relay. |
-| Release | ProSim variable that drives the release solenoid. |
-| Engage threshold | Toe brake pressure that sets the parking brake. |
-| Release threshold | Toe brake pressure that releases the parking brake. |
-| Delay (ms) | Wait this long before releasing. |
-| Max on time (ms) | Stop driving the release after this long. |
+| Switch | Variable name of the Input wired to the parking brake switch. |
+| Relay | Variable name of the Output that drives the brake relay. |
+| Release | Variable name of the Output that drives the release solenoid. Leave empty to never drive a release. |
+| Engage threshold | Toe brake pressure (both pedals) above which the relay turns on. |
+| Release threshold | Not used at the moment: the release follows ProSim's own parking brake release. |
+| Delay (ms) | Wait this long after ProSim releases the parking brake before driving the release. |
+| Max on time (ms) | Stop driving the release after this long (0 = leave it on). |
 
 ---
 
