@@ -157,7 +157,7 @@ A mapping whose device is not detected is shown in **red** in the list (it updat
    - **Connect to** (Inputs, Outputs, Voltage In and Voltage Out): **ProSim DataRef** to talk to ProSim, or **Variable (name)** to give the mapping a name instead. A [Link](#links) picks its input and outputs by that name. (Buttons have a Connect to of their own; see [Buttons](#buttons).)
    - **ProSim DataRef**: start typing and pick from the suggestions; any part of the name matches. Each category only suggests the DataRefs that fit it (for example Inputs suggest switches, Outputs suggest indicators), and you don't need to type the `system.switches.` / `system.indicators.` prefix. The full list of DataRefs is loaded from ProSim when it connects; until then the last known list is used.
    - **Variable name** (shown instead of the DataRef when *Connect to* is Variable): the name of this mapping, for example `Cabin Dimmer Pot`. The fields that only matter to ProSim (extra DataRefs, delays, dim level) are hidden.
-3. Fill in the fields specific to the type (described below). Hover over a field label to see a short explanation.
+3. Fill in the fields specific to the type (described below). Hover over a field label to see a short explanation. On Inputs, Outputs, Gates and Audio these fields are folded under **Advanced**: click it to show them. It stays open (or closed) as you move between mappings and categories.
 4. Press **Save** (Ctrl+S). The mapping appears in the list and stays selected, so further saves update it. A mapping set to Variable shows as `var: <name>` in the list.
 
 Some types don't use every common field: Voltage Out and Multi-Input have no Channel, motors have no Channel or DataRef, Links have no hub of their own (their input and output carry the wiring), and Buttons have no Hub, Port or Channel (they are on-screen buttons).
@@ -249,6 +249,8 @@ Sends a value to a ProSim switch DataRef when a digital input (switch, push butt
 
 Check the [ProSim DataRefs list](https://docs.google.com/spreadsheets/d/1CSBgNBA1x6DjuY8paAMT7_TFc9DFpK48wiUeUQj5Lz8/edit) for the values a switch expects. For example a three-position switch might use 0, 1 and 2.
 
+**API call** (optional): next to each value there is an **API call** field. Enter a full `http://` or `https://` URL and the application calls it (an HTTP GET) when the input sends that value, for example to trigger a voice announcement or a home-automation scene. See [API calls](#api-calls) for when exactly the call is made.
+
 **Also drive** (optional)
 
 | Field | Description |
@@ -280,7 +282,19 @@ Combines several digital inputs into **one** ProSim switch. This is common with 
 | ON | off | 0 – Off |
 | ON | ON | Not used |
 
+**API call (optional):** the last column of the table takes a URL that is called (an HTTP GET) when the switch is in that combination. A row can have an API call and no ProSim value. See [API calls](#api-calls).
+
 **Test:** the table does not follow the switch by itself. Press **Test** and turn the switch: the matching row is highlighted, and the form shows the input states, the value that would be sent and the live ProSim value. Use it to find out which combination each switch position produces.
+
+### API calls
+
+Inputs and Multi-Inputs can call a URL when the switch reaches a value or combination. The call is made:
+
+- only after the switch has **stayed** there for **250 ms**. A bounce, or a position the switch only passes through (common on rotary and three-position switches), calls nothing.
+- only when you **move** the switch. Nothing is called when the application starts or a hub reconnects, even though the switch's position is sent to ProSim then.
+- in the background, so the switch never waits for it. It is not made during **Test**.
+
+Every call shows in the **Console log** as an `[API]` line with the result (for example `-> 200`), and so does a call that was skipped (for example `changed again after 12 ms (needs 250 ms), not called`). If a URL never seems to fire, check that line: often the switch only passes through that combination and the URL belongs on another row.
 
 ---
 
