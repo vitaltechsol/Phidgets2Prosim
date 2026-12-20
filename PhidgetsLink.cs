@@ -151,6 +151,7 @@ namespace Phidgets2Prosim
         private VoltageRatioInput _ratio;
         private VoltageInput _volts;
         private DigitalInput _digital;
+        private InputApiCalls _api;               // the Input's API calls (null: none, or not a digital input)
         private bool _running;
 
         /// <summary>
@@ -274,7 +275,15 @@ namespace Phidgets2Prosim
                 if (vi == null)
                 {
                     var digital = _digital = new DigitalInput();
-                    digital.StateChange += (s, e) => Update(e.State ? 1 : 0);
+                    // the link opens the Input's channel instead of the Input itself, so it also makes the Input's API calls
+                    var pi = _input as PhidgetsInputInst;
+                    var api = _api = pi?.ApiCalls?.Count > 0 ? new InputApiCalls(name + " (input)", SendInfoLog, SendErrorLog, pi.ApiCalls) : null;
+                    digital.StateChange += (s, e) =>
+                    {
+                        Update(e.State ? 1 : 0);
+                        api?.OnState(e.State ? pi.InputValue : pi.OffInputValue);
+                    };
+                    if (api != null) digital.Detach += (s, e) => api.OnDetach();
                     input = digital;
                 }
                 else if (vi.UseRange)
@@ -429,6 +438,7 @@ namespace Phidgets2Prosim
                 try { if (p != null && p.IsOpen) p.Close(); } catch { }
             }
             _ratio = null; _volts = null; _digital = null;
+            _api?.OnClose(); _api = null;
             _raw = 0;
         }
 

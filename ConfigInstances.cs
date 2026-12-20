@@ -115,6 +115,16 @@ namespace Phidgets2Prosim
 		// (Optional)Other additional prosim ref to change with same input
 		public string ProsimDataRef3 { get; set; } = null;
 
+		// (Optional) URLs called with an HTTP GET when the input sends a value (InputValue or OffInputValue)
+		public List<ApiCallInst> ApiCalls { get; set; } = null;
+
+	}
+
+	// One API call of an Input: when the input sends Value, Url is called with an HTTP GET
+	public class ApiCallInst
+	{
+		public int Value { get; set; }
+		public string Url { get; set; }
 	}
 
 	public class PhidgetsVoltageInputInst : PhidgetDevice       //########################################################
@@ -141,6 +151,9 @@ namespace Phidgets2Prosim
 
 		// True table input mapping
 		public Dictionary<string, int> Mappings { get; set; }
+
+		// (Optional) URL called with an HTTP GET when the inputs reach a combination (same keys as Mappings)
+		public Dictionary<string, string> ApiCalls { get; set; }
 	}
 
 

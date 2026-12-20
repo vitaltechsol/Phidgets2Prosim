@@ -163,6 +163,7 @@
     <Compile Include="PhidgetsEncoder.cs" />
     <Compile Include="PhidgetsMotorBase.cs" />
     <Compile Include="PhidgetsVoltageInput.cs" />
+    <Compile Include="ApiCaller.cs" />
     <Compile Include="PhidgetsInput.cs" />
     <Compile Include="PhidgetsBLDCMotor.cs" />
     <Compile Include="PhidgetsHub.cs" />

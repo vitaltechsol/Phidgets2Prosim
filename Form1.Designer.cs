@@ -568,14 +568,44 @@ namespace Phidgets2Prosim
             this.txtInputRef2 = new ProsimRefBox { OmitPrefix = true, Prefixes = new[] { ProsimRefCatalog.Switches } };
             this.txtInputRef3 = new ProsimRefBox { OmitPrefix = true, Prefixes = new[] { ProsimRefCatalog.Switches } };
 
+            this.txtInputApiCall = new ModernTextBox();
+            this.txtInputOffApiCall = new ModernTextBox();
+
             grid.Section("Values");
-            grid.Add("Active value", this.txtInputValue, "Value sent (to ProSim, or to its variable) when the input is active. A Link turns its output on for any value but 0.");
-            grid.Add("Inactive value", this.txtOffInputValue, "Value sent (to ProSim, or to its variable) when the input is inactive.");
+            grid.Add("Active value", ValueWithApiCall(this.txtInputValue, this.txtInputApiCall, "when the input turns active"),
+                "Value sent (to ProSim, or to its variable) when the input is active. A Link turns its output on for any value but 0.", full: true);
+            grid.Add("Inactive value", ValueWithApiCall(this.txtOffInputValue, this.txtInputOffApiCall, "when the input turns inactive"),
+                "Value sent (to ProSim, or to its variable) when the input is inactive.", full: true);
             this.sectionInputAlso = grid.Section("Also drive");
             grid.Add("DataRef 2", this.txtInputRef2, "Optional second DataRef that receives the same value.", full: true);
             grid.Add("DataRef 3", this.txtInputRef3, "Optional third DataRef that receives the same value.", full: true);
             InitializeInputTestControls(outer);
             this.pnlAdvancedProperties_Inputs.Controls.Add(outer);
+        }
+
+        // "[value]  API call [url ...........]": a compact value box with its optional URL beside it, on one row
+        private Control ValueWithApiCall(NumericUpDown value, TextBox apiCall, string when)
+        {
+            var row = new TableLayoutPanel { ColumnCount = 3, RowCount = 1, AutoSize = true, AutoSizeMode = AutoSizeMode.GrowAndShrink, Margin = new Padding(0) };
+            row.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, 96F));
+            row.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
+            row.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100F));
+            row.RowStyles.Add(new RowStyle(SizeType.AutoSize));
+            var lbl = new Label
+            {
+                Text = "API call", AutoSize = true, Anchor = AnchorStyles.Left, Font = Theme.Body, ForeColor = Theme.Text,
+                UseMnemonic = false, Margin = new Padding(16, 0, 8, 0),
+            };
+            value.Dock = DockStyle.Fill; value.Margin = new Padding(0);
+            apiCall.Dock = DockStyle.Fill; apiCall.Margin = new Padding(0);
+            apiCall.HandleCreated += (s, e) => SendMessage(apiCall.Handle, EM_SETCUEBANNER, (System.IntPtr)1, "optional  http://…");
+            row.Controls.Add(value, 0, 0);
+            row.Controls.Add(lbl, 1, 0);
+            row.Controls.Add(apiCall, 2, 0);
+            string tip = "Optional URL called with an HTTP GET " + when + " and stays so for 250 ms (e.g. a home-automation or web hook). Empty = no call.";
+            _tips.SetToolTip(lbl, tip);
+            _tips.SetToolTip(apiCall, tip);
+            return row;
         }
 
         private void InitializeSimpleFields_Custom()
@@ -946,6 +976,8 @@ namespace Phidgets2Prosim
         // Specific editor fields (Inputs)
         private NumericUpDown txtInputValue;
         private NumericUpDown txtOffInputValue;
+        private TextBox txtInputApiCall;
+        private TextBox txtInputOffApiCall;
         private Control sectionInputAlso;
         private TextBox txtInputRef2;
         private TextBox txtInputRef3;

@@ -980,6 +980,7 @@
                     txtOffInputValue.Value = i.OffInputValue;
                     txtInputRef2.Text = i.ProsimDataRef2 ?? "";
                     txtInputRef3.Text = i.ProsimDataRef3 ?? "";
+                    LoadInputApiCalls(i);
                     break;
                 case PhidgetsMultiInputInst m:
                     lblCardItemTitle.Text = "Edit Multi-Input";
@@ -1168,6 +1169,8 @@
             txtOffInputValue.Value = 0;
             txtInputRef2.Text = "";
             txtInputRef3.Text = "";
+            txtInputApiCall.Text = "";
+            txtInputOffApiCall.Text = "";
             cboDeviceSource.SelectedIndex = 0;
             txtDeviceVariable.Text = "";
             txtEncoderScale.Value = 1;
@@ -1365,6 +1368,8 @@
                 if (!TryGetMultiInputMappings(out _, out _))
                     return;
             }
+            if (_activeDeviceCategory == "Inputs" && (!CheckApiCallUrl(txtInputApiCall) || !CheckApiCallUrl(txtInputOffApiCall)))
+                return;
 
             // Route to type-specific save
             SaveDeviceToConfig(serial, hubPort, channel, prosimRef);
@@ -1387,6 +1392,48 @@
         }
 
         private int _lastSavedIndex = -1;
+
+        // ── Input API calls: the editor shows one URL for the active value and one for the inactive value ──
+
+        // The two entries the editor shows: the first for the active value, the first other one for the inactive value
+        private static (ApiCallInst on, ApiCallInst off) ShownApiCalls(PhidgetsInputInst i)
+        {
+            var calls = i.ApiCalls?.Where(c => c != null && !string.IsNullOrWhiteSpace(c.Url)).ToList() ?? new List<ApiCallInst>();
+            var on = calls.FirstOrDefault(c => c.Value == i.InputValue);
+            var off = calls.FirstOrDefault(c => c.Value == i.OffInputValue && !ReferenceEquals(c, on));
+            return (on, off);
+        }
+
+        private void LoadInputApiCalls(PhidgetsInputInst i)
+        {
+            var (on, off) = ShownApiCalls(i);
+            txtInputApiCall.Text = on?.Url ?? "";
+            txtInputOffApiCall.Text = off?.Url ?? "";
+        }
+
+        // The two fields, plus every entry of the YAML the editor did not show (more URLs for one value), which are kept.
+        // `shown` is taken before the entry's values change.
+        private List<ApiCallInst> ReadInputApiCalls(PhidgetsInputInst i, (ApiCallInst on, ApiCallInst off) shown)
+        {
+            var calls = new List<ApiCallInst>();
+            string on = txtInputApiCall.Text.Trim(), off = txtInputOffApiCall.Text.Trim();
+            if (on.Length > 0) calls.Add(new ApiCallInst { Value = i.InputValue, Url = on });
+            if (off.Length > 0) calls.Add(new ApiCallInst { Value = i.OffInputValue, Url = off });
+            if (i.ApiCalls != null)
+                calls.AddRange(i.ApiCalls.Where(c => c != null && !string.IsNullOrWhiteSpace(c.Url) && !ReferenceEquals(c, shown.on) && !ReferenceEquals(c, shown.off)));
+            return calls.Count > 0 ? calls : null;
+        }
+
+        // An API call field is empty or an http(s) URL; otherwise say so, open "Advanced" so the field shows, and focus it
+        private bool CheckApiCallUrl(TextBox box)
+        {
+            string url = box.Text.Trim();
+            if (url.Length == 0 || ApiCaller.IsValidUrl(url)) return true;
+            SetAdvancedOpen(true);
+            MessageBox.Show(ApiCaller.InvalidUrlMessage, "API call", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+            box.Focus();
+            return false;
+        }
 
         // Applies a saved / deleted mapping to the running devices (no restart) for categories that support it
         private void ApplyDeviceChanges(string category)
@@ -1458,11 +1505,13 @@
                         cfg.PhidgetsInputInstances = cfg.PhidgetsInputInstances ?? new List<PhidgetsInputInst>();
                         var i = EditTarget(cfg.PhidgetsInputInstances, idx, out at, out isNew);
                         i.Serial = serial; i.HubPort = hubPort; i.Channel = channel; i.ProsimDataRef = prosimRef;
+                        var shownApiCalls = ShownApiCalls(i);   // before the values change
                         i.InputValue = (int)txtInputValue.Value;
                         i.OffInputValue = (int)txtOffInputValue.Value;
                         i.ProsimDataRef2 = VariableSource ? null : txtInputRef2.Text.NullIfEmpty();
                         i.ProsimDataRef3 = VariableSource ? null : txtInputRef3.Text.NullIfEmpty();
                         i.UserVariable = VariableName();
+                        i.ApiCalls = ReadInputApiCalls(i, shownApiCalls);
                         break;
                     }
                     case "Encoders":
@@ -1502,13 +1551,14 @@
                     }
                     case "Multi-Input":
                     {
-                        if (!TryGetMultiInputMappings(out List<int> channels, out Dictionary<string, int> mappings))
+                        if (!TryGetMultiInputMappings(out List<int> channels, out Dictionary<string, int> mappings, out Dictionary<string, string> apiCalls))
                             return;
                         cfg.PhidgetsMultiInputInstances = cfg.PhidgetsMultiInputInstances ?? new List<PhidgetsMultiInputInst>();
                         var m = EditTarget(cfg.PhidgetsMultiInputInstances, idx, out at, out isNew);
                         m.Serial = serial; m.HubPort = hubPort; m.ProsimDataRef = prosimRef;
                         m.Channels = channels;
                         m.Mappings = mappings;
+                        m.ApiCalls = apiCalls.Count > 0 ? apiCalls : null;
                         break;
                     }
                     case "Voltage Out":

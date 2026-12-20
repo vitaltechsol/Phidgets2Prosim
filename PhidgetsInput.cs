@@ -25,6 +25,10 @@ namespace Phidgets2Prosim
 		public int OffInputValue { get; set; } = 0;
 		public string UserVariable { get; set; } = null;
 
+		// (Optional) URLs called with an HTTP GET when the input sends their value (see InputApiCalls)
+		public System.Collections.Generic.List<ApiCallInst> ApiCalls { get => _api.Calls; set => _api.Calls = value; }
+		private readonly InputApiCalls _api;
+
 		public PhidgetsInput(int serial, int hubPort, int channel, ProSimConnect connection, string prosimDataRef, int inputValue = 1, int offInputValue = 0)
 		{
 
@@ -36,11 +40,13 @@ namespace Phidgets2Prosim
 
 			OffInputValue = offInputValue;
 			InputValue = inputValue;
+			_api = new InputApiCalls($"Input [{hubPort}] Ch {channel}", SendInfoLog, SendErrorLog);
 
 			Open();
 		}
 		private void DigitalInput_Detach(object sender, Phidget22.Events.DetachEventArgs e)
 		{
+			_api.OnDetach();
 			// No local write here - we don't know what the physical state did while
 			// disconnected, and guessing would be worse than staying at the last
 			// known value. This exists mainly so a dropout is visible in the log
@@ -93,6 +99,7 @@ namespace Phidgets2Prosim
 		{
 			SendInfoLog($"--> [{HubPort}] Ch {Channel}: {e.State} | Ref: {ProsimDataRef} - inputValue: {InputValue} - offInputValue {OffInputValue}");
 			WriteState(e.State);
+			_api.OnState(e.State ? InputValue : OffInputValue);   // not on the first report after (re)attach; after the hold time
 		}
 
 		private void WriteState(bool on)
@@ -131,6 +138,7 @@ namespace Phidgets2Prosim
 		public void Close()
 		{
 			ForgetGaveUp();   // closed on purpose: not re-opened when the hub comes back
+			_api.OnClose();     // a call still waiting for its hold time is dropped
 			ReleaseRefs();    // (made again on the next write if it is re-opened, e.g. after an editor test)
 			try
 			{

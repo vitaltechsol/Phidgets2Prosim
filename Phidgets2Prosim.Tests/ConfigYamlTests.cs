@@ -61,6 +61,11 @@ PhidgetsInputInstances:
     OffInputValue: 1
     ProsimDataRef2: S_IN2
     UserVariable: V_IN
+    ApiCalls:
+      - Value: 2
+        Url: http://lights.local/on
+      - Value: 1
+        Url: http://lights.local/off
 
 PhidgetsMultiInputInstances:
   - Serial: 5
@@ -71,6 +76,8 @@ PhidgetsMultiInputInstances:
       ""01"": 2
       ""10"": 0
       ""00"": 1
+    ApiCalls:
+      ""11"": http://lights.local/both
 
 PhidgetsVoltageInputInstances:
   - Serial: 6
@@ -202,11 +209,14 @@ CustomParkingBrakeInstance:
             Assert.Equal("AND", g.Operator);
             Assert.Equal(-1, g.Channel);
             Assert.Equal("Gear_warning", back.PhidgetsAudioInstances.Single().ProsimDataRef);
-            Assert.Equal("S_IN2", back.PhidgetsInputInstances.Single().ProsimDataRef2);
+            var inp = back.PhidgetsInputInstances.Single();
+            Assert.Equal("S_IN2", inp.ProsimDataRef2);
+            Assert.Equal(new[] { (2, "http://lights.local/on"), (1, "http://lights.local/off") }, inp.ApiCalls.Select(c => (c.Value, c.Url)));
             var mi = back.PhidgetsMultiInputInstances.Single();
             Assert.Equal(new[] { 14, 15 }, mi.Channels);
             Assert.Equal(2, mi.Mappings["01"]);
             Assert.Equal(1, mi.Mappings["00"]);
+            Assert.Equal("http://lights.local/both", mi.ApiCalls["11"]);
             var vi = back.PhidgetsVoltageInputInstances.Single();
             Assert.Equal(InterpolationMode.Spline, vi.InterpolationMode);
             Assert.True(vi.UseRange);
@@ -230,6 +240,23 @@ CustomParkingBrakeInstance:
             Assert.Equal(new[] { 0.0, 1.0 }, tw.Range);
             Assert.Equal(0.15, tw.Encoder.ScaleFactor);
             Assert.Equal(650, back.CustomParkingBrakeInstance.ToeBrakeThreshold);
+        }
+
+        [Fact]
+        public void An_input_API_call_for_value_0_still_writes_its_value()
+        {
+            var cfg = new Config
+            {
+                PhidgetsInputInstances = new List<PhidgetsInputInst>
+                {
+                    new PhidgetsInputInst { Serial = 1, ProsimDataRef = "S_X", ApiCalls = new List<ApiCallInst> { new ApiCallInst { Value = 0, Url = "http://h/off" } } },
+                },
+            };
+
+            var text = ConfigYaml.FullDocument(cfg);
+
+            Assert.Contains("Value: 0", text);
+            Assert.Equal(0, Yaml.Parse(text).PhidgetsInputInstances.Single().ApiCalls.Single().Value);
         }
 
         [Fact]

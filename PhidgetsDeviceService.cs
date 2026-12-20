@@ -816,6 +816,7 @@ namespace Phidgets2Prosim
                         Inputs[idx].ProsimDataRef2 = inst.ProsimDataRef2;
                     if (!string.IsNullOrEmpty(inst.ProsimDataRef3))
                         Inputs[idx].ProsimDataRef3 = inst.ProsimDataRef3;
+                    Inputs[idx].ApiCalls = inst.ApiCalls;
                     if (!string.IsNullOrEmpty(inst.UserVariable))
                     {
                         Inputs[idx].UserVariable = inst.UserVariable;
@@ -843,7 +844,7 @@ namespace Phidgets2Prosim
                         : "system.switches." + inst.ProsimDataRef;
                     MultiInputs[idx] = new PhidgetsMultiInput(
                         inst.Serial, inst.HubPort, inst.Channels.ToArray(),
-                        _connection, inRef, inst.Mappings);
+                        _connection, inRef, inst.Mappings, inst.ApiCalls);
                     MultiInputs[idx].ErrorLog += RaiseError;
                     MultiInputs[idx].InfoLog  += RaiseInfo;
                 }

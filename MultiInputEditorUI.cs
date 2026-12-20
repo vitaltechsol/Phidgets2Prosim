@@ -28,7 +28,14 @@ namespace Phidgets2Prosim
             lstDevices.SelectedIndexChanged += (s, e) => StopMultiTest(); // switching entry
             btnAddDevice.Click += (s, e) => StopMultiTest();
             // commit the dropdown as soon as it changes so the value is stored right away
-            dgvMultiMappings.CurrentCellDirtyStateChanged += (s, e) => { if (dgvMultiMappings.IsCurrentCellDirty) dgvMultiMappings.CommitEdit(DataGridViewDataErrorContexts.Commit); };
+            // (the dropdown only: an API call URL is committed when the user leaves the cell, not on every key)
+            dgvMultiMappings.CurrentCellDirtyStateChanged += (s, e) =>
+            {
+                if (dgvMultiMappings.IsCurrentCellDirty && dgvMultiMappings.CurrentCell is DataGridViewComboBoxCell)
+                    dgvMultiMappings.CommitEdit(DataGridViewDataErrorContexts.Commit);
+            };
+            // the API column takes the rest of the row: follow the editor's width
+            dgvMultiMappings.Parent.SizeChanged += (s, e) => SizeMultiGrid(dgvMultiMappings.Rows.Count);
             dgvMultiMappings.DataError += (s, e) => e.ThrowException = false;
             txtDeviceProsimRef.TextChanged += (s, e) => RefreshMultiValueLabels();
             InitMultiInputTest();
@@ -67,6 +74,14 @@ namespace Phidgets2Prosim
             for (int i = 0; i <= 8; i++) valueCombo.Items.Add(i.ToString()); // re-filled with labels when a ProSim ref is chosen
             valueCombo.DefaultCellStyle.BackColor = Theme.Hex(0xEFF6FF);
             this.dgvMultiMappings.Columns.Add(valueCombo);
+            // URL called with an HTTP GET when the inputs reach this combination (width: the rest of the row, see SizeMultiGrid)
+            var apiCol = new DataGridViewTextBoxColumn
+            {
+                Name = "ApiCall", HeaderText = "API call (optional)", Width = ApiColumnMinWidth, MinimumWidth = 30,
+                SortMode = DataGridViewColumnSortMode.NotSortable,
+                ToolTipText = "Optional URL called with an HTTP GET when the inputs stay in this combination for 250 ms. Empty = no call.",
+            };
+            this.dgvMultiMappings.Columns.Add(apiCol);
             this.dgvMultiMappings.ReadOnly = false;
 
             grid.Section("1 · Channels");
@@ -74,6 +89,7 @@ namespace Phidgets2Prosim
             grid.AddFull(this.clbMultiChannels, 2);
             grid.Section("2 · ProSim value per combination");
             this.lblMultiHelp = grid.AddHint("Each row is one combination of the inputs (ON = active). Pick the value to send for it; rows left on \"Not used\" send nothing. " +
+                                             "An API call (optional) is a URL called with an HTTP GET when the switch stays on that row for 250 ms. " +
                                              "The table does not follow the switch: use Test for that.");
             grid.AddFull(this.dgvMultiMappings, 4, false);
 
@@ -94,7 +110,7 @@ namespace Phidgets2Prosim
                 foreach (var channel in multi.Channels)
                     clbMultiChannels.SetChecked(channel, true);
 
-            RebuildMultiMappingsGrid(multi.Mappings);
+            RebuildMultiMappingsGrid(multi.Mappings, multi.ApiCalls);
         }
 
         private void ClbMultiChannels_Toggled(object sender, ChannelToggledEventArgs e)
@@ -126,22 +142,43 @@ namespace Phidgets2Prosim
             return mappings;
         }
 
-        private void RebuildMultiMappingsGrid(Dictionary<string, int> existingMappings = null)
+        // combination -> API call URL, for the rows that have one
+        private Dictionary<string, string> ReadMultiApiCallsFromGrid()
+        {
+            var calls = new Dictionary<string, string>();
+            foreach (DataGridViewRow row in dgvMultiMappings.Rows)
+            {
+                if (row.IsNewRow) continue;
+                var key = row.Cells["Combination"].Value?.ToString();
+                var url = row.Cells["ApiCall"].Value?.ToString()?.Trim();
+                if (string.IsNullOrWhiteSpace(key) || string.IsNullOrEmpty(url)) continue;
+                calls[key.Trim()] = url;
+            }
+            return calls;
+        }
+
+        private void RebuildMultiMappingsGrid(Dictionary<string, int> existingMappings = null, Dictionary<string, string> existingApiCalls = null)
         {
             var channels = GetCheckedMultiChannelsOrdered();
             var currentValues = ReadMultiMappingsFromGrid();
+            var currentApiCalls = ReadMultiApiCallsFromGrid();
             if (existingMappings != null)
             {
                 foreach (var kv in existingMappings)
                     currentValues[kv.Key] = kv.Value;
             }
+            if (existingApiCalls != null)
+            {
+                foreach (var kv in existingApiCalls)
+                    currentApiCalls[kv.Key] = kv.Value;
+            }
 
-            // columns: hidden key | one read-only column per channel | value
+            // columns: hidden key | one read-only column per channel | value | API call
             dgvMultiMappings.Rows.Clear();
             for (int c = dgvMultiMappings.Columns.Count - 1; c >= 0; c--)
             {
                 string n = dgvMultiMappings.Columns[c].Name;
-                if (n != "Combination" && n != "Value") dgvMultiMappings.Columns.RemoveAt(c);
+                if (n != "Combination" && n != "Value" && n != "ApiCall") dgvMultiMappings.Columns.RemoveAt(c);
             }
             if (channels.Count == 0) { SizeMultiGrid(0); return; }
 
@@ -185,6 +222,7 @@ namespace Phidgets2Prosim
                     cell.Style.Font = on ? new System.Drawing.Font(dgvMultiMappings.Font, System.Drawing.FontStyle.Bold) : dgvMultiMappings.Font;
                 }
                 row.Cells["Value"].Value = MultiValueText(value, labels);
+                row.Cells["ApiCall"].Value = currentApiCalls.TryGetValue(key, out string url) ? url : "";
             }
             SizeMultiGrid(combinations);
         }
@@ -237,20 +275,45 @@ namespace Phidgets2Prosim
         }
 
 
-        // compact grid: exactly as wide as its columns, as tall as its rows (capped, then scrolls vertically)
+        private const int ApiColumnMinWidth = 170;
+        private const int ChannelColumnWidth = 52, ChannelColumnMinWidth = 38;
+
+        // grid: channel and value columns at their size, the API call column takes the rest of the editor's width.
+        // With many channels the channel columns narrow first so the API column keeps a usable width.
         private void SizeMultiGrid(int rows)
         {
+            var chCols = dgvMultiMappings.Columns.Cast<DataGridViewColumn>().Where(c => c.Name.StartsWith("Ch", StringComparison.Ordinal)).ToList();
+            var apiCol = dgvMultiMappings.Columns["ApiCall"];
+            var valueCol = dgvMultiMappings.Columns["Value"];
+            int available = (dgvMultiMappings.Parent?.ClientSize.Width ?? 0) - dgvMultiMappings.Margin.Horizontal - 2;
+            if (chCols.Count > 0)
+            {
+                int chW = ChannelColumnWidth;
+                if (available > 0 && valueCol.Width + ApiColumnMinWidth + chCols.Count * chW > available)
+                    chW = Math.Max(ChannelColumnMinWidth, (available - valueCol.Width - ApiColumnMinWidth) / chCols.Count);
+                foreach (var c in chCols) if (c.Width != chW) c.Width = chW;
+            }
+            int others = 0;
+            foreach (DataGridViewColumn col in dgvMultiMappings.Columns) if (col.Visible && col != apiCol) others += col.Width;
+            int apiW = Math.Max(ApiColumnMinWidth, available - others);
+            if (apiCol.Width != apiW) apiCol.Width = apiW;
+
             int w = 2;
             foreach (DataGridViewColumn col in dgvMultiMappings.Columns) if (col.Visible) w += col.Width;
             int contentH = 24 + rows * 22 + 2;
             int h = System.Math.Max(48, contentH); // no height cap: the editor panel scrolls instead of the grid
-            dgvMultiMappings.Size = new System.Drawing.Size(w, h);
+            if (dgvMultiMappings.Size != new System.Drawing.Size(w, h)) dgvMultiMappings.Size = new System.Drawing.Size(w, h);
         }
 
-        private bool TryGetMultiInputMappings(out List<int> channels, out Dictionary<string, int> mappings)
+        private bool TryGetMultiInputMappings(out List<int> channels, out Dictionary<string, int> mappings) =>
+            TryGetMultiInputMappings(out channels, out mappings, out _);
+
+        private bool TryGetMultiInputMappings(out List<int> channels, out Dictionary<string, int> mappings, out Dictionary<string, string> apiCalls)
         {
+            dgvMultiMappings.EndEdit();   // a URL still being typed in the grid counts
             channels = GetCheckedMultiChannelsOrdered();
             mappings = ReadMultiMappingsFromGrid();
+            apiCalls = ReadMultiApiCallsFromGrid();
 
             if (channels.Count < 2)
             {
@@ -264,9 +327,19 @@ namespace Phidgets2Prosim
                 return false;
             }
 
-            if (mappings.Count == 0)
+            if (mappings.Count == 0 && apiCalls.Count == 0)
             {
-                MessageBox.Show("Set a ProSim value for at least one input combination (the rest can stay Not used).", "Validation", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+                MessageBox.Show("Set a ProSim value (or an API call) for at least one input combination (the rest can stay Not used).", "Validation", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+                return false;
+            }
+
+            foreach (DataGridViewRow row in dgvMultiMappings.Rows)
+            {
+                string url = row.Cells["ApiCall"].Value?.ToString()?.Trim();
+                if (string.IsNullOrEmpty(url) || ApiCaller.IsValidUrl(url)) continue;
+                MessageBox.Show(ApiCaller.InvalidUrlMessage, "Validation", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+                dgvMultiMappings.CurrentCell = row.Cells["ApiCall"];
+                dgvMultiMappings.Focus();
                 return false;
             }
 
@@ -465,9 +538,14 @@ namespace Phidgets2Prosim
             string k = key.ToString();
             HighlightMultiRow(k);
 
-            string rowValue = null;
+            string rowValue = null, rowApi = null;
             foreach (DataGridViewRow row in dgvMultiMappings.Rows)
-                if (row.Cells["Combination"].Value?.ToString() == k) { rowValue = row.Cells["Value"].Value?.ToString(); break; }
+                if (row.Cells["Combination"].Value?.ToString() == k)
+                {
+                    rowValue = row.Cells["Value"].Value?.ToString();
+                    rowApi = row.Cells["ApiCall"].Value?.ToString()?.Trim().NullIfEmpty();
+                    break;
+                }
 
             var sb = new StringBuilder();
             if (_testError != null) sb.AppendLine(_testError);
@@ -475,6 +553,7 @@ namespace Phidgets2Prosim
             sb.AppendLine("Matching row:  " + (rowValue == null || rowValue == NotUsedText
                 ? "Not used (nothing is sent for this combination)"
                 : "sends " + rowValue));
+            if (rowApi != null) sb.AppendLine("API call (not made by the test):  " + rowApi);
             if (_testDataRef != null)
             {
                 string live;

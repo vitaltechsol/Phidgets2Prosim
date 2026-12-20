@@ -21,6 +21,7 @@ namespace Phidgets2Prosim
         private static readonly HashSet<string> AlwaysKeep = new HashSet<string>
         {
             "Name", "Serial", "HubPort", "Channel",
+            "Value",   // an Input's API call for value 0 must still say which value it is for
         };
 
         // ── Object -> tree (dictionaries / lists / scalars) ───────────────────────
