@@ -398,4 +398,80 @@ namespace Phidgets2Prosim
                 e.Graphics.DrawLine(pen, sz.Width + 8, Height / 2, Width, Height / 2);
         }
     }
+
+    /// <summary>
+    /// A section header that folds: a chevron, the title and a hairline. Clicking it (or Space / Enter when focused)
+    /// flips <see cref="Expanded"/>; the owner shows or hides the fields it governs on <see cref="ExpandedChanged"/>.
+    /// </summary>
+    internal class FoldHeader : Control
+    {
+        private bool _expanded, _hover;
+
+        public event EventHandler ExpandedChanged;
+
+        public FoldHeader(string text)
+        {
+            Text = text;
+            Height = 24;
+            Dock = DockStyle.Fill;
+            Margin = new Padding(0, 10, 0, 2);
+            Cursor = Cursors.Hand;
+            TabStop = true;
+            SetStyle(ControlStyles.UserPaint | ControlStyles.AllPaintingInWmPaint | ControlStyles.OptimizedDoubleBuffer
+                   | ControlStyles.ResizeRedraw | ControlStyles.Selectable, true);
+            Font = new Font("Segoe UI Semibold", 8F);
+        }
+
+        public bool Expanded
+        {
+            get => _expanded;
+            set
+            {
+                if (_expanded == value) return;
+                _expanded = value;
+                Invalidate();
+                ExpandedChanged?.Invoke(this, EventArgs.Empty);
+            }
+        }
+
+        protected override void OnClick(EventArgs e) { base.OnClick(e); Focus(); Expanded = !Expanded; }
+        protected override void OnMouseEnter(EventArgs e) { base.OnMouseEnter(e); _hover = true; Invalidate(); }
+        protected override void OnMouseLeave(EventArgs e) { base.OnMouseLeave(e); _hover = false; Invalidate(); }
+        protected override void OnGotFocus(EventArgs e) { base.OnGotFocus(e); Invalidate(); }
+        protected override void OnLostFocus(EventArgs e) { base.OnLostFocus(e); Invalidate(); }
+
+        protected override void OnKeyDown(KeyEventArgs e)
+        {
+            base.OnKeyDown(e);
+            if (e.KeyCode == Keys.Space || e.KeyCode == Keys.Enter) { Expanded = !Expanded; e.Handled = true; }
+        }
+
+        protected override bool IsInputKey(Keys keyData) => keyData == Keys.Enter || keyData == Keys.Space || base.IsInputKey(keyData);
+
+        protected override void OnPaint(PaintEventArgs e)
+        {
+            var g = e.Graphics;
+            g.Clear(Theme.BackBehind(this));
+            g.SmoothingMode = SmoothingMode.AntiAlias;
+            Color fore = _hover ? Theme.AccentHover : Theme.Accent;
+
+            // chevron: pointing right when folded, down when open
+            float cx = 5, cy = Height / 2f, s = 3.5f;
+            using (var pen = new Pen(fore, 1.6f) { StartCap = LineCap.Round, EndCap = LineCap.Round, LineJoin = LineJoin.Round })
+                g.DrawLines(pen, _expanded
+                    ? new[] { new PointF(cx - s, cy - s / 2), new PointF(cx, cy + s / 2), new PointF(cx + s, cy - s / 2) }
+                    : new[] { new PointF(cx - s / 2, cy - s), new PointF(cx + s / 2, cy), new PointF(cx - s / 2, cy + s) });
+            g.SmoothingMode = SmoothingMode.None;
+
+            const int textX = 16;
+            string t = (Text ?? "").ToUpperInvariant();
+            var sz = TextRenderer.MeasureText(g, t, Font, new Size(int.MaxValue, Height), TextFormatFlags.NoPadding | TextFormatFlags.NoPrefix);
+            var textPos = new Point(textX, (Height - sz.Height) / 2);
+            TextRenderer.DrawText(g, t, Font, textPos, fore, TextFormatFlags.NoPadding | TextFormatFlags.NoPrefix);
+            if (Focused && ShowFocusCues)
+                ControlPaint.DrawFocusRectangle(g, new Rectangle(textX - 2, textPos.Y - 1, sz.Width + 4, sz.Height + 2));
+            using (var pen = new Pen(Theme.Border))
+                g.DrawLine(pen, textX + sz.Width + 8, Height / 2, Width, Height / 2);
+        }
+    }
 }

@@ -13,13 +13,13 @@ namespace Phidgets2Prosim
         private bool _outputTestStarting;
 
         // Builds the test button + status label at the bottom of the Outputs panel
-        private void InitializeOutputTestControls()
+        private void InitializeOutputTestControls(FormGrid grid)
         {
             btnOutputTest = new ModernButton();
             TestButtonStyle.Apply(btnOutputTest);
             lblOutputTestStatus = new Label { Text = "Off", ForeColor = Theme.Muted, Font = Theme.Small, UseMnemonic = false };
-            gridOutputs.Section("Test (not saved)");
-            gridOutputs.AddTestRow(btnOutputTest, lblOutputTestStatus, "Switches the output on with the brightness set above. Stops when you leave this mapping or page.");
+            grid.Section("Test (not saved)");
+            grid.AddTestRow(btnOutputTest, lblOutputTestStatus, "Switches the output on with its On brightness (under Advanced). Stops when you leave this mapping or page.");
 
             btnOutputTest.Click += async (s, e) => { if (_outputTest == null) await StartOutputTest(); else StopOutputTest(); };
             pnlAdvancedProperties_Outputs.VisibleChanged += (s, e) => { if (!pnlAdvancedProperties_Outputs.Visible) StopOutputTest(); };

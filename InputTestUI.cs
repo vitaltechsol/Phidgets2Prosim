@@ -24,7 +24,7 @@ namespace Phidgets2Prosim
         private int _inputTestSession;
         private bool _inputTestRestoreRequested = true;
 
-        // Adds the test button + status label at the bottom of the Inputs panel (grid is the Inputs FormGrid)
+        // Adds the test button + status label at the bottom of the Inputs panel (grid is the Inputs panel's outer FormGrid, so the Test stays visible while "Advanced" is folded)
         private void InitializeInputTestControls(FormGrid grid)
         {
             btnInputTest = new ModernButton();

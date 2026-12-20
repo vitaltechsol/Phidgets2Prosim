@@ -1067,6 +1067,22 @@
             ApplyCategoryFieldVisibility();
         }
 
+        // Inputs / Outputs / Gates / Audio show hub, port, channel, Connect to, the DataRef and Test; the rest is under "Advanced".
+        // One state for all of them, kept while the user switches mapping or category (closed when the app starts).
+        private bool _advancedOpen;
+
+        private void SetAdvancedOpen(bool open)
+        {
+            if (_advancedOpen == open) return;
+            _advancedOpen = open;
+            PausePainting(pnlDeviceEditorCard, () =>
+            {
+                foreach (var fold in new[] { foldInputsAdvanced, foldOutputsAdvanced }) fold.Expanded = open;
+                gridInputs.Visible = open;
+                gridOutputs.Visible = open;
+            });
+        }
+
         // Shows the rows the active category uses on its panel, minus the ProSim-only ones while it is set to Variable
         private void ApplyCategoryFieldVisibility()
         {

@@ -513,6 +513,19 @@ namespace Phidgets2Prosim
             this.pnlPageDevices.Controls.Add(devicesLayout);
         }
 
+        // An "Advanced" fold header on `outer` and, below it, the grid its fields go in (hidden while folded).
+        // Every fold header on the page shares one open/closed state (_advancedOpen), so it stays as the user left it
+        // when they switch mapping or category.
+        private FormGrid NewAdvancedGrid(FormGrid outer, out FoldHeader fold)
+        {
+            var header = fold = outer.AddFull(new FoldHeader("Advanced"), 0);
+            _tips.SetToolTip(header, "Show or hide the less common settings of this mapping.");
+            var inner = outer.AddFull(new FormGrid(_tips), 0);
+            inner.Visible = header.Expanded = _advancedOpen;
+            header.ExpandedChanged += (s, e) => SetAdvancedOpen(header.Expanded);
+            return inner;
+        }
+
         // Each type-specific block is a panel that is exactly as tall as its fields, so the host scrolls only when needed
         private static Panel NewEditorPanel()
         {
@@ -546,8 +559,10 @@ namespace Phidgets2Prosim
 
         private void InitializeInputsFields_Custom()
         {
-            // Hub, hub port, channel and ProSim ref come from the common form (pnlGeneralProperties)
-            var grid = this.gridInputs = new FormGrid(_tips);
+            // Hub, hub port, channel and ProSim ref come from the common form (pnlGeneralProperties).
+            // Everything else folds away under "Advanced"; the Test row stays visible below it.
+            var outer = new FormGrid(_tips);
+            var grid = this.gridInputs = NewAdvancedGrid(outer, out this.foldInputsAdvanced);
             this.txtInputValue = new ModernNumeric { Minimum = -2147483648, Maximum = 2147483647 };
             this.txtOffInputValue = new ModernNumeric { Minimum = -2147483648, Maximum = 2147483647 };
             this.txtInputRef2 = new ProsimRefBox { OmitPrefix = true, Prefixes = new[] { ProsimRefCatalog.Switches } };
@@ -559,8 +574,8 @@ namespace Phidgets2Prosim
             this.sectionInputAlso = grid.Section("Also drive");
             grid.Add("DataRef 2", this.txtInputRef2, "Optional second DataRef that receives the same value.", full: true);
             grid.Add("DataRef 3", this.txtInputRef3, "Optional third DataRef that receives the same value.", full: true);
-            InitializeInputTestControls(grid);
-            this.pnlAdvancedProperties_Inputs.Controls.Add(grid);
+            InitializeInputTestControls(outer);
+            this.pnlAdvancedProperties_Inputs.Controls.Add(outer);
         }
 
         private void InitializeSimpleFields_Custom()
@@ -584,8 +599,9 @@ namespace Phidgets2Prosim
 
         private void InitializeOutputsFields_Custom()
         {
-            this.gridOutputs = new FormGrid(_tips);
-            var grid = this.gridOutputs;
+            // Hub, port, channel and ProSim ref come from the common form; the rest folds away under "Advanced"
+            var outer = new FormGrid(_tips);
+            var grid = this.gridOutputs = NewAdvancedGrid(outer, out this.foldOutputsAdvanced);
             this.chkOutputInverse = new CheckBox { Text = "Invert signal logic" };
             this.txtOutputDelayOn = new ModernNumeric { Maximum = 600000 };
             this.txtOutputMaxTimeOn = new ModernNumeric { Maximum = 600000 };
@@ -612,8 +628,8 @@ namespace Phidgets2Prosim
             grid.Add("Dim (0–1)", this.txtValueDim, "Voltage ratio used when the output is dimmed.");
             grid.Add("Frequency (Hz)", this.txtOutputFreq, "Optional PWM frequency, set whenever the output opens. Empty keeps the device default.");
             this.txtOutputFreq.HandleCreated += (s, e) => SendMessage(this.txtOutputFreq.Handle, EM_SETCUEBANNER, (System.IntPtr)1, "optional");
-            InitializeOutputTestControls();
-            this.pnlAdvancedProperties_Outputs.Controls.Add(grid);
+            InitializeOutputTestControls(outer);
+            this.pnlAdvancedProperties_Outputs.Controls.Add(outer);
         }
 
         // ══════════════════════════════════════════════════════════════════════
@@ -923,7 +939,8 @@ namespace Phidgets2Prosim
         private Panel pnlAdvancedProperties_Outputs;
         private Panel pnlAdvancedProperties_Voltages;
         private Panel pnlAdvancedProperties_Simple;
-        private FormGrid gridOutputs, gridVoltage, gridSimple, gridInputs;
+        private FormGrid gridOutputs, gridVoltage, gridSimple, gridInputs;   // gridOutputs / gridInputs hold only the "Advanced" rows
+        private FoldHeader foldInputsAdvanced, foldOutputsAdvanced;
         private Control sectionOutputBrightness;
 
         // Specific editor fields (Inputs)
