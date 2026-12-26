@@ -25,6 +25,15 @@ ProSim supports Phidgets natively; this application adds features it doesn't hav
 
 **Special drives:** trim wheel (separate speeds for flaps up/down and autopilot) and parking brake.
 
+<img width="1018" height="763" alt="image" src="https://github.com/user-attachments/assets/d0700989-7a84-436b-a68e-cab9f0509576" />
+
+<img width="1018" height="763" alt="image" src="https://github.com/user-attachments/assets/3ea6844d-ccde-4026-a5a5-72b7f82f73e4" />
+
+<img width="1018" height="763" alt="image" src="https://github.com/user-attachments/assets/ea04b4ec-3d52-4f36-b4bc-52788bc14979" />
+
+<img width="1018" height="769" alt="image" src="https://github.com/user-attachments/assets/965df17a-65dd-418a-9d44-a389d7f41453" />
+
+
 ## Other features
 
 - Finds Phidgets hubs on the network and over USB
