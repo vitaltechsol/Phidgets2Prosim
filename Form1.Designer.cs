@@ -684,7 +684,7 @@ namespace Phidgets2Prosim
             this.cboVoltageInterpolation.SelectedIndex = 0;
             this.txtVoltageMinChange = new ModernNumeric { DecimalPlaces = 4, Increment = 0.001M, Value = 0.002M };
             this.txtVoltageInterval = new ModernNumeric { Maximum = 10000M, Value = 50M };
-            this.txtVoltageCurvePower = new ModernNumeric { DecimalPlaces = 1, Value = 2.0M };
+            this.txtVoltageCurvePower = new ModernNumeric { DecimalPlaces = 2, Increment = 0.1M, Minimum = 0.1M, Value = 2.0M };
             this.txtVoltageScale = new ModernNumeric { Maximum = 10000, Value = 500M };
             this.txtVoltageOffset = new ModernNumeric { Minimum = -24, Value = 0M };
             this.txtVoltageAmplitude = new ModernNumeric { DecimalPlaces = 1, Value = 10M };
@@ -697,7 +697,7 @@ namespace Phidgets2Prosim
             grid.Add("Max output", this.txtVoltageMax, "Top of the output range: 255, 1024, … Picking a DataRef that ends in [0 - 1024] sets it for you.");
             grid.AddCheck(this.chkVoltageUseRange, "Read volts (1–5 V) instead of the 0–1 ratio.");
             grid.Add("Interpolation", this.cboVoltageInterpolation, "Linear: straight line between points. Curve: power curve. Spline: smooth curve through the points.");
-            grid.Add("Power", this.txtVoltageCurvePower, "Exponent of the power curve (Curve mode only).");
+            grid.Add("Power", this.txtVoltageCurvePower, "Curve mode only. 1 = straight line, above 1 = slow start, below 1 = fast start.");
 
             // Voltage Out
             grid.Add("Scale factor", this.txtVoltageScale, "Multiplies the ProSim value before it becomes a voltage.");

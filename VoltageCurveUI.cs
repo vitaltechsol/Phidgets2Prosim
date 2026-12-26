@@ -43,7 +43,8 @@ namespace Phidgets2Prosim
                 finally { _voltageMaxLoading = false; }
             };
 
-            cboVoltageInterpolation.TextChanged += (s, e) => ApplyCurveSettings();
+            // not TextChanged: a drop-down list does not raise it when the user picks an item
+            cboVoltageInterpolation.SelectedIndexChanged += (s, e) => ApplyCurveSettings();
             txtVoltageCurvePower.ValueChanged += (s, e) => ApplyCurveSettings();
             chkVoltageUseRange.CheckedChanged += (s, e) => ApplyCurveSettings();
 
