@@ -211,7 +211,7 @@ namespace Phidgets2Prosim.Tests
             Assert.Null(l.Name);
             Assert.Null(l.Input);
             Assert.Null(l.Outputs);
-            Assert.False(l is PhidgetDevice);
+            Assert.False(typeof(PhidgetDevice).IsAssignableFrom(typeof(PhidgetsLinkInst)));
         }
 
         [Fact]

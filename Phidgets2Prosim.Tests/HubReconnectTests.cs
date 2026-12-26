@@ -280,11 +280,11 @@ namespace Phidgets2Prosim.Tests
         }
 
         [Fact]
-        public void The_service_reopens_nothing_for_an_empty_or_unknown_hub_list()
+        public async System.Threading.Tasks.Task The_service_reopens_nothing_for_an_empty_or_unknown_hub_list()
         {
             var service = new PhidgetsDeviceService(Sim.Connection);
-            Assert.Equal(0, service.ReopenMissing(new Arrivals(new int[0])).GetAwaiter().GetResult());
-            Assert.Equal(0, service.ReopenMissing(new Arrivals(new[] { 424242 }, new[] { (424243, 2) })).GetAwaiter().GetResult());
+            Assert.Equal(0, await service.ReopenMissing(new Arrivals(new int[0])));
+            Assert.Equal(0, await service.ReopenMissing(new Arrivals(new[] { 424242 }, new[] { (424243, 2) })));
         }
     }
 }

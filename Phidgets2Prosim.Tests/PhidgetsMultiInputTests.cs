@@ -93,7 +93,7 @@ namespace Phidgets2Prosim.Tests
             Flip(7, true);
 
             Assert.Equal("00", R.Get<string>(_multi, "allValues"));
-            Assert.Empty(Updates().Where(u => u.combo != "00"));
+            Assert.DoesNotContain(Updates(), u => u.combo != "00");
         }
 
         // No Close() test on purpose: PhidgetsMultiInputItem.Close() calls DigitalInput.Close() without checking IsOpen,

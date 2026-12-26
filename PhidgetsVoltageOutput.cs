@@ -103,8 +103,6 @@ namespace Phidgets2Prosim
         // Internals
         // ---------------------------
 
-        private double lastVoltage = 0;
-
         private double currentPosition = 0;   // used in single-channel mode (volts)
         private double targetPosition = 0;    // used in single-channel mode (volts)
 

@@ -1,5 +1,4 @@
 ﻿using Phidget22;
-using Phidget22;
 using ProSimSDK;
 using System;
 using System.Collections.Generic;
@@ -28,7 +27,6 @@ namespace Phidgets2Prosim
         double APOnClean;
         double targetFwdVelocity = 1.0;   // logical velocity magnitude (0..1)
         double targetBwdVelocity = 1.0;   // logical velocity magnitude (0..1)
-        double prevTrim = 0;
 
         bool isAPOn = false;
         double flaps = 0;
@@ -209,8 +207,6 @@ namespace Phidgets2Prosim
         {
             // txtCDU1.Text = dataRef.name;
             //var newTrim = Math.Round((double)dataRef.value, 2);
-            //Debug.WriteLine("trim changed  " + (prevTrim - newTrim).ToString());
-            //prevTrim = newTrim;
         }
 
         private async void UpdateVelocity()

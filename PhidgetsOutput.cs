@@ -213,7 +213,7 @@ namespace Phidgets2Prosim
                 // Hundreds of outputs come back with a hub: their re-attach is not logged one by one
                 RestoreOnAttach(digitalOutput, $"Output {ProsimDataRef} [{HubPort}] Ch:{Channel}", () => { ApplyFrequency(); RestoreDuty(); }, logReattach: false);
 
-                Open();
+                _ = Open();
 
                 // Set ProSim dataref
                 DataRef dataRef = new DataRef(prosimDataRef, 5, connection);
@@ -350,7 +350,7 @@ namespace Phidgets2Prosim
             _variableSubscription?.Dispose();
             digitalOutput.Close();
             }
-            catch (Exception ex)
+            catch (Exception)
             {
             SendInfoLog($"-> Detached/Closed {ProsimDataRef} to  [{HubPort}] Ch:{Channel}");
             }   

@@ -145,7 +145,7 @@ namespace Phidgets2Prosim
                 SendInfoLog($"--> Multi - {prosimDataRef} | channels {allValues} | val: {inputValue}");   // one line per change
 
             }
-            catch (System.Exception ex)
+            catch (System.Exception)
             {
                 //SendErrorLog("Error: Multi Input " + prosimDataRef + " - Value:" + inputValue);
                 //SendErrorLog(ex.ToString());
