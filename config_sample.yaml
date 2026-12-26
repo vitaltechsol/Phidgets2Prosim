@@ -1057,6 +1057,12 @@ PhidgetsOutputInstances:
     Channel: 15
     ProsimDataRef: I_OH_LEDEVICES_FULLEXT_SLAT8
 
+  # Set to Variable (a name, no ProsimDataRef): driven by the "Unlock" link below
+  - Serial: 741087
+    HubPort: 0
+    Channel: 15
+    UserVariable: Door Unlock Solenoid
+
 PhidgetsGateInstances:
   - Serial: 668066
     HubPort: 4
@@ -1888,6 +1894,12 @@ PhidgetsInputInstances:
     InputValue: 0
     OffInputValue: 1
 
+  # Set to Variable (a name, no ProsimDataRef): read by the "Unlock" link below
+  - Serial: 618534
+    HubPort: 1
+    Channel: 7
+    UserVariable: Door Unlock Switch
+
 PhidgetsMultiInputInstances:
   - Serial: 668015
     HubPort: 0
@@ -2438,11 +2450,11 @@ PhidgetsDCMotorInstances:
       SetpointSlewPerTick: 0.012 
         
 PhidgetsLinkInstances:
-  - Serial: 618534
-    HubPort: 1
-    Channel: 7
-    Name: Unlock
-    SourceType: DigitalInput
-    OutSerial: 741087
-    OutHubPort: 0
-    OutChannel: 15
+  # Drives one or more Outputs (or Voltage Outs) straight from an Input (or Voltage In), with no ProSim. The ends are
+  # picked by their UserVariable: the Input / Outputs must be set to Variable (a name and no ProsimDataRef). Every
+  # setting (wiring, curve, on/off values, invert, PWM frequency) is on those entries. An Input or Output can belong
+  # to one link only.
+  - Name: Unlock
+    Input: Door Unlock Switch
+    Outputs:
+      - Door Unlock Solenoid

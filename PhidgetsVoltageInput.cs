@@ -31,6 +31,18 @@ namespace Phidgets2Prosim
     {
         private VoltageRatioInput voltageRatioInput = new VoltageRatioInput();
         private VoltageInput voltageInput = new VoltageInput();
+        public override System.Collections.Generic.IEnumerable<Phidget> GetChannels()
+        {
+            if (UseRange) yield return voltageInput; else yield return voltageRatioInput;
+        }
+
+        public override bool ReopenMissing(Func<int, int, bool> isBack)
+        {
+            Phidget channel = UseRange ? (Phidget)voltageInput : voltageRatioInput;
+            if (!isBack(Serial, HubPort) || !NeedsReopen(channel)) return false;
+            if (UseRange) OpenRange(); else Open();
+            return true;
+        }
 
         public string ProsimDataRefOnOff { get; set; } = "";
         public double[] InputPoints { get; set; }
@@ -54,6 +66,9 @@ namespace Phidgets2Prosim
         private double _scaledValue = 0.0;
         private bool _loggedBadPoints;
         private readonly DataRef _dataRef;
+
+        /// <summary>True once a reading came in (<see cref="ScaledValue"/> starts at 0 before that).</summary>
+        public bool HasValue { get; private set; }
 
         public double ScaledValue
         {
@@ -93,7 +108,21 @@ namespace Phidgets2Prosim
             MinChangeTriggerValue = minChangeDetection;
             DataInterval = dataInterval;
             UseRange = useRange;
-            _dataRef = new DataRef(ProsimDataRef, 200, Connection, true);
+            _dataRef = SharedRef(ProsimDataRef, 200, Connection);   // never disposed: see PhidgetDevice.SharedRef
+
+            // A device that comes back after losing power reports at its default rate and sensitivity
+            if (UseRange)
+                RestoreOnAttach(voltageInput, $"Voltage input {ProsimDataRef} [{HubPort}] Ch:{Channel}", () =>
+                {
+                    voltageInput.VoltageChangeTrigger = MinChangeTriggerValue;
+                    voltageInput.DataInterval = DataInterval;
+                });
+            else
+                RestoreOnAttach(voltageRatioInput, $"Voltage input {ProsimDataRef} [{HubPort}] Ch:{Channel}", () =>
+                {
+                    voltageRatioInput.VoltageRatioChangeTrigger = MinChangeTriggerValue;
+                    voltageRatioInput.DataInterval = DataInterval;
+                });
 
             if (UseRange)
             {
@@ -148,17 +177,23 @@ namespace Phidgets2Prosim
                 }
                 return;
             }
+            HasValue = true;
             ScaledValue = interpolated;
 
             var valueScaled = RoundUp ? Convert.ToInt32(Math.Round(interpolated, MidpointRounding.AwayFromZero)) : interpolated;
 
             if (ProsimDataRef != null && ProsimDataRef != "")
             {
+                // ProSim gets whole numbers: a reading that rounds to what it already has is not sent again (a lever
+                // reports up to 20 readings a second; most change only the decimals). Not logged per reading either: each
+                // log line is a disk write, and this runs on the Phidget event thread.
+                int toWrite = Convert.ToInt32(valueScaled);
+                if (toWrite == _lastWritten) return;
                 try
                 {
-                    SendInfoLog($"~~> [{HubPort}] Ch {Channel}: {value} | scaled: {valueScaled} | Ref: {ProsimDataRef} " +
-                        $"| Use Range: {UseRange}");
-                    _dataRef.value = Convert.ToInt32(valueScaled);
+                    ValueSent?.Invoke(toWrite);
+                    _dataRef.value = toWrite;
+                    _lastWritten = toWrite;
                 }
                 catch (Exception ex)
                 {
@@ -181,11 +216,10 @@ namespace Phidgets2Prosim
         // Turn switch on off after voltage changes have stopped
         private void debouncedSwitch(int state)
         {
-            DataRef dataRef = new DataRef(ProsimDataRefOnOff, 200, Connection, true);
             try
             {
                 SendInfoLog($"~~> [{HubPort}] Ch {Channel}: {state} || OnOffRef: {ProsimDataRefOnOff}");
-                dataRef.value = state;
+                WriteRef(ProsimDataRefOnOff, 200).value = state;   // one ref kept, not one per switch
             }
             catch (Exception ex)
             {
@@ -203,8 +237,26 @@ namespace Phidgets2Prosim
             if (UseRange) OpenRange(); else Open();
         }
 
+        /// <summary>
+        /// Closes the channel for good. Its ProSim refs are shared and stay registered (disposing one crashes the SDK: see
+        /// <see cref="PhidgetDevice.SharedRef"/>), so the next input on the same DataRef reuses them. Use <see cref="Close"/>
+        /// to release the channel for a while.
+        /// </summary>
+        public void Dispose()
+        {
+            Close();
+            ReleaseRefs();
+            try { debounceTimer?.Dispose(); } catch { }
+        }
+
+        private int? _lastWritten;   // the value ProSim last got (see UpdateValue)
+
+        /// <summary>Raised with each value about to be sent to <see cref="PhidgetDevice.ProsimDataRef"/> (for tests).</summary>
+        internal event Action<int> ValueSent;
+
         public void Close()
         {
+            ForgetGaveUp();   // closed on purpose (unload, editor preview): not re-opened when the hub comes back
             if (voltageRatioInput.IsOpen)
             {
                 voltageRatioInput.Close();

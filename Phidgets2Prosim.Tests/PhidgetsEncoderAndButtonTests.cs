@@ -133,6 +133,16 @@ namespace Phidgets2Prosim.Tests
             Assert.Equal(1, b.OffInputValue);
         }
 
+        [Theory]
+        [InlineData("S_GP", "system.switches.S_GP")]                     // short name: a switch
+        [InlineData(" S_GP ", "system.switches.S_GP")]
+        [InlineData("system.switches.S_GP", "system.switches.S_GP")]     // full name: used as is
+        [InlineData("system.gates.B_PAUSE", "system.gates.B_PAUSE")]
+        public void FullRef_prefixes_only_short_names(string configured, string expected)
+        {
+            Assert.Equal(expected, PhidgetsButton.FullRef(configured));
+        }
+
         [Fact]
         public void A_null_off_value_defaults_to_zero()
         {

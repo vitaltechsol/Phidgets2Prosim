@@ -23,7 +23,6 @@ namespace Phidgets2Prosim.Tests
             Assert.IsAssignableFrom<PhidgetDevice>(new PhidgetsDCMotorInst());
             Assert.IsAssignableFrom<PhidgetDevice>(new PhidgetsEncoderInst());
             Assert.IsAssignableFrom<PhidgetDevice>(new PhidgetsButtonInst());
-            Assert.IsAssignableFrom<PhidgetDevice>(new PhidgetsLinkInst());
             Assert.IsAssignableFrom<PhidgetDevice>(new CustomTrimWheelInst());
         }
 
@@ -207,18 +206,20 @@ namespace Phidgets2Prosim.Tests
         [Fact]
         public void Link_defaults()
         {
+            // A link only names its two ends; it is not a device of its own (no serial / port / channel to write)
             var l = new PhidgetsLinkInst();
-            Assert.Equal(LinkSourceType.VoltageInput, l.SourceType);
-            Assert.False(l.UseRange);
-            Assert.Equal(0.0, l.InputMin);
-            Assert.Equal(1.0, l.InputMax);
-            Assert.False(l.InvertInput);
-            Assert.Equal(1.0, l.CurvePower);
-            Assert.Equal(0.002, l.MinChangeTriggerValue);
-            Assert.Equal(50, l.DataInterval);
-            Assert.Equal(0.0, l.OutputMin);
-            Assert.Equal(1.0, l.OutputMax);
-            Assert.Null(l.Frequency);
+            Assert.Null(l.Name);
+            Assert.Null(l.Input);
+            Assert.Null(l.Outputs);
+            Assert.False(typeof(PhidgetDevice).IsAssignableFrom(typeof(PhidgetsLinkInst)));
+        }
+
+        [Fact]
+        public void The_new_link_related_fields_default_to_unset()
+        {
+            Assert.Null(new PhidgetsOutputInst().Frequency);
+            Assert.Null(new PhidgetsVoltageInputInst().UserVariable);
+            Assert.Null(new PhidgetsVoltageOutputInst().UserVariable);
         }
 
         [Fact]
@@ -226,7 +227,7 @@ namespace Phidgets2Prosim.Tests
         {
             Assert.Equal(0.0, new PhidgetsEncoderInst().ScaleFactor);
             var b = new PhidgetsButtonInst();
-            Assert.Equal(0, b.InputValue);
+            Assert.Equal(1, b.InputValue);      // a shortcut button sends 1 while held, 0 when released, unless set
             Assert.Equal(0, b.OffInputValue);
             Assert.Null(b.Name);
         }

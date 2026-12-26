@@ -61,6 +61,11 @@ PhidgetsInputInstances:
     OffInputValue: 1
     ProsimDataRef2: S_IN2
     UserVariable: V_IN
+    ApiCalls:
+      - Value: 2
+        Url: http://lights.local/on
+      - Value: 1
+        Url: http://lights.local/off
 
 PhidgetsMultiInputInstances:
   - Serial: 5
@@ -71,6 +76,8 @@ PhidgetsMultiInputInstances:
       ""01"": 2
       ""10"": 0
       ""00"": 1
+    ApiCalls:
+      ""11"": http://lights.local/both
 
 PhidgetsVoltageInputInstances:
   - Serial: 6
@@ -142,16 +149,11 @@ PhidgetsButtonInstances:
     OffInputValue: 1
 
 PhidgetsLinkInstances:
-  - Serial: 12
-    HubPort: 1
-    Channel: 7
-    Name: Unlock
-    SourceType: DigitalInput
-    OutSerial: 13
-    OutHubPort: 0
-    OutChannel: 15
-    OutputMax: 0.8
-    Frequency: 1000
+  - Name: Unlock
+    Input: DoorSwitch
+    Outputs:
+      - DoorLock
+      - Beacon
 
 UserVariableInstances:
   - Name: ParkingBrakeSwitch
@@ -207,11 +209,14 @@ CustomParkingBrakeInstance:
             Assert.Equal("AND", g.Operator);
             Assert.Equal(-1, g.Channel);
             Assert.Equal("Gear_warning", back.PhidgetsAudioInstances.Single().ProsimDataRef);
-            Assert.Equal("S_IN2", back.PhidgetsInputInstances.Single().ProsimDataRef2);
+            var inp = back.PhidgetsInputInstances.Single();
+            Assert.Equal("S_IN2", inp.ProsimDataRef2);
+            Assert.Equal(new[] { (2, "http://lights.local/on"), (1, "http://lights.local/off") }, inp.ApiCalls.Select(c => (c.Value, c.Url)));
             var mi = back.PhidgetsMultiInputInstances.Single();
             Assert.Equal(new[] { 14, 15 }, mi.Channels);
             Assert.Equal(2, mi.Mappings["01"]);
             Assert.Equal(1, mi.Mappings["00"]);
+            Assert.Equal("http://lights.local/both", mi.ApiCalls["11"]);
             var vi = back.PhidgetsVoltageInputInstances.Single();
             Assert.Equal(InterpolationMode.Spline, vi.InterpolationMode);
             Assert.True(vi.UseRange);
@@ -228,13 +233,30 @@ CustomParkingBrakeInstance:
             Assert.Equal(0.6, dc.Options.Kp);
             Assert.Equal(2, back.PhidgetsButtonInstances.Single().InputValue);
             var link = back.PhidgetsLinkInstances.Single();
-            Assert.Equal(LinkSourceType.DigitalInput, link.SourceType);
-            Assert.Equal(1000.0, link.Frequency);
+            Assert.Equal("DoorSwitch", link.Input);
+            Assert.Equal(new[] { "DoorLock", "Beacon" }, link.Outputs);
             Assert.Equal("ParkingBrakeSwitch", back.UserVariableInstances.Single().Name);
             var tw = back.CustomTrimWheelInstance;
             Assert.Equal(new[] { 0.0, 1.0 }, tw.Range);
             Assert.Equal(0.15, tw.Encoder.ScaleFactor);
             Assert.Equal(650, back.CustomParkingBrakeInstance.ToeBrakeThreshold);
+        }
+
+        [Fact]
+        public void An_input_API_call_for_value_0_still_writes_its_value()
+        {
+            var cfg = new Config
+            {
+                PhidgetsInputInstances = new List<PhidgetsInputInst>
+                {
+                    new PhidgetsInputInst { Serial = 1, ProsimDataRef = "S_X", ApiCalls = new List<ApiCallInst> { new ApiCallInst { Value = 0, Url = "http://h/off" } } },
+                },
+            };
+
+            var text = ConfigYaml.FullDocument(cfg);
+
+            Assert.Contains("Value: 0", text);
+            Assert.Equal(0, Yaml.Parse(text).PhidgetsInputInstances.Single().ApiCalls.Single().Value);
         }
 
         [Fact]
@@ -284,8 +306,8 @@ CustomParkingBrakeInstance:
         public void Enums_are_written_by_name()
         {
             var tree = (Dictionary<string, object>)ConfigYaml.ToTree(
-                new PhidgetsLinkInst { Name = "L", SourceType = LinkSourceType.DigitalInput }, true);
-            Assert.Equal("DigitalInput", tree["SourceType"]);
+                new PhidgetsVoltageInputInst { InterpolationMode = InterpolationMode.Spline }, true);
+            Assert.Equal("Spline", tree["InterpolationMode"]);
         }
 
         [Fact]
@@ -489,7 +511,7 @@ CustomParkingBrakeInstance:
             edited.PhidgetsBLDCMotorInstances[0].Offset = 9;
             edited.PhidgetsDCMotorInstances[0].Acceleration = 60;
             edited.PhidgetsButtonInstances[0].OffInputValue = 0;
-            edited.PhidgetsLinkInstances[0].OutputMax = 0.5;
+            edited.PhidgetsLinkInstances[0].Outputs.Add("OtherLock");
             edited.PhidgetsHubsInstances.Add(new PhidgetsHubInst { Name = "hub-b", Serial = 200 });
 
             Assert.True(ConfigYaml.TrySplice(text0, orig, edited, out var text));

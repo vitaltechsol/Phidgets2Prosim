@@ -46,9 +46,9 @@ namespace Phidgets2Prosim
             ScrollBars = ScrollBars.Vertical;
             ShowCellToolTips = true;
 
-            AddColumn("Hub", 58, false);
-            AddColumn("Pt", 24, false);       // "Port", abbreviated; values are 0-5 or "USB"
-            AddColumn("Ch", 16, false);
+            AddColumn("Hub", 54, false);
+            AddColumn("Port", 16, false);       // "Port", abbreviated; values are 0-5 or "USB"
+            AddColumn("Channel", 24, false);
             AddColumn("DataRef", 0, true);
 
             // Tight padding for the short columns (the theme's default is 6px on the left)
@@ -131,6 +131,41 @@ namespace Phidgets2Prosim
             _items.Insert(at, item);
             Rows.Insert(at, cells[0], cells[1], cells[2], cells[3]);
             Rows[at].Cells[ColRef].ToolTipText = cells[3];   // long DataRefs are cut off in the narrow column
+            StyleRow(at);
+        }
+
+        // ── Rows whose device is not detected ─────────────────────────────────────
+
+        private Func<DeviceListItem, bool> _isFailed;
+
+        private static readonly DataGridViewCellStyle FailedStyle = new DataGridViewCellStyle
+        {
+            BackColor = Theme.Hex(0xFEE2E2),
+            ForeColor = Theme.Danger,
+            SelectionBackColor = Theme.Hex(0xFECACA),
+            SelectionForeColor = Theme.DangerDark,
+        };
+
+        /// <summary>
+        /// Shows in red the rows for which <paramref name="isFailed"/> is true (their device is not detected), the others
+        /// normally. Cheap to call every second: only rows whose state changed are restyled. Kept for rows added later.
+        /// </summary>
+        public void ShowFailed(Func<DeviceListItem, bool> isFailed)
+        {
+            _isFailed = isFailed;
+            for (int i = 0; i < _items.Count && i < Rows.Count; i++) StyleRow(i);
+        }
+
+        private void StyleRow(int i)
+        {
+            bool failed = false;
+            try { failed = _isFailed != null && _isFailed(_items[i]); } catch { }
+            var row = Rows[i];
+            if (row.Tag is bool was && was == failed) return;
+            row.Tag = failed;
+            row.DefaultCellStyle = failed ? FailedStyle : new DataGridViewCellStyle();   // empty: back to the grid's style
+            string dataRef = CellsOf(_items[i])[ColRef];
+            row.Cells[ColRef].ToolTipText = failed ? dataRef + "\nNot detected: see the Dashboard for its hub." : dataRef;
         }
 
         private void AddColumn(string header, int width, bool fill)

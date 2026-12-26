@@ -57,6 +57,11 @@ PhidgetsOutputInstances:
   - Serial: 1002
     HubPort: 1
     Channel: 5
+  - Serial: 1008
+    HubPort: 0
+    Channel: 15
+    UserVariable: SVC_LINK_OUT
+    Frequency: 500
 
 PhidgetsAudioInstances:
   - Serial: 1003
@@ -115,14 +120,9 @@ PhidgetsButtonInstances:
   - Name: No Ref
 
 PhidgetsLinkInstances:
-  - Serial: 1007
-    HubPort: 1
-    Channel: 7
-    Name: Unlock
-    SourceType: DigitalInput
-    OutSerial: 1008
-    OutHubPort: 0
-    OutChannel: 15
+  - Name: Unlock
+    Input: SVC_LINK_IN
+    Outputs: [SVC_LINK_OUT]
 
 PhidgetsBLDCMotorInstances:
   - Serial: 1009
@@ -198,6 +198,10 @@ PhidgetsInputInstances:
   - Serial: 1012
     HubPort: 0
     Channel: 14
+  - Serial: 1007
+    HubPort: 1
+    Channel: 7
+    UserVariable: SVC_LINK_IN
 
 PhidgetsMultiInputInstances:
   - Serial: 1013
@@ -246,6 +250,11 @@ PhidgetsVoltageInputInstances:
             Service = new PhidgetsDeviceService(Sim.Connection);
             Log = new LogCapture(Service);
             Sim.Detached(() => Service.LoadOutputDevices(Config));   // see Sim.Detached: async void Open() retry loops
+            Sim.Detached(() =>
+            {
+                Service.StartMotors();                                // motors open last, in the background; their failures are asserted
+                Service.WhenMotorsOpened().Wait();
+            });
             Sim.Detached(() => Service.LoadInputDevices(Config));
         }
 
@@ -482,8 +491,17 @@ PhidgetsVoltageInputInstances:
         {
             var l = Assert.Single(S.Links);
             Assert.Equal("1007:1:7", l.InputKey);
-            Assert.Equal("1008:0:15", l.OutputKey);
+            Assert.Equal(new[] { "1008:0:15" }, l.OutputKeys);
             Assert.True(l.IsRunning || Log.Any("Error starting link"), "link neither started nor reported a failure");
+        }
+
+        [Fact]
+        public void The_input_and_output_a_link_names_are_not_opened_on_their_own()
+        {
+            Assert.Null(S.Outputs[3]);   // SVC_LINK_OUT
+            Assert.Null(S.Inputs[2]);    // SVC_LINK_IN
+            Assert.NotNull(S.Outputs[2]);
+            Assert.NotNull(S.Inputs[1]);
         }
 
         // â”€â”€ Motors / custom devices â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
@@ -705,6 +723,45 @@ PhidgetsInputInstances:
 ";
 
         [Fact]
+        [Trait("Category", "Regression")]
+        public void Motors_are_opened_last_and_do_not_hold_up_loading()
+        {
+            // A motor that does not answer stalls the Phidget22 library (~10 s per attempt) and every other channel's open
+            // with it. Motors are therefore only created by the load, read as "opening" while queued, and open when
+            // StartMotors is called (after the other devices), in the background.
+            var sw = System.Diagnostics.Stopwatch.StartNew();
+            LoadOut(Cfg(@"
+PhidgetsBLDCMotorInstances:
+  - Serial: 2101
+    HubPort: 0
+    RefTurnOn: system.gates.B_ON
+    RefCurrentPos: system.analog.A_POS
+    RefTargetPos: system.gauge.G_POS
+    Options:
+      MaxVelocity: 0.6
+PhidgetsDCMotorInstances:
+  - Serial: 2102
+    HubPort: 1
+    RefTargetPos: system.gauge.G_TRIM
+"));
+            long loadMs = sw.ElapsedMilliseconds;
+
+            Assert.True(loadMs < 3000, $"loading two missing motors took {loadMs} ms");
+            Assert.True(PhidgetDevice.IsOpening(_s.BLDCMotors[0]));      // queued
+            Assert.True(PhidgetDevice.IsOpening(_s.DCMotors[0]));
+            Assert.DoesNotContain(_log.Errors, e => e.Contains("2101") || e.Contains("2102"));   // nothing opened yet
+
+            Assert.Equal(2, Sim.Detached(() => _s.StartMotors()));
+            Assert.Equal(0, Sim.Detached(() => _s.StartMotors()));       // only once
+            Assert.True(PhidgetDevice.IsOpening(_s.BLDCMotors[0]));      // opening
+            Sim.Detached(() => _s.WhenMotorsOpened().Wait());
+            Assert.False(PhidgetDevice.IsOpening(_s.BLDCMotors[0]));
+            Assert.False(PhidgetDevice.IsOpening(_s.DCMotors[0]));
+            Assert.Contains(_log.Errors, e => e.Contains("BLDC motor 2101 port 0 failed to start"));
+            Assert.Contains(_log.Errors, e => e.Contains("Open Fail for DC Motor 2102"));
+        }
+
+        [Fact]
         public void A_null_or_empty_config_loads_nothing_and_does_not_throw()
         {
             LoadOut(new Config());
@@ -812,16 +869,7 @@ PhidgetsVoltageInputInstances:
         [Fact]
         public void ReloadCategory_Links_replaces_the_running_links()
         {
-            var yaml = @"
-PhidgetsLinkInstances:
-  - Serial: 2003
-    HubPort: 0
-    Channel: 1
-    SourceType: DigitalInput
-    OutSerial: 2004
-    OutHubPort: 0
-    OutChannel: 2
-";
+            var yaml = LinkedPair;
             LoadOut(Cfg(yaml));
             Assert.Single(_s.Links);
             var first = _s.Links[0];
@@ -837,15 +885,7 @@ PhidgetsLinkInstances:
         [Fact]
         public void UnloadLinks_stops_and_clears_links()
         {
-            LoadOut(Cfg(@"
-PhidgetsLinkInstances:
-  - Serial: 2003
-    HubPort: 0
-    Channel: 1
-    OutSerial: 2004
-    OutHubPort: 0
-    OutChannel: 2
-"));
+            LoadOut(Cfg(LinkedPair));
             var link = _s.Links.Single();
             System.Threading.Thread.Sleep(500);            // let the link's opens settle; Stop() racing their start can block
 
@@ -853,6 +893,134 @@ PhidgetsLinkInstances:
 
             Assert.Empty(_s.Links);
             Assert.False(link.IsRunning);
+        }
+
+        // An input and an output set to Variable, and a link between them
+        private const string LinkedPair = @"
+PhidgetsInputInstances:
+  - Serial: 2003
+    HubPort: 0
+    Channel: 1
+    UserVariable: Door Switch
+PhidgetsOutputInstances:
+  - Serial: 2004
+    HubPort: 0
+    Channel: 2
+    UserVariable: Door Lock
+PhidgetsLinkInstances:
+  - Name: Unlock
+    Input: Door Switch
+    Outputs: [Door Lock]
+";
+
+        [Fact]
+        public void A_link_whose_names_match_nothing_is_kept_and_reports_what_is_missing()
+        {
+            LoadOut(Cfg(@"
+PhidgetsLinkInstances:
+  - Name: Old style
+    Input: Nope
+"));
+            var link = Assert.Single(_s.Links);
+            Assert.False(link.IsRunning);
+            System.Threading.SpinWait.SpinUntil(() => link.LastError != null, 2000);
+            Assert.Contains("Nope", link.LastError);
+            Assert.Equal("", link.InputKey);
+        }
+
+        [Fact]
+        public void A_link_drives_every_output_it_names_and_a_channel_another_link_has_is_not_opened_twice()
+        {
+            LoadOut(Cfg(@"
+PhidgetsInputInstances:
+  - Serial: 2006
+    HubPort: 0
+    Channel: 1
+    UserVariable: Sw
+PhidgetsOutputInstances:
+  - Serial: 2007
+    HubPort: 0
+    Channel: 2
+    UserVariable: Lamp A
+  - Serial: 2007
+    HubPort: 0
+    Channel: 3
+    UserVariable: Lamp B
+PhidgetsLinkInstances:
+  - Name: Both
+    Input: Sw
+    Outputs: [Lamp A, Lamp B]
+  - Name: Again
+    Input: Sw
+    Outputs: [Lamp B]
+  - Name: Shared
+    Input: Other
+    Outputs: [Lamp A]
+"));
+            Assert.Equal(3, _s.Links.Count);
+            Assert.Equal(new[] { "2007:0:2", "2007:0:3" }, _s.Links[0].OutputKeys);
+            Assert.Null(_s.Outputs[0]);                    // both outputs are the link's, not opened on their own
+            Assert.Null(_s.Outputs[1]);
+
+            Assert.False(_s.Links[1].IsRunning);           // the same input again: not started
+            Assert.Contains(_log.Errors, e => e.Contains("Link Again") && e.Contains("already read by link Both"));
+            Assert.Empty(_s.Links[2].OutputKeys);          // Lamp A stays with the first link
+            Assert.Contains(_log.Errors, e => e.Contains("Link Shared") && e.Contains("already driven by link Both"));
+        }
+
+        [Fact]
+        public void Reloading_the_links_closes_a_running_output_that_a_link_now_owns()
+        {
+            var outputOnly = @"
+PhidgetsOutputInstances:
+  - Serial: 2004
+    HubPort: 0
+    Channel: 2
+    UserVariable: Door Lock
+";
+            LoadOut(Cfg(outputOnly));
+            Assert.NotNull(_s.Outputs[0]);                 // named but not linked: it follows its variable on its own
+            System.Threading.Thread.Sleep(500);
+
+            Assert.True(Reload("Links", Cfg(LinkedPair), inputsLoaded: false));
+
+            Assert.Null(_s.Outputs[0]);
+            Assert.Equal(new[] { "2004:0:2" }, _s.Links.Single().OutputKeys);
+        }
+
+        [Fact]
+        public void Variable_mode_voltage_entries_are_only_opened_by_a_link()
+        {
+            LoadOut(Cfg(@"
+PhidgetsVoltageOutputInstances:
+  - Serial: 2005
+    HubPort: 1
+    UserVariable: Gauge
+  - Serial: 2005
+    HubPort: 2
+    ProsimDataRef: G_REAL
+"));
+            Assert.Null(_s.VoltageOutputs[0]);
+            Assert.NotNull(_s.VoltageOutputs[1]);
+        }
+
+        [Fact]
+        public void An_output_gets_its_pwm_frequency_from_the_config()
+        {
+            LoadOut(Cfg(@"
+PhidgetsOutputInstances:
+  - Serial: 2006
+    HubPort: 0
+    Channel: 1
+    ProsimDataRef: I_LAMP
+    Frequency: 250
+  - Serial: 2006
+    HubPort: 0
+    Channel: 2
+    ProsimDataRef: I_LAMP2
+"));
+            Assert.Equal(250.0, _s.Outputs[0].Frequency);
+            Assert.Null(_s.Outputs[1].Frequency);
         }
 
         [Fact]

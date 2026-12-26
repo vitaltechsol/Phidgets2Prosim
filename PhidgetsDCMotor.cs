@@ -25,6 +25,14 @@ namespace Phidgets2Prosim
 
         private readonly DCMotor _motor = new DCMotor();
 
+        // The motor, plus the position-feedback voltage input when one is configured
+        public override System.Collections.Generic.IEnumerable<Phidget> GetChannels()
+        {
+            yield return _motor;
+            if (VoltageInput != null)
+                foreach (var ch in VoltageInput.GetChannels()) yield return ch;
+        }
+
         public PhidgetsDCMotor(
             int deviceSerialNumber,
             int hubPort,
@@ -37,6 +45,9 @@ namespace Phidgets2Prosim
             HubPort = hubPort;
             Channel = 0; // default DC motor channel
             TargetBrakingStrength = 1;
+            // A controller that comes back after losing power has default acceleration, current limit and braking. It is
+            // left stopped: the next target from ProSim moves it again (a remembered velocity could run it unattended).
+            RestoreOnAttach(_motor, $"DC motor {Serial} [{HubPort}]", ConfigureMotor);
         }
 
         public override async Task InitializeAsync()
@@ -45,7 +56,10 @@ namespace Phidgets2Prosim
             {
                 await base.InitializeAsync();
 
-                OpenMotor();
+                // Open(5000) blocks until the motor attaches or times out: run it on a pool thread so the caller is not
+                // held up by a motor that does not answer
+                PrepareMotor();
+                await OpenInBackground(_motor, 5000, ConfigureMotor);
 
                 SendInfoLog($"DCMotor Connected: serial={Serial} hub={HubPort} ch={Channel} accel={Acceleration}");
             }
@@ -56,7 +70,40 @@ namespace Phidgets2Prosim
             }
         }
 
+        public override bool ReopenMissing(Func<int, int, bool> isBack)
+        {
+            bool any = VoltageInput?.ReopenMissing(isBack) ?? false;
+            if (isBack(Serial, HubPort) && NeedsReopen(_motor)) { _ = ReopenMotorAsync(); any = true; }
+            return any;
+        }
+
+        // Only the channel: InitializeAsync would subscribe to the voltage input a second time
+        private async Task ReopenMotorAsync()
+        {
+            try
+            {
+                PrepareMotor();
+                await OpenInBackground(_motor, 5000, ConfigureMotor);
+                SendInfoLog($"DCMotor reconnected: serial={Serial} hub={HubPort} ch={Channel}");
+            }
+            catch (Exception ex)
+            {
+                SendErrorLog($"Open Fail for DC Motor {Serial}: {HubPort} ch={Channel}: {ex.Message}");
+            }
+        }
+
+        /// <summary>Shows the motor as "opening" on the dashboard until <see cref="InitializeAsync"/> runs.</summary>
+        public void MarkQueued() => SetQueued(_motor);
+
         private void OpenMotor()
+        {
+            PrepareMotor();
+            _motor.Open(5000);
+            ConfigureMotor();
+        }
+
+        // Addressing; set before opening
+        private void PrepareMotor()
         {
             _motor.HubPort = HubPort;
             _motor.Channel = Channel;
@@ -66,16 +113,45 @@ namespace Phidgets2Prosim
                 _motor.IsRemote = true;
             }
             _motor.DeviceSerialNumber = Serial;
-            _motor.Open(5000);
+        }
+
+        // Hardware settings; applied once attached
+        private void ConfigureMotor()
+        {
             if (Acceleration <= 0) Acceleration = 50;
             _motor.Acceleration = Acceleration;
             _motor.CurrentLimit = (CurrentLimit > 0) ? CurrentLimit : 4;
             _motor.TargetBrakingStrength = TargetBrakingStrength;
         }
 
+        /// <summary>The controller's limits from Phidget22, or null while it is not attached.</summary>
+        public MotorLimits ReadLimits() => MotorLimits.Read(_motor);
+
+        /// <summary>True while the motor channel is attached.</summary>
+        public bool MotorAttached => IsAttached(_motor);
+
+        /// <summary>Sets the acceleration (kept within what the controller accepts); also re-applied when it re-attaches.</summary>
+        public void SetAcceleration(double acceleration)
+        {
+            Acceleration = acceleration;
+            if (!IsAttached(_motor)) return;
+            try { _motor.Acceleration = Math.Max(_motor.MinAcceleration, Math.Min(_motor.MaxAcceleration, acceleration)); }
+            catch (Exception ex) { SendErrorLog($"DC motor {Serial} port {HubPort}: could not set the acceleration: {ex.Message}"); }
+        }
+
+        /// <summary>Sets the current limit in amps (kept within what the controller accepts).</summary>
+        public void SetCurrentLimit(double amps)
+        {
+            CurrentLimit = amps;
+            if (!IsAttached(_motor)) return;
+            try { _motor.CurrentLimit = Math.Max(_motor.MinCurrentLimit, Math.Min(_motor.MaxCurrentLimit, amps)); }
+            catch (Exception ex) { SendErrorLog($"DC motor {Serial} port {HubPort}: could not set the current limit: {ex.Message}"); }
+        }
+
         /// <summary>Stops and closes the channel so another handle (e.g. the editor test) can open it.</summary>
         public void Disconnect()
         {
+            ForgetGaveUp(_motor);   // released on purpose: not re-opened when the hub comes back
             try { if (_motor.Attached) _motor.TargetVelocity = 0; } catch { }
             try { _motor.Close(); } catch (Exception ex) { SendErrorLog("DC motor disconnect: " + ex.Message); }
             CurrentVelocity = 0;

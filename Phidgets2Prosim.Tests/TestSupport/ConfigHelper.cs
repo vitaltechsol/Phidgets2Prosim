@@ -10,13 +10,22 @@ namespace Phidgets2Prosim.Tests
         public static Config Parse(string yaml) =>
             new DeserializerBuilder().IgnoreUnmatchedProperties().Build().Deserialize<Config>(yaml);
 
-        /// <summary>Path of a file in the app's repository folder (found by walking up to Phidgets2Prosim.csproj).</summary>
-        public static string RepoFile(string name)
+        /// <summary>
+        /// Path of a file in the app's repository folder: found by walking up to Phidgets2Prosim.csproj from the test output
+        /// folder, or else from this source file (when the tests are built to a folder outside the repository).
+        /// </summary>
+        public static string RepoFile(string name) => Path.Combine(RepoRoot(), name);
+
+        private static string RepoRoot([System.Runtime.CompilerServices.CallerFilePath] string sourceFile = "")
         {
-            var dir = new DirectoryInfo(AppDomain.CurrentDomain.BaseDirectory);
-            while (dir != null && !File.Exists(Path.Combine(dir.FullName, "Phidgets2Prosim.csproj"))) dir = dir.Parent;
-            if (dir == null) throw new FileNotFoundException("Could not locate the repository root from " + AppDomain.CurrentDomain.BaseDirectory);
-            return Path.Combine(dir.FullName, name);
+            foreach (var start in new[] { AppDomain.CurrentDomain.BaseDirectory, Path.GetDirectoryName(sourceFile) })
+            {
+                if (string.IsNullOrEmpty(start)) continue;
+                var dir = new DirectoryInfo(start);
+                while (dir != null && !File.Exists(Path.Combine(dir.FullName, "Phidgets2Prosim.csproj"))) dir = dir.Parent;
+                if (dir != null) return dir.FullName;
+            }
+            throw new FileNotFoundException("Could not locate the repository root from " + AppDomain.CurrentDomain.BaseDirectory);
         }
     }
 

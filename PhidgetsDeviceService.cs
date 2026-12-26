@@ -48,6 +48,70 @@ namespace Phidgets2Prosim
 
         private readonly ProSimConnect _connection;
 
+        // ── Startup status (read by the dashboard) ───────────────────────────────
+        // Per category: one entry per configured mapping, holding the runtime object it created (or nothing when it failed).
+        // A category that is absent has not been loaded (inputs before ProSim connects).
+        private readonly object _statusLock = new object();
+        private readonly Dictionary<string, List<StatusEntry>> _status = new Dictionary<string, List<StatusEntry>>();
+
+        private void BeginStatus(string category)
+        {
+            lock (_statusLock) _status[category] = new List<StatusEntry>();
+        }
+
+        private void EndStatus(string category)
+        {
+            lock (_statusLock) _status.Remove(category);
+        }
+
+        // The usual case: one device on one hub, attached when every channel it opened is attached
+        private StatusEntry Track(string category, string name, int serial, int hubPort, int? channel, PhidgetDevice runtime)
+            => Track(category, name, hubPort, channel, Part(serial, hubPort, () => runtime));
+
+        // A part whose runtime object may not exist yet (read each time it is checked)
+        private static StatusPart Part(int serial, int hubPort, Func<PhidgetDevice> runtime)
+            => new StatusPart(serial, hubPort, () => PhidgetDevice.IsAttached(runtime()), () => PhidgetDevice.IsOpening(runtime()));
+
+        private StatusEntry Track(string category, string name, int hubPort, int? channel, params StatusPart[] parts)
+        {
+            var entry = new StatusEntry { Category = category, Name = name, HubPort = hubPort, Channel = channel, LoadedAt = DateTime.Now };
+            entry.Parts.AddRange(parts);
+            lock (_statusLock)
+            {
+                if (!_status.TryGetValue(category, out var list)) _status[category] = list = new List<StatusEntry>();
+                list.Add(entry);
+            }
+            return entry;
+        }
+
+        // The device arrays have a fixed size: a config with more entries must not throw here (the load already reported it)
+        private static T At<T>(T[] array, int i) where T : class => i >= 0 && i < array.Length ? array[i] : null;
+
+        /// <summary>
+        /// Every mapping of the loaded categories, for the dashboard. Input categories that are not open yet (they wait for
+        /// ProSim) are listed from <paramref name="cfg"/> as not started.
+        /// </summary>
+        public List<StatusEntry> GetStatusEntries(Config cfg)
+        {
+            lock (_statusLock)
+            {
+                var entries = _status.Values.SelectMany(l => l).ToList();
+                // The planned ones are built once per config (this runs every second while ProSim is not connected)
+                if (!ReferenceEquals(cfg, _plannedFor)) { _planned.Clear(); _plannedFor = cfg; }
+                foreach (var cat in DeviceCategories.All)
+                    if (DeviceCategories.NeedsProSim(cat) && !_status.ContainsKey(cat))
+                    {
+                        if (!_planned.TryGetValue(cat, out var planned))
+                            _planned[cat] = planned = StatusEntry.PlannedFromConfig(cfg, cat).ToList();
+                        entries.AddRange(planned);
+                    }
+                return entries;
+            }
+        }
+
+        private Config _plannedFor;
+        private readonly Dictionary<string, List<StatusEntry>> _planned = new Dictionary<string, List<StatusEntry>>();
+
         // ── Constructor ──────────────────────────────────────────────────────────
 
         public PhidgetsDeviceService(ProSimConnect connection)
@@ -69,6 +133,7 @@ namespace Phidgets2Prosim
                     DefaultDimValue = config.GeneralConfig.OutputDefaultDimValue;
             }
 
+            lock (_motorOpens) { _motorOpens.Clear(); _queuedMotorOpens.Clear(); }
             LoadGates(config);
             LoadOutputs(config);
             LoadAudioOutputs(config);
@@ -95,10 +160,12 @@ namespace Phidgets2Prosim
 
         public void UnloadInputDevices()
         {
-            PhidgetDevice.CancelPendingOpens();
-            for (int i = 0; i < Inputs.Length;        i++) { Inputs[i]?.Close();        Inputs[i] = null; }
-            for (int i = 0; i < MultiInputs.Length;   i++) { MultiInputs[i]?.Close();   MultiInputs[i] = null; }
-            for (int i = 0; i < VoltageInputs.Length; i++) { VoltageInputs[i]?.Close(); VoltageInputs[i] = null; }
+            lock (_reloadLock)   // not while ReopenMissing is going through them
+            {
+                UnloadInputs();
+                UnloadMultiInputs();
+                UnloadVoltageInputs();
+            }
         }
 
         // Links do not use ProSim, so they are loaded at startup and released on exit
@@ -106,11 +173,12 @@ namespace Phidgets2Prosim
         {
             foreach (var l in Links) l.Stop();
             Links.Clear();
+            EndStatus(DeviceCategories.Links);
         }
 
-        private void UnloadInputs()      { PhidgetDevice.CancelPendingOpens(); for (int i = 0; i < Inputs.Length; i++)        { Inputs[i]?.Close();        Inputs[i] = null; } }
-        private void UnloadMultiInputs() { PhidgetDevice.CancelPendingOpens(); for (int i = 0; i < MultiInputs.Length; i++)   { MultiInputs[i]?.Close();   MultiInputs[i] = null; } }
-        private void UnloadVoltageInputs() { PhidgetDevice.CancelPendingOpens(); for (int i = 0; i < VoltageInputs.Length; i++) { VoltageInputs[i]?.Close(); VoltageInputs[i] = null; } }
+        private void UnloadInputs()      { PhidgetDevice.CancelPendingOpens(); for (int i = 0; i < Inputs.Length; i++)        { Inputs[i]?.Close();        Inputs[i] = null; } EndStatus(DeviceCategories.Inputs); }
+        private void UnloadMultiInputs() { PhidgetDevice.CancelPendingOpens(); for (int i = 0; i < MultiInputs.Length; i++)   { MultiInputs[i]?.Close();   MultiInputs[i] = null; } EndStatus(DeviceCategories.MultiInput); }
+        private void UnloadVoltageInputs() { PhidgetDevice.CancelPendingOpens(); for (int i = 0; i < VoltageInputs.Length; i++) { VoltageInputs[i]?.Dispose(); VoltageInputs[i] = null; } EndStatus(DeviceCategories.VoltageIn); }
 
         private readonly object _reloadLock = new object();
 
@@ -124,48 +192,136 @@ namespace Phidgets2Prosim
         {
             lock (_reloadLock)
             {
+                // Links own the entries they name, so a change to a link, or to an entry a link may name, reloads the links
                 switch (category)
                 {
                     case "Links":
-                        UnloadLinks();
-                        LoadLinks(cfg);
+                        // the Inputs are reopened only when the switches the links take over changed (a named Voltage In
+                        // only ever runs through a link, so it never needs it)
+                        bool inputsChanged = inputsLoaded && !_linkInputKeys.SetEquals(LinkInputKeys(cfg));
+                        Relink(cfg, inputsChanged ? () => { UnloadInputs(); LoadInputs(cfg); } : (Action)null);
                         return true;
                     case "Inputs":
-                        if (inputsLoaded) { UnloadInputs(); LoadInputs(cfg); }
+                        Relink(cfg, inputsLoaded ? () => { UnloadInputs(); LoadInputs(cfg); } : (Action)null);
+                        return true;
+                    case "Voltage In":
+                        Relink(cfg, inputsLoaded ? () => { UnloadVoltageInputs(); LoadVoltageInputs(cfg); } : (Action)null);
                         return true;
                     case "Multi-Input":
                         if (inputsLoaded) { UnloadMultiInputs(); LoadMultiInputs(cfg); }
                         return true;
-                    case "Voltage In":
-                        if (inputsLoaded) { UnloadVoltageInputs(); LoadVoltageInputs(cfg); }
-                        return true;
+                    case "Outputs":
+                    case "Voltage Out":
+                        Relink(cfg, null);
+                        return false;   // the outputs themselves need a restart; links that use them pick up the change now
                     default:
                         return false;
                 }
             }
         }
 
+        // Stops the links (freeing their channels), applies `reload`, then starts them again on what they now own
+        private void Relink(Config cfg, Action reload)
+        {
+            UnloadLinks();
+            reload?.Invoke();
+            ReleaseOutputsOwnedByLinks(cfg);
+            LoadLinks(cfg);
+        }
+
+        // The switches (Inputs) the loaded links took over, by channel
+        private HashSet<string> _linkInputKeys = new HashSet<string>();
+
+        private static HashSet<string> LinkInputKeys(Config cfg)
+            => new HashSet<string>(LinkNames.Owned(cfg).OfType<PhidgetsInputInst>().Select(i => LinkNames.KeyOf(i)));
+
         // ── Private load helpers ─────────────────────────────────────────────────
 
+        // Links pick their input and output by variable name; the entries they pick are opened by the link, not on their own
         private void LoadLinks(Config config)
         {
+            BeginStatus(DeviceCategories.Links);
+            _linkInputKeys = LinkInputKeys(config);
             if (config?.PhidgetsLinkInstances == null) return;
+            // A channel can be opened once: an input or output an earlier link already uses is not opened again
+            var usedBy = new Dictionary<object, string>();
             foreach (var inst in config.PhidgetsLinkInstances)
             {
+                if (inst == null) continue;
+                string title = LinkNames.TitleOf(inst);
+                var input = LinkNames.FindInput(config, inst.Input);
+                var names = LinkNames.OutputNames(inst);
+                var outputs = names.Select(n => LinkNames.FindOutput(config, n)).ToArray();
+                bool inputTaken = input != null && usedBy.ContainsKey(input);
+                if (inputTaken)
+                    RaiseError($"Link {title}: the input '{inst.Input}' is already read by link {usedBy[input]}; this link is not started. Add its outputs to that link instead.");
+                else
+                {
+                    if (input != null) usedBy[input] = title;
+                    for (int i = 0; i < outputs.Length; i++)
+                    {
+                        if (outputs[i] == null) continue;
+                        if (usedBy.TryGetValue(outputs[i], out var other))
+                        {
+                            RaiseError($"Link {title}: the output '{names[i]}' is already driven by link {other}; this link leaves it out.");
+                            outputs[i] = null;
+                        }
+                        else usedBy[outputs[i]] = title;
+                    }
+                }
+
+                PhidgetsLink link = null;
                 try
                 {
-                    var link = new PhidgetsLink(inst);
+                    link = new PhidgetsLink(inst, input, outputs);
                     link.ErrorLog += RaiseError;
                     link.InfoLog  += RaiseInfo;
                     Links.Add(link);
-                    _ = link.Start();
+                    if (!inputTaken) _ = link.Start();   // reports a missing input / output itself
                 }
                 catch (Exception ex) { RaiseError("Error loading link config: " + ex.Message); }
+
+                // A link has an input and its outputs, possibly on other hubs: each is checked where it lives
+                var parts = new List<StatusPart>
+                {
+                    new StatusPart(input?.Serial ?? 0, input?.HubPort ?? 0, () => PhidgetDevice.IsAttached(link?.InputChannel)),
+                };
+                for (int i = 0; i < Math.Max(1, outputs.Length); i++)
+                {
+                    int at = i;
+                    var o = i < outputs.Length ? outputs[i] : null;
+                    parts.Add(new StatusPart(o?.Serial ?? 0, o?.HubPort ?? 0, () => PhidgetDevice.IsAttached(link?.OutputChannel(at))));
+                }
+                Track(DeviceCategories.Links, StatusEntry.NameOf(inst.Name, "Link"), input?.HubPort ?? 0, input?.Channel, parts.ToArray())
+                    .Key = StatusEntry.KeyOf(inst);
+            }
+        }
+
+        // An Output that a link took over while the app runs is closed so the link can open its channel (an output the
+        // link lets go of opens on its own again after a restart: outputs are not reloaded live)
+        private void ReleaseOutputsOwnedByLinks(Config config)
+        {
+            var owned = LinkNames.Owned(config);
+            foreach (var o in owned.OfType<PhidgetsOutputInst>())
+            {
+                string at = LinkNames.KeyOf(o);
+                for (int i = 0; i < Outputs.Length; i++)
+                {
+                    var d = Outputs[i];
+                    if (d == null || LinkNames.KeyOf(d.Serial, d.HubPort, d.Channel) != at) continue;
+                    d.Close();
+                    Outputs[i] = null;
+                    RaiseInfo($"Output {o.UserVariable} [{o.HubPort}] Ch:{o.Channel} is now driven by a link.");
+                }
+                string key = StatusEntry.KeyOf(o);
+                lock (_statusLock)
+                    if (_status.TryGetValue(DeviceCategories.Outputs, out var list)) list.RemoveAll(e => e.Key == key);
             }
         }
 
         private void LoadGates(Config config)
         {
+            BeginStatus(DeviceCategories.Gates);
             if (config?.PhidgetsGateInstances == null) return;
             int idx = 0;
             foreach (var inst in config.PhidgetsGateInstances)
@@ -187,6 +343,7 @@ namespace Phidgets2Prosim
                     if (inst.MaxTimeOn  != null && inst.MaxTimeOn  > 0)  Gates[idx].MaxTimeOn  = (int)inst.MaxTimeOn;
                 }
                 catch (Exception ex) { RaiseError("Error loading gate config: " + ex.Message); }
+                Track(DeviceCategories.Gates, StatusEntry.NameOf(inst.ProsimDataRef), inst.Serial, inst.HubPort, inst.Channel, At(Gates, idx)).Key = StatusEntry.KeyOf(inst);
                 idx++;
             }
         }
@@ -201,10 +358,13 @@ namespace Phidgets2Prosim
 
         private void LoadOutputs(Config config)
         {
+            BeginStatus(DeviceCategories.Outputs);
             if (config?.PhidgetsOutputInstances == null) return;
+            var owned = LinkNames.Owned(config);
             int idx = 0;
             foreach (var inst in config.PhidgetsOutputInstances)
             {
+                if (LinkNames.LeftToLinks(inst, owned)) { idx++; continue; }
                 try
                 {
                     string outRef = string.IsNullOrWhiteSpace(inst.ProsimDataRef)
@@ -223,6 +383,7 @@ namespace Phidgets2Prosim
                     if (inst.ValueOff  != 0)                            Outputs[idx].ValueOff  = inst.ValueOff;
                     if (inst.ValueOn   != 1)                            Outputs[idx].ValueOn   = inst.ValueOn;
                     Outputs[idx].ValueDim = ResolveDim(inst.ValueDim);
+                    Outputs[idx].Frequency = inst.Frequency;
                     if (!string.IsNullOrEmpty(inst.UserVariable))
                     {
                         Outputs[idx].UserVariable = inst.UserVariable;
@@ -230,12 +391,14 @@ namespace Phidgets2Prosim
                     }
                 }
                 catch (Exception ex) { RaiseError("Error loading output config: " + ex.Message); }
+                Track(DeviceCategories.Outputs, StatusEntry.NameOf(inst.ProsimDataRef, inst.UserVariable), inst.Serial, inst.HubPort, inst.Channel, At(Outputs, idx)).Key = StatusEntry.KeyOf(inst);
                 idx++;
             }
         }
 
         private void LoadAudioOutputs(Config config)
         {
+            BeginStatus(DeviceCategories.Audio);
             if (config?.PhidgetsAudioInstances == null) return;
             // Audio has its own array so it never overwrites regular outputs
             int idx = 0;
@@ -265,16 +428,20 @@ namespace Phidgets2Prosim
                     }
                 }
                 catch (Exception ex) { RaiseError("Error loading audio config: " + ex.Message); }
+                Track(DeviceCategories.Audio, StatusEntry.NameOf(inst.ProsimDataRef), inst.Serial, inst.HubPort, inst.Channel, At(AudioOutputs, idx)).Key = StatusEntry.KeyOf(inst);
                 idx++;
             }
         }
 
         private void LoadVoltageOutputs(Config config)
         {
+            BeginStatus(DeviceCategories.VoltageOut);
             if (config?.PhidgetsVoltageOutputInstances == null) return;
+            var owned = LinkNames.Owned(config);
             int idx = 0;
             foreach (var inst in config.PhidgetsVoltageOutputInstances)
             {
+                if (LinkNames.LeftToLinks(inst, owned)) { idx++; continue; }
                 try
                 {
                     VoltageOutputs[idx] = new PhidgetsVoltageOutput(
@@ -304,33 +471,21 @@ namespace Phidgets2Prosim
                     _ = vo.Open();
                 }
                 catch (Exception ex) { RaiseError("Error loading voltage output config: " + ex.Message); }
+                Track(DeviceCategories.VoltageOut, StatusEntry.NameOf(inst.ProsimDataRef), inst.Serial, inst.HubPort, inst.SinChannel, At(VoltageOutputs, idx)).Key = StatusEntry.KeyOf(inst);
                 idx++;
             }
         }
 
         private void LoadBLDCMotors(Config config)
         {
+            BeginStatus(DeviceCategories.BLDCMotors);
             if (config?.PhidgetsBLDCMotorInstances == null) return;
             int idx = 0;
             foreach (var inst in config.PhidgetsBLDCMotorInstances)
             {
                 try
                 {
-                    var opts = new MotorTuningOptions
-                    {
-                        MaxVelocity       = inst.Options.MaxVelocity,
-                        MinVelocity       = inst.Options.MinVelocity,
-                        VelocityBand      = inst.Options.VelocityBand,
-                        CurveGamma        = inst.Options.CurveGamma,
-                        DeadbandEnter     = inst.Options.DeadbandEnter,
-                        DeadbandExit      = inst.Options.DeadbandExit,
-                        MaxVelStepPerTick = inst.Options.MaxVelStepPerTick,
-                        Kp                = inst.Options.Kp,
-                        Ki                = inst.Options.Ki,
-                        Kd                = inst.Options.Kd,
-                        IOnBand           = inst.Options.IOnBand,
-                        IntegralLimit     = inst.Options.IntegralLimit,
-                    };
+                    var opts = inst.Options;   // every tuning value; the ones left empty get the built-in defaults
                     BLDCMotors[idx] = new PhidgetsBLDCMotor(
                         inst.Serial, inst.HubPort, _connection,
                         inst.Reversed, inst.Offset,
@@ -338,41 +493,32 @@ namespace Phidgets2Prosim
                         inst.Acceleration, opts, inst.RefTurnOn2);
                     BLDCMotors[idx].ErrorLog += RaiseError;
                     BLDCMotors[idx].InfoLog  += RaiseInfo;
-                    // The constructor cannot log (nobody is subscribed yet), so a failed start is reported here
+                    // The constructor cannot log (nobody is subscribed yet), so a failed construction is reported here
                     if (BLDCMotors[idx].StartupError != null)
                         RaiseError($"BLDC motor {inst.Serial} port {inst.HubPort} failed to start: {BLDCMotors[idx].StartupError}");
+                    else
+                    {
+                        var m = BLDCMotors[idx];
+                        m.MarkQueued();
+                        QueueMotor(m.OpenAsync);
+                    }
                 }
                 catch (Exception ex) { RaiseError("Error loading BLDC motor config: " + ex.Message); }
+                Track(DeviceCategories.BLDCMotors, StatusEntry.NameOf(inst.RefTargetPos, "BL DC motor"), inst.Serial, inst.HubPort, null, At(BLDCMotors, idx)).Key = StatusEntry.KeyOf(inst);
                 idx++;
             }
         }
 
         private void LoadDCMotors(Config config)
         {
+            BeginStatus(DeviceCategories.DCMotors);
             if (config?.PhidgetsDCMotorInstances == null) return;
             int idx = 0;
             foreach (var inst in config.PhidgetsDCMotorInstances)
             {
                 try
                 {
-                    var opts = new MotorTuningOptions
-                    {
-                        MaxVelocity         = inst.Options?.MaxVelocity,
-                        MinVelocity         = inst.Options?.MinVelocity,
-                        VelocityBand        = inst.Options?.VelocityBand,
-                        CurveGamma          = inst.Options?.CurveGamma,
-                        DeadbandEnter       = inst.Options?.DeadbandEnter,
-                        DeadbandExit        = inst.Options?.DeadbandExit,
-                        MaxVelStepPerTick   = inst.Options?.MaxVelStepPerTick,
-                        Kp                  = inst.Options?.Kp,
-                        Ki                  = inst.Options?.Ki,
-                        Kd                  = inst.Options?.Kd,
-                        IOnBand             = inst.Options?.IOnBand,
-                        IntegralLimit       = inst.Options?.IntegralLimit,
-                        PositionFilterAlpha = inst.Options?.PositionFilterAlpha,
-                        TickMs              = inst.Options?.TickMs,
-                        SetpointSlewPerTick = inst.Options?.SetpointSlewPerTick,
-                    };
+                    var opts = inst.Options;   // every tuning value; the ones left out get the built-in defaults
 
                     DCMotors[idx] = new PhidgetsDCMotor(
                         inst.Serial, inst.HubPort, _connection, options: opts)
@@ -408,24 +554,125 @@ namespace Phidgets2Prosim
                         DCMotors[idx].VoltageInput = voltageIn;
                     }
 
-                    DCMotors[idx].InitializeAsync().Wait();
+                    var dc = DCMotors[idx];
+                    dc.MarkQueued();
+                    QueueMotor(dc.InitializeAsync);
 
-                    // Subscribe to ProSim target ref if configured
+                    // Subscribe to ProSim target ref if configured (moves are ignored until the motor is attached)
                     if (!string.IsNullOrWhiteSpace(inst.RefTargetPos))
                         DCMotors[idx].SubscribeTargetRef(inst.RefTargetPos);
-
-                    idx++;
                 }
                 catch (Exception ex)
                 {
                     RaiseError("Error loading DC motor config (index " + idx + "): " + ex.Message);
-                    idx++;
+                }
+                Track(DeviceCategories.DCMotors, StatusEntry.NameOf(inst.RefTargetPos, "DC motor"), inst.Serial, inst.HubPort, null, At(DCMotors, idx)).Key = StatusEntry.KeyOf(inst);
+                idx++;
+            }
+        }
+
+        // Motors (and the trim wheel) are created at startup but opened last, by StartMotors. A motor controller that does not
+        // answer makes the Phidget22 library wait ~10 s per attempt, and while it waits the opens of every other channel, on
+        // every hub, are held up too. Opening the motors after everything else keeps a dead motor from stalling the cockpit.
+        private readonly List<Func<System.Threading.Tasks.Task>> _queuedMotorOpens = new List<Func<System.Threading.Tasks.Task>>();
+        private readonly List<System.Threading.Tasks.Task> _motorOpens = new List<System.Threading.Tasks.Task>();
+
+        private void QueueMotor(Func<System.Threading.Tasks.Task> open)
+        {
+            lock (_motorOpens) _queuedMotorOpens.Add(open);
+        }
+
+        /// <summary>
+        /// Opens the motors queued by <see cref="LoadOutputDevices"/> (in the background). Call once the other devices have
+        /// opened. Safe to call more than once: later calls do nothing. Returns how many were started.
+        /// </summary>
+        public int StartMotors()
+        {
+            Func<System.Threading.Tasks.Task>[] queued;
+            lock (_motorOpens)
+            {
+                queued = _queuedMotorOpens.ToArray();
+                _queuedMotorOpens.Clear();
+            }
+            if (queued.Length == 0) return 0;
+
+            RaiseInfo($"Opening {queued.Length} motor(s) now that the other devices are open.");
+            foreach (var open in queued)
+            {
+                System.Threading.Tasks.Task t;
+                try { t = open() ?? System.Threading.Tasks.Task.CompletedTask; }
+                catch (Exception ex) { RaiseError("Motor open failed: " + ex.Message); continue; }
+                lock (_motorOpens) _motorOpens.Add(t);
+            }
+            return queued.Length;
+        }
+
+        /// <summary>
+        /// Re-opens every device whose open gave up and that lives where <paramref name="back"/> says something came back:
+        /// a hub that became visible again (e.g. after losing power), or a device on a port of a hub that stayed (a motor
+        /// controller whose own power supply was switched back on). Devices that were attached before need nothing:
+        /// Phidget22 keeps their channels open and re-attaches them by itself. Motors go last, once the others have opened,
+        /// as at startup (a motor that does not answer holds up every other open). Returns how many devices were re-opened.
+        /// Never throws.
+        /// </summary>
+        public async System.Threading.Tasks.Task<int> ReopenMissing(Arrivals back)
+        {
+            if (back == null || back.IsEmpty) return 0;
+            string what = back.ToString();
+
+            int others = Reopen(NonMotorDevices(), back.Includes);
+            if (others > 0)
+            {
+                RaiseInfo($"{what} is back: re-opening {others} device(s) that had not opened.");
+                await PhidgetDevice.WaitForOpensToSettle(15000);
+            }
+
+            int motors = Reopen(MotorDevices(), back.Includes);
+            if (motors > 0) RaiseInfo($"{what} is back: re-opening {motors} motor(s) that had not opened.");
+            return others + motors;
+        }
+
+        private int Reopen(IEnumerable<PhidgetDevice> devices, Func<int, int, bool> isBack)
+        {
+            int n = 0;
+            lock (_reloadLock)   // not while a category is being reloaded / unloaded
+            {
+                foreach (var d in devices)
+                {
+                    try { if (d != null && d.ReopenMissing(isBack)) n++; }
+                    catch (Exception ex) { RaiseError("Re-opening a device failed: " + ex.Message); }
                 }
             }
+            return n;
+        }
+
+        // Outputs (and gates / audio) are left out: they open without a timeout, so Phidget22 keeps waiting for them
+        private IEnumerable<PhidgetDevice> NonMotorDevices()
+        {
+            foreach (var d in VoltageOutputs) yield return d;
+            foreach (var d in Encoders)       yield return d;
+            foreach (var d in Inputs)         yield return d;
+            foreach (var d in MultiInputs)    yield return d;
+            foreach (var d in VoltageInputs)  yield return d;
+            foreach (var d in Links.ToArray()) yield return d;
+        }
+
+        private IEnumerable<PhidgetDevice> MotorDevices()
+        {
+            foreach (var d in BLDCMotors) yield return d;
+            foreach (var d in DCMotors)   yield return d;
+            yield return TrimWheel;   // its motor and encoder
+        }
+
+        /// <summary>Completes when every motor started by <see cref="StartMotors"/> has opened or given up.</summary>
+        internal System.Threading.Tasks.Task WhenMotorsOpened()
+        {
+            lock (_motorOpens) return System.Threading.Tasks.Task.WhenAll(_motorOpens.ToArray());
         }
 
         private void LoadEncoders(Config config)
         {
+            BeginStatus(DeviceCategories.Encoders);
             if (config?.PhidgetsEncoderInstances == null) return;
             int idx = 0;
             foreach (var inst in config.PhidgetsEncoderInstances)
@@ -441,6 +688,7 @@ namespace Phidgets2Prosim
                     Encoders[idx].InfoLog     += RaiseInfo;
                 }
                 catch (Exception ex) { RaiseError("Error loading encoder config: " + ex.Message); }
+                Track(DeviceCategories.Encoders, StatusEntry.NameOf(inst.ProsimDataRef), inst.Serial, inst.HubPort, inst.Channel, At(Encoders, idx)).Key = StatusEntry.KeyOf(inst);
                 idx++;
             }
         }
@@ -455,7 +703,7 @@ namespace Phidgets2Prosim
                 {
                     string btnRef = string.IsNullOrWhiteSpace(inst.ProsimDataRef)
                         ? "test"
-                        : "system.switches." + inst.ProsimDataRef;
+                        : PhidgetsButton.FullRef(inst.ProsimDataRef);
                     var b = new PhidgetsButton(
                         idx, inst.Name, _connection,
                         btnRef, inst.InputValue, inst.OffInputValue);
@@ -479,8 +727,18 @@ namespace Phidgets2Prosim
 
         private void LoadTrimWheel(Config config)
         {
+            BeginStatus(DeviceCategories.TrimWheel);
             var inst = config?.CustomTrimWheelInstance;
             if (inst == null) return;
+
+            // Motor and (optional) encoder, each checked on its own hub
+            var motor = Part(inst.Serial, inst.HubPort, () => TrimWheel?.Motor);
+            if (inst.Encoder == null)
+                Track(DeviceCategories.TrimWheel, "Trim wheel", inst.HubPort, null, motor);
+            else
+                Track(DeviceCategories.TrimWheel, "Trim wheel", inst.HubPort, null, motor,
+                    Part(inst.Encoder.Serial, inst.Encoder.HubPort, () => TrimWheel?.Encoder));
+
             try
             {
                 TrimWheel = new Custom_TrimWheel(
@@ -499,8 +757,8 @@ namespace Phidgets2Prosim
                     inst.Encoder);
                 TrimWheel.ErrorLog += RaiseError;
                 TrimWheel.InfoLog  += RaiseInfo;
-                // Errors raised inside the constructor (e.g. its DC motor failing to open) had no subscriber yet
-                foreach (var startupError in TrimWheel.StartupErrors) RaiseError(startupError);
+                TrimWheel.MarkQueued();
+                QueueMotor(TrimWheel.OpenAsync);
                 RaiseInfo("TrimWheel loaded (serial " + inst.Serial + ").");
             }
             catch (Exception ex)
@@ -536,10 +794,13 @@ namespace Phidgets2Prosim
 
         private void LoadInputs(Config config)
         {
+            BeginStatus(DeviceCategories.Inputs);
             if (config?.PhidgetsInputInstances == null) return;
-            int idx = 0;
+            var owned = LinkNames.Owned(config);
+            int idx = 0, linked = 0;
             foreach (var inst in config.PhidgetsInputInstances)
             {
+                if (LinkNames.LeftToLinks(inst, owned)) { idx++; linked++; continue; }
                 try
                 {
                     string inRef = string.IsNullOrWhiteSpace(inst.ProsimDataRef)
@@ -555,6 +816,7 @@ namespace Phidgets2Prosim
                         Inputs[idx].ProsimDataRef2 = inst.ProsimDataRef2;
                     if (!string.IsNullOrEmpty(inst.ProsimDataRef3))
                         Inputs[idx].ProsimDataRef3 = inst.ProsimDataRef3;
+                    Inputs[idx].ApiCalls = inst.ApiCalls;
                     if (!string.IsNullOrEmpty(inst.UserVariable))
                     {
                         Inputs[idx].UserVariable = inst.UserVariable;
@@ -562,13 +824,15 @@ namespace Phidgets2Prosim
                     }
                 }
                 catch (Exception ex) { RaiseError("Error loading input config: " + ex.Message); }
+                Track(DeviceCategories.Inputs, StatusEntry.NameOf(inst.ProsimDataRef, inst.UserVariable), inst.Serial, inst.HubPort, inst.Channel, At(Inputs, idx)).Key = StatusEntry.KeyOf(inst);
                 idx++;
             }
-            RaiseInfo("Inputs loaded (" + idx + ").");
+            RaiseInfo("Inputs loaded (" + (idx - linked) + ")." + (linked > 0 ? " " + linked + " more opened by links." : ""));
         }
 
         private void LoadMultiInputs(Config config)
         {
+            BeginStatus(DeviceCategories.MultiInput);
             if (config?.PhidgetsMultiInputInstances == null) return;
             int idx = 0;
             foreach (var inst in config.PhidgetsMultiInputInstances)
@@ -580,11 +844,12 @@ namespace Phidgets2Prosim
                         : "system.switches." + inst.ProsimDataRef;
                     MultiInputs[idx] = new PhidgetsMultiInput(
                         inst.Serial, inst.HubPort, inst.Channels.ToArray(),
-                        _connection, inRef, inst.Mappings);
+                        _connection, inRef, inst.Mappings, inst.ApiCalls);
                     MultiInputs[idx].ErrorLog += RaiseError;
                     MultiInputs[idx].InfoLog  += RaiseInfo;
                 }
                 catch (Exception ex) { RaiseError("Error loading multi-input config: " + ex.Message); }
+                Track(DeviceCategories.MultiInput, StatusEntry.NameOf(inst.ProsimDataRef), inst.Serial, inst.HubPort, null, At(MultiInputs, idx)).Key = StatusEntry.KeyOf(inst);
                 idx++;
             }
             RaiseInfo("Multi-inputs loaded (" + idx + ").");
@@ -592,10 +857,13 @@ namespace Phidgets2Prosim
 
         private void LoadVoltageInputs(Config config)
         {
+            BeginStatus(DeviceCategories.VoltageIn);
             if (config?.PhidgetsVoltageInputInstances == null) return;
-            int idx = 0;
+            var owned = LinkNames.Owned(config);
+            int idx = 0, linked = 0;
             foreach (var inst in config.PhidgetsVoltageInputInstances)
             {
+                if (LinkNames.LeftToLinks(inst, owned)) { idx++; linked++; continue; }
                 try
                 {
                     string viRef = string.IsNullOrWhiteSpace(inst.ProsimDataRef)
@@ -615,9 +883,10 @@ namespace Phidgets2Prosim
                     VoltageInputs[idx].InfoLog  += RaiseInfo;
                 }
                 catch (Exception ex) { RaiseError("Error loading voltage input config: " + ex.Message); }
+                Track(DeviceCategories.VoltageIn, StatusEntry.NameOf(inst.ProsimDataRef), inst.Serial, inst.HubPort, inst.Channel, At(VoltageInputs, idx)).Key = StatusEntry.KeyOf(inst);
                 idx++;
             }
-            RaiseInfo("Voltage inputs loaded (" + idx + ").");
+            RaiseInfo("Voltage inputs loaded (" + (idx - linked) + ")." + (linked > 0 ? " " + linked + " more for links." : ""));
         }
 
         // ── Logging helpers ──────────────────────────────────────────────────────

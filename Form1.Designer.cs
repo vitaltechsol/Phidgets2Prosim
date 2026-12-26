@@ -126,10 +126,36 @@ namespace Phidgets2Prosim
         {
             if ((int)table.RowStyles[row].Height == height) return;
             if (!table.IsHandleCreated) { table.RowStyles[row].Height = height; return; }
-            table.BeginInvoke(new System.Action(() =>
+            System.Action apply = () =>
             {
                 if (!table.IsDisposed && (int)table.RowStyles[row].Height != height) table.RowStyles[row].Height = height;
+            };
+            // Deferred: this runs inside a layout pass, which must not resize rows. A paused page applies it before it
+            // repaints (FlushRowHeights), so the page does not show once and then jump to the new height.
+            lock (_pendingRowHeights) _pendingRowHeights.Add(apply);
+            table.BeginInvoke(new System.Action(() =>
+            {
+                lock (_pendingRowHeights) _pendingRowHeights.Remove(apply);
+                apply();
             }));
+        }
+
+        private static readonly System.Collections.Generic.List<System.Action> _pendingRowHeights = new System.Collections.Generic.List<System.Action>();
+
+        /// <summary>Applies the row heights waiting for the next message loop turn now (outside any layout pass).</summary>
+        private static void FlushRowHeights()
+        {
+            for (int pass = 0; pass < 3; pass++)   // a new height can lay out a strip again, which may ask for another one
+            {
+                System.Action[] pending;
+                lock (_pendingRowHeights)
+                {
+                    if (_pendingRowHeights.Count == 0) return;
+                    pending = _pendingRowHeights.ToArray();
+                    _pendingRowHeights.Clear();
+                }
+                foreach (var a in pending) a();
+            }
         }
 
         private ModernButton CreateNavButton(string text, int top)
@@ -175,8 +201,8 @@ namespace Phidgets2Prosim
             layout.MinimumSize = new Size(0, 480);
             layout.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100F));
             layout.RowStyles.Add(new RowStyle(SizeType.Absolute, 60F));    // connection
-            layout.RowStyles.Add(new RowStyle(SizeType.Absolute, 92F));    // device counts (resized to fit, see below)
-            layout.RowStyles.Add(new RowStyle(SizeType.Percent, 100F));    // log
+            layout.RowStyles.Add(new RowStyle(SizeType.Absolute, 44F));    // Status | Console log tabs
+            layout.RowStyles.Add(new RowStyle(SizeType.Percent, 100F));    // the selected tab
 
             // ── Connection bar ───────────────────────────────────────────────
             this.cardProsimConn = NewCard(new Padding(16, 8, 12, 8), new Padding(0, 0, 0, 12));
@@ -211,39 +237,26 @@ namespace Phidgets2Prosim
             this.cardProsimConn.Controls.Add(bar);
             layout.Controls.Add(this.cardProsimConn, 0, 0);
 
-            // ── Device counts ────────────────────────────────────────────────
-            this.cardTelemetry = NewCard(new Padding(16, 10, 16, 6), new Padding(0, 0, 0, 12));
-            var teleLayout = NewLayout(1, 2);
-            teleLayout.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100F));
-            teleLayout.RowStyles.Add(new RowStyle(SizeType.Absolute, 20F));
-            teleLayout.RowStyles.Add(new RowStyle(SizeType.Percent, 100F));
+            // ── Tabs: Status (default) | Console log ─────────────────────────
+            var tabs = new TabStrip { Dock = DockStyle.Fill };
+            this.flowDashboardTabs = tabs;
+            this.btnTabStatus = tabs.AddTab("Status", "status");
+            this.btnTabLog = tabs.AddTab("Console log", "log");
+            _tips.SetToolTip(this.btnTabLog, "Everything the app has logged this session (also saved to the log file)");
+            layout.Controls.Add(tabs, 0, 1);
 
-            this.lblTelemetryTitle = new Label
-            {
-                Text = "ACTIVE DEVICES", Font = new Font("Segoe UI Semibold", 8F), ForeColor = Theme.Muted,
-                AutoSize = false, Dock = DockStyle.Fill, TextAlign = ContentAlignment.MiddleLeft, UseMnemonic = false,
-            };
-            this.flowTelemetry = new FlowLayoutPanel
-            {
-                Dock = DockStyle.Fill, FlowDirection = FlowDirection.LeftToRight, WrapContents = true, AutoScroll = false,
-                BackColor = Color.Transparent, Margin = new Padding(0), Padding = new Padding(0, 2, 0, 0),
-            };
-            // the card grows to exactly the rows of chips that fit the window width
-            this.flowTelemetry.Layout += (s, e) =>
-            {
-                int w = this.flowTelemetry.Width;
-                if (w <= 0) return;
-                int h = this.flowTelemetry.GetPreferredSize(new Size(w, 0)).Height;
-                int total = h + 20 + this.cardTelemetry.Padding.Vertical + this.cardTelemetry.Margin.Vertical + 4;
-                SetRowHeight(layout, 1, total);
-            };
-            teleLayout.Controls.Add(this.lblTelemetryTitle, 0, 0);
-            teleLayout.Controls.Add(this.flowTelemetry, 0, 1);
-            this.cardTelemetry.Controls.Add(teleLayout);
-            layout.Controls.Add(this.cardTelemetry, 0, 1);
+            var tabHost = new Panel { Dock = DockStyle.Fill, Margin = new Padding(0), BackColor = Theme.Page };
+            layout.Controls.Add(tabHost, 0, 2);
+
+            // ── Status view ──────────────────────────────────────────────────
+            this.pnlStatusView = new Panel { Dock = DockStyle.Fill, AutoScroll = true, BackColor = Theme.Page, Padding = new Padding(0, 0, 6, 0) };
+            this.statusBoard = new StatusBoard { Dock = DockStyle.Top };
+            this.pnlStatusView.Controls.Add(this.statusBoard);
+            tabHost.Controls.Add(this.pnlStatusView);
 
             // ── Log ──────────────────────────────────────────────────────────
             this.cardLogs = NewCard(new Padding(16, 10, 16, 14));
+            this.cardLogs.Visible = false;
             var logLayout = NewLayout(1, 2);
             logLayout.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100F));
             logLayout.RowStyles.Add(new RowStyle(SizeType.Absolute, 36F));
@@ -259,21 +272,21 @@ namespace Phidgets2Prosim
             this.btnLogClear = new ModernButton { Text = "Clear", Kind = ButtonKind.Secondary, Size = new Size(70, 28), Anchor = AnchorStyles.Right, Margin = new Padding(0, 0, 8, 0) };
             this.btnLogOk = new ModernButton { Text = "Acknowledge", Kind = ButtonKind.Secondary, Size = new Size(106, 28), Anchor = AnchorStyles.Right, Margin = new Padding(0) };
             _tips.SetToolTip(this.btnLogClear, "Empty the on-screen log (the log file is kept)");
-            _tips.SetToolTip(this.btnLogOk, "Mark errors as seen: the text goes back to the normal colour");
+            _tips.SetToolTip(this.btnLogOk, "Mark errors as seen: clears the count on the tab and the taskbar dot (errors stay red in the log)");
             logHeader.Controls.Add(this.lblLogsTitle, 0, 0);
             logHeader.Controls.Add(this.btnLogClear, 1, 0);
             logHeader.Controls.Add(this.btnLogOk, 2, 0);
 
-            this.txtLog = new ModernTextBox
+            this.txtLog = new LogView
             {
-                Name = "txtLog", Multiline = true, ReadOnly = true, ScrollBars = ScrollBars.Vertical, Font = Theme.Mono,
+                Name = "txtLog", Font = Theme.Mono,
                 BackColor = Hex(0x0F172A), ForeColor = Hex(0x38BDF8), BorderStyle = BorderStyle.None, Dock = DockStyle.Fill,
                 Margin = new Padding(0),
             };
             logLayout.Controls.Add(logHeader, 0, 0);
             logLayout.Controls.Add(this.txtLog, 0, 1);
             this.cardLogs.Controls.Add(logLayout);
-            layout.Controls.Add(this.cardLogs, 0, 2);
+            tabHost.Controls.Add(this.cardLogs);
 
             this.pnlPageDashboard.Controls.Add(layout);
         }
@@ -500,6 +513,19 @@ namespace Phidgets2Prosim
             this.pnlPageDevices.Controls.Add(devicesLayout);
         }
 
+        // An "Advanced" fold header on `outer` and, below it, the grid its fields go in (hidden while folded).
+        // Every fold header on the page shares one open/closed state (_advancedOpen), so it stays as the user left it
+        // when they switch mapping or category.
+        private FormGrid NewAdvancedGrid(FormGrid outer, out FoldHeader fold)
+        {
+            var header = fold = outer.AddFull(new FoldHeader("Advanced"), 0);
+            _tips.SetToolTip(header, "Show or hide the less common settings of this mapping.");
+            var inner = outer.AddFull(new FormGrid(_tips), 0);
+            inner.Visible = header.Expanded = _advancedOpen;
+            header.ExpandedChanged += (s, e) => SetAdvancedOpen(header.Expanded);
+            return inner;
+        }
+
         // Each type-specific block is a panel that is exactly as tall as its fields, so the host scrolls only when needed
         private static Panel NewEditorPanel()
         {
@@ -514,11 +540,18 @@ namespace Phidgets2Prosim
             this.nudDeviceHubPort = new HubPortComboBox();
             this.cboDeviceChannel = new ModernComboBox();
             this.txtDeviceProsimRef = new ProsimRefBox { OmitPrefix = true };
+            this.cboDeviceSource = new ModernComboBox { DropDownStyle = ComboBoxStyle.DropDownList };
+            this.cboDeviceSource.Items.AddRange(new object[] { "ProSim DataRef", "Variable (name)" });
+            this.cboDeviceSource.SelectedIndex = 0;
+            this.txtDeviceVariable = new ModernTextBox();
 
             g.Add("Hub", this.cboDeviceHub, "Phidgets hub the device is plugged into (managed on the Manage Hubs page).", full: true);
             g.Add("Port", this.nudDeviceHubPort, "Hub port, or USB for a device connected straight to the PC.");
             g.Add("Channel", this.cboDeviceChannel, "Channel on the device.");
+            g.Add("Connect to", this.cboDeviceSource, "ProSim DataRef: the mapping talks to ProSim. Variable: no ProSim; the mapping gets a name, which Links use to pick their input and output.", full: true);
             g.Add("ProSim DataRef", this.txtDeviceProsimRef, "ProSim DataRef. Start typing to search; any part of the name matches.", full: true);
+            g.Add("Variable name", this.txtDeviceVariable, "Name of this mapping. Links pick their input and output by this name; an Input also sets this variable and an Output follows it.", full: true);
+            this.cboDeviceSource.SelectedIndexChanged += (s, e) => ApplySourceMode();
             this.pnlGeneralProperties = g;
         }
 
@@ -526,23 +559,53 @@ namespace Phidgets2Prosim
 
         private void InitializeInputsFields_Custom()
         {
-            // Hub, hub port, channel and ProSim ref come from the common form (pnlGeneralProperties)
-            var grid = new FormGrid(_tips);
+            // Hub, hub port, channel and ProSim ref come from the common form (pnlGeneralProperties).
+            // Everything else folds away under "Advanced"; the Test row stays visible below it.
+            var outer = new FormGrid(_tips);
+            var grid = this.gridInputs = NewAdvancedGrid(outer, out this.foldInputsAdvanced);
             this.txtInputValue = new ModernNumeric { Minimum = -2147483648, Maximum = 2147483647 };
             this.txtOffInputValue = new ModernNumeric { Minimum = -2147483648, Maximum = 2147483647 };
             this.txtInputRef2 = new ProsimRefBox { OmitPrefix = true, Prefixes = new[] { ProsimRefCatalog.Switches } };
             this.txtInputRef3 = new ProsimRefBox { OmitPrefix = true, Prefixes = new[] { ProsimRefCatalog.Switches } };
-            this.txtInputUserVar = new ModernTextBox();
+
+            this.txtInputApiCall = new ModernTextBox();
+            this.txtInputOffApiCall = new ModernTextBox();
 
             grid.Section("Values");
-            grid.Add("Active value", this.txtInputValue, "Value sent to ProSim when the input is active.");
-            grid.Add("Inactive value", this.txtOffInputValue, "Value sent to ProSim when the input is inactive.");
-            grid.Section("Also drive");
+            grid.Add("Active value", ValueWithApiCall(this.txtInputValue, this.txtInputApiCall, "when the input turns active"),
+                "Value sent (to ProSim, or to its variable) when the input is active. A Link turns its output on for any value but 0.", full: true);
+            grid.Add("Inactive value", ValueWithApiCall(this.txtOffInputValue, this.txtInputOffApiCall, "when the input turns inactive"),
+                "Value sent (to ProSim, or to its variable) when the input is inactive.", full: true);
+            this.sectionInputAlso = grid.Section("Also drive");
             grid.Add("DataRef 2", this.txtInputRef2, "Optional second DataRef that receives the same value.", full: true);
             grid.Add("DataRef 3", this.txtInputRef3, "Optional third DataRef that receives the same value.", full: true);
-            grid.Add("User variable", this.txtInputUserVar, "Optional ProSim user variable to update as well.", full: true);
-            InitializeInputTestControls(grid);
-            this.pnlAdvancedProperties_Inputs.Controls.Add(grid);
+            InitializeInputTestControls(outer);
+            this.pnlAdvancedProperties_Inputs.Controls.Add(outer);
+        }
+
+        // "[value]  API call [url ...........]": a compact value box with its optional URL beside it, on one row
+        private Control ValueWithApiCall(NumericUpDown value, TextBox apiCall, string when)
+        {
+            var row = new TableLayoutPanel { ColumnCount = 3, RowCount = 1, AutoSize = true, AutoSizeMode = AutoSizeMode.GrowAndShrink, Margin = new Padding(0) };
+            row.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, 96F));
+            row.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
+            row.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100F));
+            row.RowStyles.Add(new RowStyle(SizeType.AutoSize));
+            var lbl = new Label
+            {
+                Text = "API call", AutoSize = true, Anchor = AnchorStyles.Left, Font = Theme.Body, ForeColor = Theme.Text,
+                UseMnemonic = false, Margin = new Padding(16, 0, 8, 0),
+            };
+            value.Dock = DockStyle.Fill; value.Margin = new Padding(0);
+            apiCall.Dock = DockStyle.Fill; apiCall.Margin = new Padding(0);
+            apiCall.HandleCreated += (s, e) => SendMessage(apiCall.Handle, EM_SETCUEBANNER, (System.IntPtr)1, "optional  http://…");
+            row.Controls.Add(value, 0, 0);
+            row.Controls.Add(lbl, 1, 0);
+            row.Controls.Add(apiCall, 2, 0);
+            string tip = "Optional URL called with an HTTP GET " + when + " and stays so for 250 ms (e.g. a home-automation or web hook). Empty = no call.";
+            _tips.SetToolTip(lbl, tip);
+            _tips.SetToolTip(apiCall, tip);
+            return row;
         }
 
         private void InitializeSimpleFields_Custom()
@@ -552,19 +615,28 @@ namespace Phidgets2Prosim
             this.txtEncoderScale = new ModernNumeric { DecimalPlaces = 4, Minimum = -100000, Maximum = 100000, Value = 1, Increment = 0.1M };
             this.txtButtonName = new ModernTextBox();
             this.gridSimple.Add("Scale factor", this.txtEncoderScale, "Multiplies the encoder count before it is sent to ProSim.");
-            this.gridSimple.Add("Button name", this.txtButtonName, "A label for this button, shown in the list.", full: true);
+            this.gridSimple.Add("Button name", this.txtButtonName, "A label for this button, shown in the list and on its ProSim Shortcuts button.", full: true);
+            this.cboButtonSwitch = new ModernComboBox { DropDownStyle = ComboBoxStyle.DropDownList };
+            this.gridSimple.Add("Switch", this.cboButtonSwitch, "A switch Input that a Link reads, by its variable name. Holding the shortcut button is the same as that switch being on.", full: true);
+            this.lblButtonSwitchInfo = this.gridSimple.AddHint("");
+            this.cboButtonSwitch.SelectedIndexChanged += (s, e) => UpdateButtonSwitchInfo();
+            this.txtButtonOnValue  = new ModernNumeric { Minimum = -2147483648, Maximum = 2147483647, Value = 1 };
+            this.txtButtonOffValue = new ModernNumeric { Minimum = -2147483648, Maximum = 2147483647, Value = 0 };
+            this.gridSimple.Add("On value", this.txtButtonOnValue, "Value sent to ProSim while the shortcut button is held down.");
+            this.gridSimple.Add("Off value", this.txtButtonOffValue, "Value sent to ProSim when the shortcut button is released.");
             this.pnlAdvancedProperties_Simple.Controls.Add(this.gridSimple);
         }
 
         private void InitializeOutputsFields_Custom()
         {
-            this.gridOutputs = new FormGrid(_tips);
-            var grid = this.gridOutputs;
+            // Hub, port, channel and ProSim ref come from the common form; the rest folds away under "Advanced"
+            var outer = new FormGrid(_tips);
+            var grid = this.gridOutputs = NewAdvancedGrid(outer, out this.foldOutputsAdvanced);
             this.chkOutputInverse = new CheckBox { Text = "Invert signal logic" };
             this.txtOutputDelayOn = new ModernNumeric { Maximum = 600000 };
             this.txtOutputMaxTimeOn = new ModernNumeric { Maximum = 600000 };
             this.txtOutputRefOff = new ProsimRefBox { OmitPrefix = true };
-            this.txtOutputUserVar = new ModernTextBox();
+            this.txtOutputFreq = new ModernTextBox();
             this.cboGateOperator = new ModernComboBox { DropDownStyle = ComboBoxStyle.DropDownList };
             this.cboGateOperator.Items.Add("OR"); this.cboGateOperator.Items.Add("AND");
             this.txtOutputRef2 = new ProsimRefBox { OmitPrefix = true };
@@ -577,16 +649,17 @@ namespace Phidgets2Prosim
             grid.Add("Max on (ms)", this.txtOutputMaxTimeOn, "Switch off again after this long (0 = stay on).");
             grid.AddCheck(this.chkOutputInverse, "Swap on and off.");
             grid.Add("Operator", this.cboGateOperator, "How the DataRef and the alternative DataRef combine.");
-            grid.Section("DataRefs");
+            this.sectionOutputRefs = grid.Section("DataRefs");
             grid.Add("Off trigger ref", this.txtOutputRefOff, "Optional DataRef that switches the output off when it is active.", full: true);
             grid.Add("Alternative ref 2", this.txtOutputRef2, "Gates: second DataRef combined with the first using the operator.", full: true);
-            grid.Add("User variable", this.txtOutputUserVar, "Optional ProSim user variable to update as well.", full: true);
             this.sectionOutputBrightness = grid.Section("Brightness");
-            grid.Add("On (0–1)", this.txtValueOn, "Voltage ratio used when the output is on.");
-            grid.Add("Off (0–1)", this.txtValueOff, "Voltage ratio used when the output is off.");
+            grid.Add("On (0–1)", this.txtValueOn, "Voltage ratio used when the output is on. A Link uses it at the top of its input.");
+            grid.Add("Off (0–1)", this.txtValueOff, "Voltage ratio used when the output is off. A Link uses it at the bottom of its input.");
             grid.Add("Dim (0–1)", this.txtValueDim, "Voltage ratio used when the output is dimmed.");
-            InitializeOutputTestControls();
-            this.pnlAdvancedProperties_Outputs.Controls.Add(grid);
+            grid.Add("Frequency (Hz)", this.txtOutputFreq, "Optional PWM frequency, set whenever the output opens. Empty keeps the device default.");
+            this.txtOutputFreq.HandleCreated += (s, e) => SendMessage(this.txtOutputFreq.Handle, EM_SETCUEBANNER, (System.IntPtr)1, "optional");
+            InitializeOutputTestControls(outer);
+            this.pnlAdvancedProperties_Outputs.Controls.Add(outer);
         }
 
         // ══════════════════════════════════════════════════════════════════════
@@ -751,15 +824,18 @@ namespace Phidgets2Prosim
             this.txtBrakeReleaseMaxTime = SpecialNud(0, 600000, 0, 100);
 
             b.Section("Variables");
-            b.Add("Switch", this.txtBrakeSwitchVar, "ProSim variable of the parking brake switch.", full: true);
-            b.Add("Relay", this.txtBrakeRelayVar, "ProSim variable that drives the brake relay.", full: true);
-            b.Add("Release", this.txtBrakeReleaseVar, "ProSim variable that drives the release solenoid.", full: true);
+            b.AddHint("These are variable names, not ProSim DataRefs. Under I/O Mappings, set Connect to = Variable (name) " +
+                      "on an Input for the switch, and on an Output for the relay and for the release, then type the same names here " +
+                      "(capitals and spaces count).");
+            b.Add("Switch", this.txtBrakeSwitchVar, "Variable name of the Input wired to the parking brake switch (its Active value must be 1).", full: true);
+            b.Add("Relay", this.txtBrakeRelayVar, "Variable name of the Output that drives the brake relay.", full: true);
+            b.Add("Release", this.txtBrakeReleaseVar, "Variable name of the Output that drives the release solenoid. Leave empty to never drive a release.", full: true);
             b.Section("Toe brakes");
-            b.Add("Engage threshold", this.txtBrakeToeThresh, "Toe brake pressure that sets the parking brake.");
-            b.Add("Release threshold", this.txtBrakeReleaseThresh, "Toe brake pressure that releases the parking brake.");
+            b.Add("Engage threshold", this.txtBrakeToeThresh, "The relay turns on when both toe brakes are pressed past this, the switch is on and ProSim's parking brake is not set yet.");
+            b.Add("Release threshold", this.txtBrakeReleaseThresh, "Not used at the moment: the release follows ProSim's own parking brake release.");
             b.Section("Release timing");
-            b.Add("Delay (ms)", this.txtBrakeReleaseDelay, "Wait this long before releasing.");
-            b.Add("Max on time (ms)", this.txtBrakeReleaseMaxTime, "Stop driving the release after this long.");
+            b.Add("Delay (ms)", this.txtBrakeReleaseDelay, "Wait this long after ProSim releases the parking brake before driving the release.");
+            b.Add("Max on time (ms)", this.txtBrakeReleaseMaxTime, "Stop driving the release after this long (0 = leave it on).");
             this.pnlSpecialBrake.Controls.Add(b);
             host.Controls.Add(this.pnlSpecialBrake);
 
@@ -845,13 +921,15 @@ namespace Phidgets2Prosim
         private ModernButton btnSaveProsimIP;
         private Label connectionStatusLabel; // Preserve name
 
-        private Panel cardTelemetry;
-        private Label lblTelemetryTitle;
-        private FlowLayoutPanel flowTelemetry;
+        private TabStrip flowDashboardTabs;
+        private ModernButton btnTabStatus;
+        private ModernButton btnTabLog;
+        private Panel pnlStatusView;
+        private StatusBoard statusBoard;
 
         private Panel cardLogs;
         private Label lblLogsTitle;
-        private TextBox txtLog; // Preserve name
+        private LogView txtLog; // Preserve name
         private ModernButton btnLogClear; // Preserve name
         private ModernButton btnLogOk; // Preserve name
 
@@ -881,6 +959,8 @@ namespace Phidgets2Prosim
         private HubPortComboBox nudDeviceHubPort;
         private ComboBox cboDeviceChannel;
         private ProsimRefBox txtDeviceProsimRef;
+        private ComboBox cboDeviceSource;
+        private TextBox txtDeviceVariable;
 
         // Type-specific blocks (shown per category)
         private FormGrid pnlGeneralProperties;
@@ -889,13 +969,16 @@ namespace Phidgets2Prosim
         private Panel pnlAdvancedProperties_Outputs;
         private Panel pnlAdvancedProperties_Voltages;
         private Panel pnlAdvancedProperties_Simple;
-        private FormGrid gridOutputs, gridVoltage, gridSimple;
+        private FormGrid gridOutputs, gridVoltage, gridSimple, gridInputs;   // gridOutputs / gridInputs hold only the "Advanced" rows
+        private FoldHeader foldInputsAdvanced, foldOutputsAdvanced;
         private Control sectionOutputBrightness;
 
         // Specific editor fields (Inputs)
         private NumericUpDown txtInputValue;
         private NumericUpDown txtOffInputValue;
-        private TextBox txtInputUserVar;
+        private TextBox txtInputApiCall;
+        private TextBox txtInputOffApiCall;
+        private Control sectionInputAlso;
         private TextBox txtInputRef2;
         private TextBox txtInputRef3;
 
@@ -909,7 +992,8 @@ namespace Phidgets2Prosim
         private NumericUpDown txtValueOn;
         private NumericUpDown txtValueOff;
         private NumericUpDown txtValueDim;
-        private TextBox txtOutputUserVar;
+        private TextBox txtOutputFreq;
+        private Control sectionOutputRefs;
 
         // Specific editor fields (Voltages In & Out)
         private NumericUpDown txtVoltageMax;
@@ -929,6 +1013,9 @@ namespace Phidgets2Prosim
         // Specific editor fields (Encoders & Buttons)
         private NumericUpDown txtEncoderScale;
         private TextBox txtButtonName;
+        private ComboBox cboButtonSwitch;
+        private Label lblButtonSwitchInfo;
+        private ModernNumeric txtButtonOnValue, txtButtonOffValue;
 
         // Special settings tabs controls
         private TabStrip flowSpecialTabs;

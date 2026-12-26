@@ -45,7 +45,7 @@ namespace Phidgets2Prosim
         private async System.Threading.Tasks.Task StartVoltagePreview()
         {
             if (_previewStarting || PreviewRunning) return;
-            var hub = _hubs.GetAll().FirstOrDefault(h => HubText(h) == cboDeviceHub.Text);
+            var hub = SelectedHub();
             if (hub == null)
             {
                 MessageBox.Show("Select a Phidgets hub first.", "Preview", MessageBoxButtons.OK, MessageBoxIcon.Warning);
@@ -72,6 +72,7 @@ namespace Phidgets2Prosim
                 await System.Threading.Tasks.Task.Run(() =>
                 {
                     foreach (var v in live) { v.Close(); _previewReleased.Add(v); }
+                    ReleaseLinksOn(LinkNames.KeyOf(hub.Serial, port, channel));   // a link may hold this input
                     if (range)
                     {
                         var vi = new Phidget22.VoltageInput();
@@ -134,6 +135,7 @@ namespace Phidgets2Prosim
             var released = _previewReleased.ToList();
             _previewReleased.Clear();
             foreach (var v in released) v.Reconnect();
+            ReconnectLinksLive();
         }
 
         // Called from Phidget threads

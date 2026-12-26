@@ -8,6 +8,14 @@ using System.Threading.Tasks;
 internal class PhidgetsEncoder : PhidgetDevice
 {
     private readonly Phidget22.Encoder encoder = new Phidget22.Encoder();
+    public override System.Collections.Generic.IEnumerable<Phidget22.Phidget> GetChannels() { yield return encoder; }
+
+    public override bool ReopenMissing(Func<int, int, bool> isBack)
+    {
+        if (!Enabled || !isBack(Serial, HubPort) || !NeedsReopen(encoder)) return false;
+        _ = Open();
+        return true;
+    }
 
     public bool Enabled { get; set; } = true;
 
@@ -26,7 +34,8 @@ private readonly Func<bool> _shouldUpdate;
         int channel,
         string prosimDataRef,
         ProSimConnect connection,
-        Func<bool> shouldUpdate = null)
+        Func<bool> shouldUpdate = null,
+        bool openNow = true)
     {
         Serial = deviceSerialNumber;
         HubPort = hubPort;
@@ -34,9 +43,12 @@ private readonly Func<bool> _shouldUpdate;
         ProsimDataRef = prosimDataRef;
         Connection = connection;
         _shouldUpdate = shouldUpdate ?? (() => true);
-        _dataRef = new DataRef(ProsimDataRef, 200, Connection, true);
+        _dataRef = SharedRef(ProsimDataRef, 200, Connection);   // never disposed: see PhidgetDevice.SharedRef
         encoder.PositionChange += Encoder_PositionChange;
-        _ = Open();
+        RestoreOnAttach(encoder, $"Encoder {ProsimDataRef} [{HubPort}] Ch:{Channel}",
+            () => encoder.PositionChangeTrigger = PositionChangeTrigger);
+        if (openNow) _ = Open();
+        else SetQueued(encoder);   // opened later by the owner (trim wheel); "opening" on the dashboard until then
     }
 
     public async Task Open()

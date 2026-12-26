@@ -15,6 +15,12 @@ namespace Phidgets2Prosim
         // NEW: Optional COS output for SIN/COS mode
         private readonly VoltageOutput cosVoltageOutput = new VoltageOutput();
 
+        public override System.Collections.Generic.IEnumerable<Phidget> GetChannels()
+        {
+            yield return voltageOutput;
+            if (UseSinCos) yield return cosVoltageOutput;
+        }
+
         public double ScaleFactor { get; set; } = 1.0;
         public double Offset { get; set; } = 0.0;
 
@@ -97,8 +103,6 @@ namespace Phidgets2Prosim
         // Internals
         // ---------------------------
 
-        private double lastVoltage = 0;
-
         private double currentPosition = 0;   // used in single-channel mode (volts)
         private double targetPosition = 0;    // used in single-channel mode (volts)
 
@@ -122,6 +126,9 @@ namespace Phidgets2Prosim
             HubPort = hubPort;
             ProsimDataRef = prosimDataRef;
 
+            RestoreOnAttach(voltageOutput, $"Voltage output {ProsimDataRef}", () => WriteCurrentPosition(voltageOutput));
+            RestoreOnAttach(cosVoltageOutput, $"Voltage output {ProsimDataRef} (cos)", () => WriteCurrentPosition(cosVoltageOutput));
+
             try
             {
                 // Set ProSim dataref
@@ -142,7 +149,26 @@ namespace Phidgets2Prosim
                 {
                     voltageOutput.Close();
                 }
+            }
+            catch { }
 
+            await OpenSin();
+            // Only open the COS channel/device if SIN/COS mode is enabled
+            if (UseSinCos) await OpenCos();
+        }
+
+        public override bool ReopenMissing(Func<int, int, bool> isBack)
+        {
+            bool any = false;
+            if (isBack(Serial, HubPort) && NeedsReopen(voltageOutput)) { _ = OpenSin(); any = true; }
+            if (UseSinCos && isBack(CosSerial ?? Serial, CosHubPort ?? HubPort) && NeedsReopen(cosVoltageOutput)) { _ = OpenCos(); any = true; }
+            return any;
+        }
+
+        private async Task OpenSin()
+        {
+            try
+            {
                 voltageOutput.DeviceSerialNumber = Serial;
                 voltageOutput.Channel = SinChannel;
 
@@ -152,31 +178,38 @@ namespace Phidgets2Prosim
                     voltageOutput.IsRemote = true;
                 }
 
-                await Task.Run(() => voltageOutput.Open(4000));
-                voltageOutput.Voltage = 0;
-
-                // Only open the COS channel/device if SIN/COS mode is enabled
-                if (UseSinCos && !cosVoltageOutput.IsOpen)
-                {
-                    int cosSerial = CosSerial ?? Serial;
-                    int cosHubPort = CosHubPort ?? HubPort;
-
-                    cosVoltageOutput.DeviceSerialNumber = cosSerial;
-                    cosVoltageOutput.Channel = CosChannel;
-
-                    if (cosHubPort >= 0)
-                    {
-                        cosVoltageOutput.HubPort = cosHubPort;
-                        cosVoltageOutput.IsRemote = true;
-                    }
-
-                    await Task.Run(() => cosVoltageOutput.Open(4000));
-                    cosVoltageOutput.Voltage = 0;
-                }
+                await OpenInBackground(voltageOutput, 4000, () => WriteCurrentPosition(voltageOutput));
             }
             catch (Exception ex)
             {
                 SendErrorLog($"Voltage output Open failed - {ProsimDataRef} to {Serial} [{HubPort}]");
+                SendErrorLog(ex.Message);
+                Debug.WriteLine(ex);
+            }
+        }
+
+        private async Task OpenCos()
+        {
+            int cosSerial = CosSerial ?? Serial;
+            int cosHubPort = CosHubPort ?? HubPort;
+            try
+            {
+                if (cosVoltageOutput.IsOpen) return;
+
+                cosVoltageOutput.DeviceSerialNumber = cosSerial;
+                cosVoltageOutput.Channel = CosChannel;
+
+                if (cosHubPort >= 0)
+                {
+                    cosVoltageOutput.HubPort = cosHubPort;
+                    cosVoltageOutput.IsRemote = true;
+                }
+
+                await OpenInBackground(cosVoltageOutput, 4000, () => WriteCurrentPosition(cosVoltageOutput));
+            }
+            catch (Exception ex)
+            {
+                SendErrorLog($"Voltage output (cos) Open failed - {ProsimDataRef} to {cosSerial} [{cosHubPort}]");
                 SendErrorLog(ex.Message);
                 Debug.WriteLine(ex);
             }
@@ -188,15 +221,38 @@ namespace Phidgets2Prosim
             GotoValue(value, dataRef.name);
         }
 
+        // Set by the first value from ProSim; until then a channel that attaches is set to 0 V
+        private volatile bool _hasValue;
+
+        /// <summary>
+        /// Writes where the needle is now to <paramref name="channel"/>: on open, and whenever the channel re-attaches (the
+        /// device comes back at 0 V after losing power, and the timer only writes while the needle is moving).
+        /// </summary>
+        private void WriteCurrentPosition(VoltageOutput channel)
+        {
+            if (!_hasValue) { channel.Voltage = 0; return; }
+            if (!UseSinCos)
+            {
+                if (ReferenceEquals(channel, voltageOutput)) channel.Voltage = ClampToDevice(channel, currentPosition);
+                return;
+            }
+            SinCosVolts(currentAngleDeg, out double sinV, out double cosV);
+            channel.Voltage = ClampToDevice(channel, ReferenceEquals(channel, voltageOutput) ? sinV : cosV);
+        }
+
+        /// <summary>A ProSim value as volts (single-channel mode): value ÷ scale + offset; a value of 0 or less gives the offset.</summary>
+        internal static double ToVolts(double value, double scaleFactor, double offset)
+            => (value > 0 ? Math.Round(value / scaleFactor, 2) : 0) + offset;
+
         public void GotoValue(double value, string name)
         {
+            _hasValue = true;
             // Keep existing behavior when NOT using Sin/Cos:
             // - value <= 0 becomes 0V
             // - value > 0 -> (value / ScaleFactor) + Offset
             if (!UseSinCos)
             {
-                var convertedValue = value > 0 ? Math.Round((value / ScaleFactor), 2) : 0;
-                convertedValue = convertedValue + Offset;
+                var convertedValue = ToVolts(value, ScaleFactor, Offset);
 
                 if (convertedValue > 10 || convertedValue < -10)
                 {
@@ -349,25 +405,7 @@ namespace Phidgets2Prosim
                 }
             }
 
-            // Convert angle to radians for trig
-            double rad = currentAngleDeg * (Math.PI / 180.0);
-
-
-            double sinV = AmplitudeVolts * Math.Sin(rad);
-            double cosV = AmplitudeVolts * Math.Cos(rad);
-
-            if (InvertSin) sinV = -sinV;
-            if (InvertCos) cosV = -cosV;
-
-            if (SwapSinCos)
-            {
-                double tmp = sinV;
-                sinV = cosV;
-                cosV = tmp;
-            }
-
-            sinV = Clamp(sinV, -10.0, 10.0);
-            cosV = Clamp(cosV, -10.0, 10.0);
+            SinCosVolts(currentAngleDeg, out double sinV, out double cosV);
 
             try
             {
@@ -389,9 +427,30 @@ namespace Phidgets2Prosim
         // ---------------------------
         private static double Clamp(double v, double min, double max) => v < min ? min : (v > max ? max : v);
 
+        // The SIN and COS voltages for an angle, after the wiring options (invert / swap) and clamped to ±10 V
+        private void SinCosVolts(double angleDeg, out double sinV, out double cosV)
+        {
+            double rad = angleDeg * (Math.PI / 180.0);
+            sinV = AmplitudeVolts * Math.Sin(rad);
+            cosV = AmplitudeVolts * Math.Cos(rad);
+
+            if (InvertSin) sinV = -sinV;
+            if (InvertCos) cosV = -cosV;
+
+            if (SwapSinCos)
+            {
+                double tmp = sinV;
+                sinV = cosV;
+                cosV = tmp;
+            }
+
+            sinV = Clamp(sinV, -10.0, 10.0);
+            cosV = Clamp(cosV, -10.0, 10.0);
+        }
+
         // Phidget throws 0x10 "Not enough space" when the requested voltage is outside the device's range
         // (e.g. a negative value on a 0..10V output), so clamp to what the attached device reports.
-        private static double ClampToDevice(VoltageOutput output, double v)
+        internal static double ClampToDevice(VoltageOutput output, double v)
         {
             try { return Clamp(v, output.MinVoltage, output.MaxVoltage); }
             catch { return v; }

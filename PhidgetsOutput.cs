@@ -13,6 +13,7 @@ namespace Phidgets2Prosim
     internal class PhidgetsOutput : PhidgetDevice
     {
         DigitalOutput digitalOutput = new DigitalOutput();
+        public override System.Collections.Generic.IEnumerable<Phidget> GetChannels() { yield return digitalOutput; }
         private CancellationTokenSource blinkCancellation;
         public int BlinkFastIntervalMs { get; set; } = 300; // Default blink interval
         public int BlinkSlowIntervalMs { get; set; } = 600; // Default blink interval
@@ -34,6 +35,23 @@ namespace Phidgets2Prosim
         public double ValueOn { get; set; } = 1;
         public double ValueOff { get; set; } = 0;
         public double ValueDim { get; set; } = 0.7;
+
+        /// <summary>PWM frequency in Hz, set (clamped to the device's range) whenever the output attaches; null keeps the default.</summary>
+        public double? Frequency
+        {
+            get => _frequency;
+            set
+            {
+                _frequency = value;
+                // set after the open was started: if the channel attached already, apply it now (else the attach does)
+                bool attached;
+                try { attached = digitalOutput.Attached; } catch { attached = false; }
+                if (attached) ApplyFrequency();
+            }
+        }
+        private double? _frequency;
+
+        private void ApplyFrequency() => TrySetFrequency(digitalOutput, Frequency, $"Output {ProsimDataRef} [{HubPort}] Ch:{Channel}");
 		private bool _initFromVarDone = false;
 
 		private string _variable;
@@ -74,6 +92,7 @@ namespace Phidgets2Prosim
 				if (Inverse) on = !on;
 
 				var duty = on ? ValueOn : ValueOff;
+				RememberDuty(duty);
 				digitalOutput.DutyCycle = duty;
 
 				SendInfoLog($"[SUB:OUTPUT] Initial state from '{_variable}' = {init} => {(on ? "ON" : "OFF")} (Duty={duty})");
@@ -113,6 +132,7 @@ namespace Phidgets2Prosim
 						if (Inverse) on = !on;
 
 						double duty = on ? ValueOn : ValueOff;
+						RememberDuty(duty);
 
 						if (digitalOutput.IsOpen && digitalOutput.Attached)
 						{
@@ -149,6 +169,24 @@ namespace Phidgets2Prosim
 
 		private IDisposable _variableSubscription;
 
+		// The last steady duty cycle commanded (null until the first command, and while blinking). Written back when the
+		// output attaches: a hub that lost power comes back with every output off, and ProSim only sends a value on change.
+		private readonly object _dutyLock = new object();
+		private double? _commandedDuty;
+
+		private void RememberDuty(double? duty)
+		{
+			lock (_dutyLock) _commandedDuty = duty;
+		}
+
+		private void RestoreDuty()
+		{
+			if (blinkCancellation != null) return;   // the blink loop keeps toggling it
+			double? duty;
+			lock (_dutyLock) duty = _commandedDuty;
+			if (duty.HasValue) digitalOutput.DutyCycle = duty.Value;
+		}
+
 		public PhidgetsOutput(int serial, int hubPort, int channel, string prosimDataRef, ProSimConnect connection, bool isGate = false, string prosimDataRefOff = null, string prosimDataRef2 = null, string gateOperator = "OR")
 		{
             IsGate = isGate;
@@ -172,8 +210,10 @@ namespace Phidgets2Prosim
                 }
                 digitalOutput.Channel = Channel;
                 digitalOutput.DeviceSerialNumber = Serial;
-                
-                Open();
+                // Hundreds of outputs come back with a hub: their re-attach is not logged one by one
+                RestoreOnAttach(digitalOutput, $"Output {ProsimDataRef} [{HubPort}] Ch:{Channel}", () => { ApplyFrequency(); RestoreDuty(); }, logReattach: false);
+
+                _ = Open();
 
                 // Set ProSim dataref
                 DataRef dataRef = new DataRef(prosimDataRef, 5, connection);
@@ -222,6 +262,7 @@ namespace Phidgets2Prosim
                     if (gen != Volatile.Read(ref _cmdGen)) return;   // superseded while waiting
                 }
 
+				RememberDuty(dutyCycle);
 				digitalOutput.BeginSetDutyCycle(dutyCycle, delegate (IAsyncResult result)
 				{
 					try
@@ -265,6 +306,7 @@ namespace Phidgets2Prosim
         {
             try
             {
+				RememberDuty(dutyCycle);
 				digitalOutput.BeginSetDutyCycle(dutyCycle, delegate (IAsyncResult result)
 				{
 					try
@@ -308,7 +350,7 @@ namespace Phidgets2Prosim
             _variableSubscription?.Dispose();
             digitalOutput.Close();
             }
-            catch (Exception ex)
+            catch (Exception)
             {
             SendInfoLog($"-> Detached/Closed {ProsimDataRef} to  [{HubPort}] Ch:{Channel}");
             }   
@@ -456,6 +498,7 @@ namespace Phidgets2Prosim
             }
 
             _blinkFast = fast;
+            RememberDuty(null);   // blinking: nothing steady to restore (the loop resumes by itself after a dropout)
             blinkCancellation = new CancellationTokenSource();
             _ = BlinkAsync(blinkCancellation.Token, fast);
         }
@@ -466,7 +509,14 @@ namespace Phidgets2Prosim
             {
                 while (!token.IsCancellationRequested)
                 {
-                    digitalOutput.DutyCycle = digitalOutput.DutyCycle == 1 ? 0 : 1;
+                    // While the hub is gone, keep the loop alive (skip the write) so blinking resumes when it comes back.
+                    // It used to end on the first failed write, and a repeated blink command never restarted it.
+                    try
+                    {
+                        if (digitalOutput.Attached)
+                            digitalOutput.DutyCycle = digitalOutput.DutyCycle == 1 ? 0 : 1;
+                    }
+                    catch (PhidgetException) { }
                     await Task.Delay(fast ? BlinkFastIntervalMs : BlinkSlowIntervalMs, token);
                 }
             }

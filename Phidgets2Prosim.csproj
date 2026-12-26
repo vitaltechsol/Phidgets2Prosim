@@ -75,8 +75,8 @@
     <Reference Include="System.Net.Http" />
     <Reference Include="System.Windows.Forms" />
     <Reference Include="System.Xml" />
-    <Reference Include="YamlDotNet, Version=15.0.0.0, Culture=neutral, PublicKeyToken=ec19458f3c15af5e, processorArchitecture=MSIL">
-      <HintPath>packages\YamlDotNet.15.1.0\lib\net47\YamlDotNet.dll</HintPath>
+    <Reference Include="YamlDotNet, Version=18.0.0.0, Culture=neutral, PublicKeyToken=ec19458f3c15af5e, processorArchitecture=MSIL">
+      <HintPath>packages\YamlDotNet.18.1.2\lib\net47\YamlDotNet.dll</HintPath>
     </Reference>
   </ItemGroup>
   <ItemGroup>
@@ -84,7 +84,6 @@
     <Compile Include="ConfigYaml.cs" />
     <Compile Include="Custom_TrimWheel.cs" />
     <Compile Include="Custom_ParkingBrake.cs" />
-    <Compile Include="DefaultIntput.cs" />
     <Compile Include="HubPortComboBox.cs">
       <SubType>Component</SubType>
     </Compile>
@@ -98,6 +97,13 @@
       <SubType>Component</SubType>
     </Compile>
     <Compile Include="ModernInputs.cs" />
+    <Compile Include="MotorTuningSliders.cs" />
+    <Compile Include="ErrorBadgeState.cs" />
+    <Compile Include="LiveTest.cs" />
+    <Compile Include="SettingSlider.cs">
+      <SubType>UserControl</SubType>
+    </Compile>
+    <Compile Include="TaskbarBadge.cs" />
     <Compile Include="UiLog.cs" />
     <Compile Include="MultiInputEditorUI.cs">
       <SubType>Form</SubType>
@@ -107,6 +113,9 @@
     </Compile>
     <Compile Include="ConfigInstances.cs" />
     <Compile Include="DCMotorEditorUI.cs" />
+    <Compile Include="DCMotorPositionTestUI.cs">
+      <SubType>Form</SubType>
+    </Compile>
     <Compile Include="BLDCMotorEditorUI.cs">
       <SubType>Form</SubType>
     </Compile>
@@ -129,14 +138,23 @@
     <Compile Include="InputTestUI.cs">
       <SubType>Form</SubType>
     </Compile>
+    <Compile Include="LinkNames.cs" />
     <Compile Include="LinkEditorUI.cs">
       <SubType>Form</SubType>
     </Compile>
     <Compile Include="PhidgetsLink.cs" />
+    <Compile Include="ProsimShortcutsUI.cs">
+      <SubType>Form</SubType>
+    </Compile>
     <Compile Include="VoltageEditorUI.cs">
       <SubType>Form</SubType>
     </Compile>
     <Compile Include="HubManager.cs" />
+    <Compile Include="HubPresenceMonitor.cs" />
+    <Compile Include="StartupStatus.cs" />
+    <Compile Include="StatusBoard.cs">
+      <SubType>Component</SubType>
+    </Compile>
     <Compile Include="HubWorkflowService.cs" />
     <Compile Include="PhidgetDevice.cs" />
     <Compile Include="PhidgetsButton.cs" />
@@ -145,6 +163,7 @@
     <Compile Include="PhidgetsEncoder.cs" />
     <Compile Include="PhidgetsMotorBase.cs" />
     <Compile Include="PhidgetsVoltageInput.cs" />
+    <Compile Include="ApiCaller.cs" />
     <Compile Include="PhidgetsInput.cs" />
     <Compile Include="PhidgetsBLDCMotor.cs" />
     <Compile Include="PhidgetsHub.cs" />

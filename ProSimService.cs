@@ -86,7 +86,8 @@ namespace Phidgets2Prosim
             try
             {
                 _userDisconnected = true;
-                _pauseDataRef = null;   // GC will clean up; no explicit close API
+                // (simulator.pause stays subscribed: the connection re-registers it when ProSim is connected again, and
+                // SubscribePause runs only once)
                 RaiseInfo("ProSim service disconnected.");
             }
             catch (Exception ex)
@@ -98,13 +99,14 @@ namespace Phidgets2Prosim
         // ── simulator.pause subscription ─────────────────────────────────────────
 
         /// <summary>
-        /// Subscribes to the simulator.pause DataRef.
+        /// Subscribes to the simulator.pause DataRef (once: a second call does nothing).
         /// Must be called after a successful connect (connection must be live).
         /// </summary>
         public void SubscribePause()
         {
             try
             {
+                if (_pauseDataRef != null) return;   // already subscribed: a second ref would report every pause twice
                 _pauseDataRef = new DataRef("simulator.pause", 100, _connection);
                 _pauseDataRef.onDataChange += OnPauseDataChange;
             }

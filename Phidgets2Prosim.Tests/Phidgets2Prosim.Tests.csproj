@@ -29,7 +29,7 @@
       <HintPath>..\packages\Phidget22.NET.1.27.20261112\lib\net462\Phidget22.NET.dll</HintPath>
     </Reference>
     <Reference Include="YamlDotNet">
-      <HintPath>..\packages\YamlDotNet.15.1.0\lib\net47\YamlDotNet.dll</HintPath>
+      <HintPath>..\packages\YamlDotNet.18.1.2\lib\net47\YamlDotNet.dll</HintPath>
     </Reference>
     <Reference Include="ProSimSDK">
       <HintPath>..\ProSimSDK.dll</HintPath>

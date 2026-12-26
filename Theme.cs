@@ -205,6 +205,8 @@ namespace Phidgets2Prosim
         Tab,
         /// <summary>Sidebar navigation item.</summary>
         Nav,
+        /// <summary>Small momentary button on the sidebar (ProSim Shortcuts): lights up while held.</summary>
+        Shortcut,
     }
 
     /// <summary>Flat rounded button; <see cref="Kind"/> picks the colours so all views look the same.</summary>
@@ -264,6 +266,11 @@ namespace Phidgets2Prosim
                     radius = 0;
                     fill = _selected || _down ? Theme.SidebarActive : _hover ? Theme.SidebarHover : Theme.Sidebar;
                     fore = _selected ? Color.White : _hover ? Hex(0xE2E8F0) : Theme.SidebarText; break;
+                case ButtonKind.Shortcut:
+                    radius = 4;
+                    fill = _down ? Theme.Accent : _hover ? Hex(0x334155) : Theme.SidebarHover;
+                    border = _down ? Theme.Accent : Hex(0x334155);
+                    fore = _down || _hover ? Color.White : Hex(0xE2E8F0); break;
                 default: // Secondary
                     fill = _down ? Theme.Hex(0xF1F5F9) : _hover ? Theme.Hex(0xF8FAFC) : Color.White;
                     border = _hover ? Theme.Disabled : Theme.BorderStrong;
@@ -273,7 +280,8 @@ namespace Phidgets2Prosim
             if (!Enabled)
             {
                 fore = Theme.Disabled;
-                if (_kind != ButtonKind.Tab && _kind != ButtonKind.Nav) { fill = Theme.Hex(0xF1F5F9); border = Theme.Border; }
+                if (_kind == ButtonKind.Shortcut) { fore = Hex(0x475569); fill = Theme.Sidebar; border = Theme.SidebarHover; }
+                else if (_kind != ButtonKind.Tab && _kind != ButtonKind.Nav) { fill = Theme.Hex(0xF1F5F9); border = Theme.Border; }
             }
 
             if (!fill.IsEmpty)
@@ -391,41 +399,79 @@ namespace Phidgets2Prosim
         }
     }
 
-    /// <summary>"12  Outputs": one device count on the dashboard.</summary>
-    internal class StatChip : Control
+    /// <summary>
+    /// A section header that folds: a chevron, the title and a hairline. Clicking it (or Space / Enter when focused)
+    /// flips <see cref="Expanded"/>; the owner shows or hides the fields it governs on <see cref="ExpandedChanged"/>.
+    /// </summary>
+    internal class FoldHeader : Control
     {
-        private readonly int _count;
-        private readonly string _caption;
-        private static readonly Font CountFont = new Font("Segoe UI Semibold", 12F);
-        private static readonly Font CaptionFont = new Font("Segoe UI", 8.25F);
+        private bool _expanded, _hover;
 
-        public StatChip(string caption, int count)
+        public event EventHandler ExpandedChanged;
+
+        public FoldHeader(string text)
         {
-            _count = count;
-            _caption = caption;
-            SetStyle(ControlStyles.UserPaint | ControlStyles.AllPaintingInWmPaint | ControlStyles.OptimizedDoubleBuffer, true);
-            int w = TextRenderer.MeasureText(count.ToString(), CountFont, new Size(int.MaxValue, 30), TextFormatFlags.NoPadding).Width
-                  + TextRenderer.MeasureText(caption, CaptionFont, new Size(int.MaxValue, 30), TextFormatFlags.NoPadding).Width;
-            Size = new Size(w + 34, 36);
-            Margin = new Padding(0, 0, 8, 6);
+            Text = text;
+            Height = 24;
+            Dock = DockStyle.Fill;
+            Margin = new Padding(0, 10, 0, 2);
+            Cursor = Cursors.Hand;
+            TabStop = true;
+            SetStyle(ControlStyles.UserPaint | ControlStyles.AllPaintingInWmPaint | ControlStyles.OptimizedDoubleBuffer
+                   | ControlStyles.ResizeRedraw | ControlStyles.Selectable, true);
+            Font = new Font("Segoe UI Semibold", 8F);
         }
+
+        public bool Expanded
+        {
+            get => _expanded;
+            set
+            {
+                if (_expanded == value) return;
+                _expanded = value;
+                Invalidate();
+                ExpandedChanged?.Invoke(this, EventArgs.Empty);
+            }
+        }
+
+        protected override void OnClick(EventArgs e) { base.OnClick(e); Focus(); Expanded = !Expanded; }
+        protected override void OnMouseEnter(EventArgs e) { base.OnMouseEnter(e); _hover = true; Invalidate(); }
+        protected override void OnMouseLeave(EventArgs e) { base.OnMouseLeave(e); _hover = false; Invalidate(); }
+        protected override void OnGotFocus(EventArgs e) { base.OnGotFocus(e); Invalidate(); }
+        protected override void OnLostFocus(EventArgs e) { base.OnLostFocus(e); Invalidate(); }
+
+        protected override void OnKeyDown(KeyEventArgs e)
+        {
+            base.OnKeyDown(e);
+            if (e.KeyCode == Keys.Space || e.KeyCode == Keys.Enter) { Expanded = !Expanded; e.Handled = true; }
+        }
+
+        protected override bool IsInputKey(Keys keyData) => keyData == Keys.Enter || keyData == Keys.Space || base.IsInputKey(keyData);
 
         protected override void OnPaint(PaintEventArgs e)
         {
             var g = e.Graphics;
             g.Clear(Theme.BackBehind(this));
             g.SmoothingMode = SmoothingMode.AntiAlias;
-            bool active = _count > 0;
-            var r = new Rectangle(0, 0, Width - 1, Height - 1);
-            using (var path = Theme.Round(r, 8))
-            {
-                using (var br = new SolidBrush(active ? Theme.SuccessSoft : Theme.Hex(0xF8FAFC))) g.FillPath(br, path);
-                using (var pen = new Pen(active ? Theme.SuccessBorder : Theme.Border)) g.DrawPath(pen, path);
-            }
-            var flags = TextFormatFlags.VerticalCenter | TextFormatFlags.NoPadding | TextFormatFlags.NoPrefix | TextFormatFlags.Left;
-            var cs = TextRenderer.MeasureText(g, _count.ToString(), CountFont, new Size(int.MaxValue, Height), TextFormatFlags.NoPadding);
-            TextRenderer.DrawText(g, _count.ToString(), CountFont, new Rectangle(12, 0, cs.Width + 2, Height), active ? Theme.Success : Theme.Disabled, flags);
-            TextRenderer.DrawText(g, _caption, CaptionFont, new Rectangle(12 + cs.Width + 6, 1, Width - cs.Width - 18, Height), Theme.Muted, flags);
+            Color fore = _hover ? Theme.AccentHover : Theme.Accent;
+
+            // chevron: pointing right when folded, down when open
+            float cx = 5, cy = Height / 2f, s = 3.5f;
+            using (var pen = new Pen(fore, 1.6f) { StartCap = LineCap.Round, EndCap = LineCap.Round, LineJoin = LineJoin.Round })
+                g.DrawLines(pen, _expanded
+                    ? new[] { new PointF(cx - s, cy - s / 2), new PointF(cx, cy + s / 2), new PointF(cx + s, cy - s / 2) }
+                    : new[] { new PointF(cx - s / 2, cy - s), new PointF(cx + s / 2, cy), new PointF(cx - s / 2, cy + s) });
+            g.SmoothingMode = SmoothingMode.None;
+
+            const int textX = 16;
+            string t = (Text ?? "").ToUpperInvariant();
+            var sz = TextRenderer.MeasureText(g, t, Font, new Size(int.MaxValue, Height), TextFormatFlags.NoPadding | TextFormatFlags.NoPrefix);
+            var textPos = new Point(textX, (Height - sz.Height) / 2);
+            TextRenderer.DrawText(g, t, Font, textPos, fore, TextFormatFlags.NoPadding | TextFormatFlags.NoPrefix);
+            if (Focused && ShowFocusCues)
+                ControlPaint.DrawFocusRectangle(g, new Rectangle(textX - 2, textPos.Y - 1, sz.Width + 4, sz.Height + 2));
+            using (var pen = new Pen(Theme.Border))
+                g.DrawLine(pen, textX + sz.Width + 8, Height / 2, Width, Height / 2);
         }
     }
 }

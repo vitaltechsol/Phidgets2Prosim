@@ -38,8 +38,9 @@ namespace Phidgets2Prosim
             return true;
         }
 
-        // Voltage In and Voltage Out share one grid: show only the rows of the active category (rows close up by themselves)
-        private void ReflowVoltageFields(bool isOutput)
+        // Voltage In and Voltage Out share one grid: show only the rows of the active category (rows close up by themselves).
+        // A Voltage Out set to Variable is written by a Link as plain volts (scale + offset): no SIN/COS, no smoothing timer.
+        private void ReflowVoltageFields(bool isOutput, bool variable)
         {
             foreach (var c in new Control[] { txtVoltageMinChange, txtVoltageMax, chkVoltageUseRange, cboVoltageInterpolation, curveEditor,
                                               sectionVoltagePreview, btnVoltagePreview, lblVoltagePreviewStatus })
@@ -47,8 +48,11 @@ namespace Phidgets2Prosim
             // the power exponent only applies to Curve mode
             gridVoltage.SetVisible(txtVoltageCurvePower, !isOutput && cboVoltageInterpolation.Text == "Curve");
 
-            foreach (var c in new Control[] { txtVoltageScale, txtVoltageOffset, txtVoltageAmplitude, chkVoltageWrap360, chkVoltageUseSinCos })
-                gridVoltage.SetVisible(c, isOutput);
+            gridVoltage.SetVisible(txtVoltageScale, isOutput);
+            gridVoltage.SetVisible(txtVoltageOffset, isOutput);
+            foreach (var c in new Control[] { txtVoltageAmplitude, chkVoltageWrap360, chkVoltageUseSinCos })
+                gridVoltage.SetVisible(c, isOutput && !variable);
+            gridVoltage.SetVisible(txtVoltageInterval, !(isOutput && variable));
         }
 
         private bool _voltageMaxLoading;
@@ -72,8 +76,7 @@ namespace Phidgets2Prosim
             chkVoltageUseRange.Checked = false;
             chkVoltageWrap360.Checked = false;
             SetVoltageMax(255);
-            txtVoltageInputPoints.Text = "0,1";
-            txtVoltageOutputPoints.Text = "0,255";
+            SetVoltagePoints("0,1", "0,255");
             cboVoltageInterpolation.Text = "Linear";
             txtVoltageMinChange.Value = 0.002M;
             txtVoltageInterval.Value = 50M;
@@ -104,6 +107,20 @@ namespace Phidgets2Prosim
             v.WrapDegrees360 = chkVoltageWrap360.Checked;
         }
 
+        // Sets both point boxes, then updates the curve once. One at a time, the curve saw the new input points with the
+        // previous output points (e.g. the reset's 0..255), raised Max output to fit them, and never lowered it again.
+        private void SetVoltagePoints(string inputs, string outputs)
+        {
+            _curveSync = true;
+            try
+            {
+                txtVoltageInputPoints.Text = inputs;
+                txtVoltageOutputPoints.Text = outputs;
+            }
+            finally { _curveSync = false; }
+            if (curveEditor != null) ApplyPointsTextToEditor();
+        }
+
         // ── Voltage In ────────────────────────────────────────────────────────────
         private void LoadVoltageInputFields(PhidgetsVoltageInputInst vi)
         {
@@ -111,8 +128,7 @@ namespace Phidgets2Prosim
             // the max is the last output point (255 when unset); set it first so the curve axis fits the points
             var outs = vi.OutputPoints;
             SetVoltageMax(outs != null && outs.Count > 0 ? outs.Max() : 255);
-            txtVoltageInputPoints.Text = JoinPoints(vi.InputPoints);
-            txtVoltageOutputPoints.Text = JoinPoints(vi.OutputPoints);
+            SetVoltagePoints(JoinPoints(vi.InputPoints), JoinPoints(vi.OutputPoints));
             cboVoltageInterpolation.Text = vi.InterpolationMode.ToString();
             SetNud(txtVoltageMinChange, vi.MinChangeTriggerValue);
             SetNud(txtVoltageInterval, vi.DataInterval);

@@ -15,7 +15,8 @@ namespace Phidgets2Prosim.Tests
         private PhidgetsMultiInput _multi;
         private LogCapture _log;
 
-        private static readonly Regex UpdateRx = new Regex(@"Update values: ([01]+) REF: (-?\d+) VAL: (-?\d+)");
+        // The one line logged per change that reaches ProSim: "--> Multi - <ref> | channels <combo> | val: <value>"
+        private static readonly Regex UpdateRx = new Regex(@"--> Multi - \S+ \| channels ([01]+) \| val: (-?\d+)");
 
         private void Make(int[] channels, Dictionary<string, int> mappings)
         {
@@ -74,7 +75,7 @@ namespace Phidgets2Prosim.Tests
             Flip(1, true);                // "11" is unmapped
 
             Assert.Equal(new[] { ("10", 0) }, Updates());
-            Assert.True(_log.Any("new values 11"));
+            Assert.Equal("11", R.Get<string>(_multi, "allValues"));   // read, but not in the table: nothing sent
         }
 
         [Fact]
@@ -92,7 +93,7 @@ namespace Phidgets2Prosim.Tests
             Flip(7, true);
 
             Assert.Equal("00", R.Get<string>(_multi, "allValues"));
-            Assert.Empty(Updates().Where(u => u.combo != "00"));
+            Assert.DoesNotContain(Updates(), u => u.combo != "00");
         }
 
         // No Close() test on purpose: PhidgetsMultiInputItem.Close() calls DigitalInput.Close() without checking IsOpen,

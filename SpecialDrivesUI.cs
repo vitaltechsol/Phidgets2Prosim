@@ -74,7 +74,7 @@ namespace Phidgets2Prosim
             try
             {
                 var cfg = _config.Load();
-                var hubs = _hubs.GetAll();
+                var hubs = Hubs();
 
                 if (_activeSpecialTab == TrimTab)
                 {

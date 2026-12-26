@@ -13,13 +13,13 @@ namespace Phidgets2Prosim
         private bool _outputTestStarting;
 
         // Builds the test button + status label at the bottom of the Outputs panel
-        private void InitializeOutputTestControls()
+        private void InitializeOutputTestControls(FormGrid grid)
         {
             btnOutputTest = new ModernButton();
             TestButtonStyle.Apply(btnOutputTest);
             lblOutputTestStatus = new Label { Text = "Off", ForeColor = Theme.Muted, Font = Theme.Small, UseMnemonic = false };
-            gridOutputs.Section("Test (not saved)");
-            gridOutputs.AddTestRow(btnOutputTest, lblOutputTestStatus, "Switches the output on with the brightness set above. Stops when you leave this mapping or page.");
+            grid.Section("Test (not saved)");
+            grid.AddTestRow(btnOutputTest, lblOutputTestStatus, "Switches the output on with its On brightness (under Advanced). Stops when you leave this mapping or page.");
 
             btnOutputTest.Click += async (s, e) => { if (_outputTest == null) await StartOutputTest(); else StopOutputTest(); };
             pnlAdvancedProperties_Outputs.VisibleChanged += (s, e) => { if (!pnlAdvancedProperties_Outputs.Visible) StopOutputTest(); };
@@ -29,7 +29,7 @@ namespace Phidgets2Prosim
         private async System.Threading.Tasks.Task StartOutputTest()
         {
             if (_outputTestStarting || _outputTest != null) return;
-            var hub = _hubs.GetAll().FirstOrDefault(h => HubText(h) == cboDeviceHub.Text);
+            var hub = SelectedHub();
             if (hub == null)
             {
                 MessageBox.Show("Select a Phidgets hub first.", "Test", MessageBoxButtons.OK, MessageBoxIcon.Warning);
@@ -54,6 +54,7 @@ namespace Phidgets2Prosim
                 await System.Threading.Tasks.Task.Run(() =>
                 {
                     foreach (var o in live) { o.Disconnect(); _outputTestReleased.Add(o); }
+                    ReleaseLinksOn(LinkNames.KeyOf(hub.Serial, port, channel));   // a link may hold this output
                     output.DeviceSerialNumber = hub.Serial;
                     if (port >= 0) { output.HubPort = port; output.IsRemote = true; }
                     output.Channel = channel;
@@ -102,13 +103,9 @@ namespace Phidgets2Prosim
             var released = _outputTestReleased.ToList();
             _outputTestReleased.Clear();
             foreach (var o in released) o.Reconnect();
+            ReconnectLinksLive();
         }
 
-        private void SetOutputTestStatus(string text, Color color)
-        {
-            if (lblOutputTestStatus == null || lblOutputTestStatus.IsDisposed) return;
-            lblOutputTestStatus.Text = text;
-            lblOutputTestStatus.ForeColor = color;
-        }
+        private void SetOutputTestStatus(string text, Color color) => LiveTest.SetStatus(lblOutputTestStatus, text, color);
     }
 }

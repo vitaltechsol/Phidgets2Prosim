@@ -32,6 +32,12 @@
         private bool _isScanningHubs = false;
         private object _currentEditingDeviceTag = null;
         private readonly UiLog _log = new UiLog();   // created first: services log into it before the controls exist
+        private TaskbarBadge _badge;
+        private readonly ErrorBadgeState _badgeState = new ErrorBadgeState();
+        private readonly HubPresenceMonitor _hubMonitor = new HubPresenceMonitor();
+        private readonly Timer _statusTimer = new Timer { Interval = 1000 };
+        private Config _statusCfg;                      // config.yaml as last read for the status board
+        private DateTime _statusCfgStamp = DateTime.MinValue;
 
         // ── Constructor ──────────────────────────────────────────────────────────
         public Form1()
@@ -58,6 +64,7 @@
 
             ProsimRefCatalog.LoadCache(); // offline suggestions until ProSim connects and refreshes the list
             InitializeComponent();
+            InitShortcutsSidebar();
             _log.Attach(txtLog);
             this.Icon = Properties.Resources.ph2pr;
             // Voltage In: picking a DataRef whose description ends in "[0 - 1024]" sets the curve's max output to 1024
@@ -70,14 +77,12 @@
             this.FormClosed += new FormClosedEventHandler(Form1_Closed);
 
             // Wire sidebar navigation
-            btnNavDashboard.Click += (s, e) => ShowPage(pnlPageDashboard, btnNavDashboard);
-            btnNavHubs.Click      += (s, e) => ShowPage(pnlPageHubs,      btnNavHubs);
-            btnNavDevices.Click   += (s, e) => ShowPage(pnlPageDevices,   btnNavDevices);
-            btnNavDevices.Click   += (s, e) => OnDevicesPageShown();
-            btnNavSpecial.Click   += (s, e) => ShowPage(pnlPageSpecial,   btnNavSpecial);
-            btnNavSpecial.Click   += (s, e) => OnSpecialPageShown();
+            btnNavDashboard.Click += (s, e) => Navigate(pnlPageDashboard, btnNavDashboard, RefreshStatusBoard);
+            btnNavHubs.Click      += (s, e) => Navigate(pnlPageHubs,      btnNavHubs);
+            btnNavDevices.Click   += (s, e) => Navigate(pnlPageDevices,   btnNavDevices, OnDevicesPageShown);
+            btnNavSpecial.Click   += (s, e) => Navigate(pnlPageSpecial,   btnNavSpecial, OnSpecialPageShown);
             WireSpecialPage();
-            btnNavSettings.Click  += (s, e) => ShowPage(pnlPageSettings,  btnNavSettings);
+            btnNavSettings.Click  += (s, e) => Navigate(pnlPageSettings,  btnNavSettings);
 
             // The sidebar shows the ProSim status on every page: mirror the dashboard label
             connectionStatusLabel.TextChanged      += (s, e) => lblSidebarStatus.Text = connectionStatusLabel.Text;
@@ -85,7 +90,18 @@
 
             // Wire log buttons
             btnLogClear.Click += (s, e) => _log.Clear();
-            btnLogOk.Click    += (s, e) => _log.ResetErrorColor();
+            btnLogOk.Click    += (s, e) => _log.Acknowledge();
+
+            // Dashboard: Status is the default tab, the console log sits behind the second one
+            btnTabStatus.Click += (s, e) => ShowDashboardTab(false);
+            btnTabLog.Click    += (s, e) => ShowDashboardTab(true);
+            _badge = new TaskbarBadge(this);   // red dot on the taskbar button while the log has unseen errors
+            _log.UnseenErrorsChanged += UpdateLogTabText;
+            statusBoard.Navigate += OnStatusBoardNavigate;
+            _hubMonitor.ErrorLog += DisplayErrorLog;
+            _hubMonitor.Appeared += OnDevicesAppeared;
+            _statusTimer.Tick += (s, e) => RefreshStatusBoard();
+            ShowDashboardTab(false);
 
             // Wire Dashboard – ProSim connection
             btnSaveProsimIP.Click    += BtnSaveProsimIP_Click;
@@ -126,6 +142,17 @@
 
         // ── Navigation ────────────────────────────────────────────────────────────
         private ModernButton _activeNavBtn = null;
+
+        // A sidebar click: swap the page and fill it with painting paused, so the old page, an empty area or a
+        // half-filled page never flash by; the content area repaints once with the finished page
+        private void Navigate(Panel page, ModernButton navBtn, Action shown = null)
+        {
+            PausePainting(pnlMainContent, () =>
+            {
+                ShowPage(page, navBtn);
+                shown?.Invoke();
+            });
+        }
 
         private void ShowPage(Panel page, ModernButton navBtn)
         {
@@ -206,7 +233,7 @@
                 }
                 catch (Exception ex) { DisplayErrorLog("Could not load ProSim DataRef list: " + ex.Message); }
             });
-            Task.Run(() =>
+            Task.Run(async () =>
             {
                 try
                 {
@@ -214,10 +241,38 @@
                     StopMultiTestForConfig(); // the saved config takes priority over a running Multi-Input test
                     _devices.LoadInputDevices(cfg);
                     _configsInsLoaded = true;
-                    BeginInvoke(new Action(UpdateTelemetryPanel));
+                    BeginInvoke(new Action(RefreshStatusBoard));
                 }
                 catch (Exception ex) { DisplayErrorLog("Error loading inputs: " + ex.Message); }
+                await StartMotorsWhenDevicesSettle();
             });
+        }
+
+        // Motors open last: one that does not answer holds up the Phidget library for ~10 s per attempt, and every other
+        // channel waiting to open (on any hub) waits with it. Wait (up to 15 s) for the inputs to finish opening first.
+        private async Task StartMotorsWhenDevicesSettle()
+        {
+            try
+            {
+                await PhidgetDevice.WaitForOpensToSettle(15000);
+                _devices.StartMotors();   // no-op when they were already started
+            }
+            catch (Exception ex) { DisplayErrorLog("Error starting motors: " + ex.Message); }
+        }
+
+        // A hub became visible (it came back after losing power or its network, or was switched on late), or a device came
+        // back on a port of a hub that stayed (a motor controller whose own power supply was switched back on): whatever
+        // there gave up opening is opened again. Driven by the Phidget22 Manager's attach events, so nothing is polled; the
+        // hubs that are there at startup arrive here too, which costs nothing (no open has given up yet).
+        private async void OnDevicesAppeared(Arrivals back)
+        {
+            try
+            {
+                if (IsDisposed) return;
+                int n = await _devices.ReopenMissing(back);
+                if (n > 0 && !IsDisposed) BeginInvoke(new Action(RefreshStatusBoard));
+            }
+            catch (Exception ex) { DisplayErrorLog("Re-opening devices after a hub came back failed: " + ex.Message); }
         }
 
         private void OnProSimDisconnected()
@@ -239,6 +294,7 @@
 
         void UpdateStatusLabel()
         {
+            UpdateShortcutsEnabled();
             if (_prosim.IsConnected)
             {
                 UpdatePauseLabel();
@@ -254,7 +310,7 @@
                 btnConnectProsim.Text = "Connect";
                 btnConnectProsim.Kind = ButtonKind.Primary;
                 btnConnectProsim.Enabled = true;
-                UpdateTelemetryPanel();
+                RefreshStatusBoard();
             }
         }
 
@@ -272,33 +328,89 @@
                 connectionStatusLabel.Text      = "● CONNECTED";
                 connectionStatusLabel.ForeColor = Color.FromArgb(16, 185, 129);
             }
-            UpdateTelemetryPanel();
+            RefreshStatusBoard();
         }
 
-        // ── Telemetry panel (Dashboard card) ─────────────────────────────────────
-        private void UpdateTelemetryPanel()
+        // ── Dashboard: Status / Console log ───────────────────────────────────────
+        private void ShowDashboardTab(bool log)
         {
-            if (flowTelemetry.InvokeRequired) { flowTelemetry.Invoke(new Action(UpdateTelemetryPanel)); return; }
-            flowTelemetry.SuspendLayout();
-            flowTelemetry.Controls.Clear();
-            AddTelemetryChip("Outputs",   CountNonNull(_devices.Outputs));
-            AddTelemetryChip("Gates",     CountNonNull(_devices.Gates));
-            AddTelemetryChip("Audio",     CountNonNull(_devices.AudioOutputs));
-            AddTelemetryChip("Inputs",    CountNonNull(_devices.Inputs));
-            AddTelemetryChip("Multi-In",  CountNonNull(_devices.MultiInputs));
-            AddTelemetryChip("Encoders",  CountNonNull(_devices.Encoders));
-            AddTelemetryChip("Volt Out",  CountNonNull(_devices.VoltageOutputs));
-            AddTelemetryChip("Volt In",   CountNonNull(_devices.VoltageInputs));
-            AddTelemetryChip("DC",        CountNonNull(_devices.DCMotors));
-            AddTelemetryChip("BLDC",      CountNonNull(_devices.BLDCMotors));
-            AddTelemetryChip("Links",     _devices.Links.Count);
-            AddTelemetryChip("Buttons",   _devices.Buttons.Count);
-            flowTelemetry.ResumeLayout(true);
+            Theme.Select(flowDashboardTabs, log ? btnTabLog : btnTabStatus);
+            cardLogs.Visible = log;
+            pnlStatusView.Visible = !log;
+            if (!log) RefreshStatusBoard();
         }
 
-        private int CountNonNull<T>(T[] arr) => arr.Count(x => x != null);
+        // "Console log (3)" while there are errors nobody has acknowledged yet
+        private void UpdateLogTabText()
+        {
+            int n = _log.UnseenErrors;
+            _badge?.Show(_badgeState.OnLogErrors(n));   // a new error sets it; clearing / acknowledging the log clears it
+            string text = n > 0 ? $"Console log ({(n > 99 ? "99+" : n.ToString())})" : "Console log";
+            if (btnTabLog.Text == text) return;
+            btnTabLog.Text = text;
+            int w = TextRenderer.MeasureText(text, Theme.Semibold, new Size(int.MaxValue, 32), TextFormatFlags.NoPadding | TextFormatFlags.NoPrefix).Width;
+            btnTabLog.Width = w + 26;
+        }
 
-        private void AddTelemetryChip(string label, int count) => flowTelemetry.Controls.Add(new StatChip(label, count));
+        private void OnStatusBoardNavigate(string target)
+        {
+            if (!target.StartsWith("category:")) return;
+            string category = target.Substring("category:".Length);
+            if (category == DeviceCategories.TrimWheel) { btnNavSpecial.PerformClick(); return; }
+            btnNavDevices.PerformClick();
+            var tab = flowCategories.Controls.OfType<Button>().FirstOrDefault(b => (b.Tag?.ToString() ?? b.Text) == category);
+            tab?.PerformClick();
+        }
+
+        // Rebuilds the status board from the running devices (cheap: the timer calls it every second while it is visible)
+        private void RefreshStatusBoard()
+        {
+            if (IsDisposed) return;
+            if (InvokeRequired) { BeginInvoke(new Action(RefreshStatusBoard)); return; }
+
+            try
+            {
+                var stamp = _config.LastWriteUtc;
+                if (_statusCfg == null || stamp != _statusCfgStamp)
+                {
+                    _statusCfg = _config.Load();
+                    _statusCfgStamp = stamp;
+                }
+
+                // Evaluated on every tick, also when another page is shown: the taskbar badge follows it
+                bool watching = _hubMonitor.StartedAt.HasValue;
+                var snapshot = StatusBuilder.Build(
+                    _devices.GetStatusEntries(_statusCfg),
+                    _statusCfg?.PhidgetsHubsInstances,
+                    watching ? (Func<int, bool>)_hubMonitor.IsPresent : null,
+                    _hubMonitor.StartedAt,
+                    _prosim.IsConnected,
+                    DateTime.Now);
+                _badge?.Show(_badgeState.OnStatus(snapshot.Overall == Health.Failed));
+                _lastSnapshot = snapshot;
+
+                if (pnlPageDashboard.Visible && pnlStatusView.Visible)
+                    statusBoard.SetSnapshot(snapshot);
+                if (pnlPageDevices.Visible)
+                    ShowFailedRows();
+            }
+            catch (Exception ex)
+            {
+                _statusTimer.Stop();   // don't repeat the same error every second
+                DisplayErrorLog("Status view failed: " + ex.Message);
+            }
+        }
+        // The latest status (null until the first tick); the I/O Mappings grid colours its rows from it
+        private StatusSnapshot _lastSnapshot;
+
+        // Rows whose device is not detected (Failed on the dashboard) show in red on the I/O Mappings grid
+        private void ShowFailedRows()
+        {
+            var health = _lastSnapshot?.HealthByKey;
+            lstDevices.ShowFailed(item =>
+                health != null && item.StatusKey != null &&
+                health.TryGetValue(item.StatusKey, out var h) && h == Health.Failed);
+        }
 
         // ── Logging ────────────────────────────────────────────────────────────────
         private void DisplayErrorLog(string message) => _log.Error(message);
@@ -315,6 +427,7 @@
             bool configReady = CheckAndMigrateConfig();
             if (configReady)
             {
+                RefreshShortcuts();
                 btnConnectProsim.Text = "Loading...";
                 btnConnectProsim.Enabled = false;
 
@@ -324,6 +437,7 @@
                     {
                         var cfg = _config.Load();
                         _hubs.RegisterHubs(cfg?.PhidgetsHubsInstances);
+                        _hubMonitor.Start();   // tells "hub not reachable" apart from "device not detected" on the dashboard
                         int totalOuts = CountStartupOutputDevices(cfg);
                         string prosimIp = string.IsNullOrWhiteSpace(cfg?.GeneralConfig?.ProSimIP) ? "127.0.0.1" : cfg.GeneralConfig.ProSimIP;
 
@@ -331,7 +445,7 @@
                         DisplayInfoLog("Opening outputs: " + totalOuts);
 
                         _devices.LoadOutputDevices(cfg);
-                        BeginInvoke(new Action(UpdateTelemetryPanel));
+                        BeginInvoke(new Action(RefreshStatusBoard));
 
                         // Wait for the outputs to actually attach instead of a fixed delay per device (was (n+10)*40 ms).
                         var sw = System.Diagnostics.Stopwatch.StartNew();
@@ -344,6 +458,11 @@
 
                         if (!IsDisposed)
                             BeginInvoke(new Action(ConnectProsim));
+
+                        // Normally the motors open once the inputs have (see OnProSimConnected). If ProSim does not
+                        // connect, open them anyway after a while.
+                        await Task.Delay(30000);
+                        if (!_configsInsLoaded && !IsDisposed) await StartMotorsWhenDevicesSettle();
                     }
                     catch (Exception ex)
                     {
@@ -365,6 +484,8 @@
 
             _prosim.SubscribePause();
             LoadSettingsPage();
+            _statusTimer.Start();
+            RefreshStatusBoard();
         }
 
         private int CountStartupOutputDevices(Config cfg)
@@ -389,6 +510,10 @@
 
         private void Form1_Closed(object sender, EventArgs e)
         {
+            _statusTimer.Stop();
+            _statusTimer.Dispose();
+            _hubMonitor.Dispose();
+            _badge?.Dispose();
             _devices.UnloadInputDevices();
             _devices.UnloadLinks();
             _log.Dispose();
@@ -401,7 +526,8 @@
             try
             {
                 _isLoadingHubsGrid = true;
-                var hubs = _hubs.GetAll() ?? new List<PhidgetsHubInst>();
+                var hubs = (_hubs.GetAll() ?? new List<PhidgetsHubInst>())
+                    .OrderBy(h => h.Name, NaturalComparer.Instance).ThenBy(h => h.Serial).ToList();
 
                 dgvConfiguredHubs.AutoGenerateColumns = false;
                 dgvConfiguredHubs.AllowUserToDeleteRows = false;
@@ -512,7 +638,8 @@
             }
             else
             {
-                int fresh = _discoveredHubs.Count(h => !_hubWorkflow.GetConfiguredSerials(_hubs.GetAll()).Contains(h.Serial));
+                var configured = _hubWorkflow.GetConfiguredSerials(_hubs.GetAll());   // (once, not once per hub found)
+                int fresh = _discoveredHubs.Count(h => !configured.Contains(h.Serial));
                 lblScanStatus.Text = fresh == 0
                     ? "All hubs found are already in your list."
                     : $"{_discoveredHubs.Count} found. Select one and press Add selected (or double-click it).";
@@ -527,7 +654,7 @@
             lvDiscoveredHubs.Items.Clear();
             var configuredSerials = _hubWorkflow.GetConfiguredSerials(_hubs.GetAll());
 
-            foreach (var hub in _discoveredHubs)
+            foreach (var hub in _discoveredHubs.OrderBy(h => h.ServerName, NaturalComparer.Instance).ThenBy(h => h.Serial))
             {
                 var item = new ListViewItem(hub.Serial.ToString());
                 item.SubItems.Add(hub.DeviceName);
@@ -562,7 +689,8 @@
             _hubs.SaveAll(configuredHubs);
             DisplayInfoLog("Hub(s) added from network scan.");
             LoadHubsGrid();
-            if (_discoveredHubs.All(h => _hubWorkflow.GetConfiguredSerials(configuredHubs).Contains(h.Serial)))
+            var nowConfigured = _hubWorkflow.GetConfiguredSerials(configuredHubs);
+            if (_discoveredHubs.All(h => nowConfigured.Contains(h.Serial)))
                 lblScanStatus.Text = "All hubs found are already in your list.";
         }
 
@@ -581,7 +709,7 @@
 
             // Hubs are app-wide and may have changed on the Hubs page: refresh the shared dropdown, keep the selection
             string selected = cboDeviceHub.Text;
-            PopulateHubDropdown(cboDeviceHub, _hubs.GetAll());
+            PopulateHubDropdown(cboDeviceHub, Hubs());
             if (cboDeviceHub.Items.Contains(selected)) cboDeviceHub.Text = selected;
         }
 
@@ -619,17 +747,21 @@
                     for (int i = 0; i < list.Count; i++)
                     {
                         if (search != "" && key(list[i])?.ToLower().Contains(search) != true) continue;
-                        lstDevices.Items.Add(new DeviceListItem { Label = label(list[i]), Tag = list[i], Index = i });
+                        lstDevices.Items.Add(new DeviceListItem
+                        {
+                            Label = label(list[i]), Tag = list[i], Index = i,
+                            StatusKey = StatusEntry.KeyOf(list[i]),
+                        });
                     }
                 }
 
                 switch (category)
                 {
                     case "Outputs":
-                        Fill(cfg.PhidgetsOutputInstances, x => x.ProsimDataRef, x => BuildDeviceListLabel(x.Serial, x.HubPort, x.Channel, x.ProsimDataRef));
+                        Fill(cfg.PhidgetsOutputInstances, x => RefOrVariable(x), x => BuildDeviceListLabel(x.Serial, x.HubPort, x.Channel, RefOrVariable(x)));
                         break;
                     case "Inputs":
-                        Fill(cfg.PhidgetsInputInstances, x => x.ProsimDataRef, x => BuildDeviceListLabel(x.Serial, x.HubPort, x.Channel, x.ProsimDataRef));
+                        Fill(cfg.PhidgetsInputInstances, x => RefOrVariable(x), x => BuildDeviceListLabel(x.Serial, x.HubPort, x.Channel, RefOrVariable(x)));
                         break;
                     case "Encoders":
                         Fill(cfg.PhidgetsEncoderInstances, x => x.ProsimDataRef, x => BuildDeviceListLabel(x.Serial, x.HubPort, x.Channel, x.ProsimDataRef));
@@ -641,10 +773,10 @@
                         Fill(cfg.PhidgetsAudioInstances, x => x.ProsimDataRef, x => BuildDeviceListLabel(x.Serial, x.HubPort, x.Channel, x.ProsimDataRef));
                         break;
                     case "Voltage Out":
-                        Fill(cfg.PhidgetsVoltageOutputInstances, x => x.ProsimDataRef, x => BuildDeviceListLabel(x.Serial, x.HubPort, null, x.ProsimDataRef));
+                        Fill(cfg.PhidgetsVoltageOutputInstances, x => RefOrVariable(x), x => BuildDeviceListLabel(x.Serial, x.HubPort, null, RefOrVariable(x)));
                         break;
                     case "Voltage In":
-                        Fill(cfg.PhidgetsVoltageInputInstances, x => x.ProsimDataRef, x => BuildDeviceListLabel(x.Serial, x.HubPort, x.Channel, x.ProsimDataRef));
+                        Fill(cfg.PhidgetsVoltageInputInstances, x => RefOrVariable(x), x => BuildDeviceListLabel(x.Serial, x.HubPort, x.Channel, RefOrVariable(x)));
                         break;
                     case "Multi-Input":
                         Fill(cfg.PhidgetsMultiInputInstances, x => x.ProsimDataRef, x => BuildDeviceListLabel(x.Serial, x.HubPort, null, x.ProsimDataRef));
@@ -656,16 +788,17 @@
                         Fill(cfg.PhidgetsBLDCMotorInstances, x => x.RefTargetPos, x => BuildDeviceListLabel(x.Serial, x.HubPort, null, x.RefTargetPos));
                         break;
                     case LinkCategory:
-                        Fill(cfg.PhidgetsLinkInstances, x => x.Name ?? ("C" + x.Channel), x => LinkLabel(x));
+                        Fill(cfg.PhidgetsLinkInstances, x => x.Name ?? x.Input, x => LinkLabel(cfg, x));
                         break;
                     case "Buttons":
-                        Fill(cfg.PhidgetsButtonInstances, x => x.Name, x => BuildDeviceListLabel(x.Serial, x.HubPort, x.Channel, x.Name));
+                        Fill(cfg.PhidgetsButtonInstances, x => ButtonLabel(x), x => "\t\t\t" + (ButtonLabel(x)?.Trim() ?? "-"));   // no hub, port or channel
                         break;
                 }
 
                 int n = lstDevices.Items.Count;
                 lblDeviceCount.Text = n > 0 ? n + (n == 1 ? " mapping" : " mappings")
                     : search != "" ? "No matches" : "No mappings yet. Fill in the form and Save.";
+                ShowFailedRows();   // right away, not on the next status tick
             }
             catch (Exception ex) { DisplayErrorLog("Error loading device list: " + ex.Message); }
         }
@@ -728,6 +861,41 @@
 
         private static string PortText(int hubPort) => hubPort < 0 ? "USB" : hubPort.ToString();
 
+        // A Button in the list: its name, else its DataRef or the switch it holds
+        private static string ButtonLabel(PhidgetsButtonInst b)
+            => !string.IsNullOrWhiteSpace(b.Name) ? b.Name : LinkNames.IsVariableMode(b) ? "switch: " + b.UserVariable.Trim() : b.ProsimDataRef;
+
+        // The Button editor's switch picker: the switch Inputs that Links read
+        private void FillButtonSwitches(string selected)
+        {
+            FillLinkChoices(cboButtonSwitch, LinkNames.LinkedSwitches(_config.Load()), selected);
+            UpdateButtonSwitchInfo();
+        }
+
+        private void UpdateButtonSwitchInfo()
+        {
+            if (lblButtonSwitchInfo == null) return;
+            var pick = cboButtonSwitch.SelectedItem as LinkChoice;
+            if (pick?.Entry is PhidgetsInputInst sw)
+            {
+                var cfg = _config.Load();   // a new copy: find the switch in it again
+                var links = LinkNames.LinksReading(cfg, LinkNames.FindInput(cfg, pick.Name))
+                    .Select(LinkNames.TitleOf).ToList();
+                lblButtonSwitchInfo.Text = $"While held, {(links.Count == 1 ? "the Link" : "the Links")} {string.Join(", ", links)} " +
+                                           $"{(links.Count == 1 ? "works" : "work")} as if this switch were on (active value {sw.InputValue}). Works without ProSim.";
+                lblButtonSwitchInfo.ForeColor = Theme.Muted;
+                return;
+            }
+            lblButtonSwitchInfo.Text = pick != null ? $"No Link reads a switch named '{pick.Name}' any more. Pick another one."
+                : cboButtonSwitch.Items.Count == 0 ? "No Link reads a switch yet. Under Inputs, set Connect to = Variable and give it a name, then pick it in a Link."
+                : "Pick the switch.";
+            lblButtonSwitchInfo.ForeColor = pick != null ? Theme.Danger : Theme.Muted;
+        }
+
+        // The list's value column: the DataRef, or "var: <name>" for an entry set to Variable
+        private static string RefOrVariable(PhidgetDevice d)
+            => LinkNames.IsVariableMode(d) ? "var: " + LinkNames.VariableOf(d).Trim() : d.ProsimDataRef;
+
         private static string ShortDeviceValue(string value, int maxLength)
         {
             if (string.IsNullOrWhiteSpace(value)) return "-";
@@ -772,6 +940,7 @@
             {
                 _paintPaused.Remove(c);
                 c.ResumeLayout(true);
+                FlushRowHeights();   // final layout before the repaint, not just after it
                 SendMessage(c.Handle, WM_SETREDRAW, (IntPtr)1, IntPtr.Zero);
                 c.Invalidate(true);
             }
@@ -781,7 +950,7 @@
         {
             _currentEditingDeviceTag = item?.Tag;
             ClearDeviceEditor();
-            var hubs = _hubs.GetAll();
+            var hubs = Hubs();
             PopulateHubDropdown(cboDeviceHub, hubs);
 
             switch (item.Tag)
@@ -797,6 +966,7 @@
                     lblCardItemTitle.Text = "Edit Output";
                     SetHubAndPortChannel(o.Serial, o.HubPort, o.Channel, hubs);
                     txtDeviceProsimRef.Text = o.ProsimDataRef ?? "";
+                    SetSource(o.ProsimDataRef, o.UserVariable);
                     ShowAdvancedPanel(pnlAdvancedProperties_Outputs);
                     LoadOutputFields(o);
                     break;
@@ -805,11 +975,12 @@
                     ShowAdvancedPanel(pnlAdvancedProperties_Inputs);
                     SetHubAndPortChannel(i.Serial, i.HubPort, i.Channel, hubs);
                     txtDeviceProsimRef.Text = i.ProsimDataRef ?? "";
+                    SetSource(i.ProsimDataRef, i.UserVariable);
                     txtInputValue.Value = i.InputValue;
                     txtOffInputValue.Value = i.OffInputValue;
                     txtInputRef2.Text = i.ProsimDataRef2 ?? "";
                     txtInputRef3.Text = i.ProsimDataRef3 ?? "";
-                    txtInputUserVar.Text = i.UserVariable ?? "";
+                    LoadInputApiCalls(i);
                     break;
                 case PhidgetsMultiInputInst m:
                     lblCardItemTitle.Text = "Edit Multi-Input";
@@ -836,6 +1007,7 @@
                     lblCardItemTitle.Text = "Edit Voltage Output";
                     SetHubAndPortChannel(v.Serial, v.HubPort, 0, hubs);
                     txtDeviceProsimRef.Text = v.ProsimDataRef ?? "";
+                    SetSource(v.ProsimDataRef, v.UserVariable);
                     ShowAdvancedPanel(pnlAdvancedProperties_Voltages);
                     LoadVoltageOutputFields(v);
                     break;
@@ -843,6 +1015,7 @@
                     lblCardItemTitle.Text = "Edit Voltage Input";
                     SetHubAndPortChannel(vi.Serial, vi.HubPort, vi.Channel, hubs);
                     txtDeviceProsimRef.Text = vi.ProsimDataRef ?? "";
+                    SetSource(vi.ProsimDataRef, vi.UserVariable);
                     ShowAdvancedPanel(pnlAdvancedProperties_Voltages);
                     LoadVoltageInputFields(vi);
                     break;
@@ -859,8 +1032,12 @@
                     lblCardItemTitle.Text = "Edit Button";
                     SetHubAndPortChannel(bt.Serial, bt.HubPort, bt.Channel, hubs);
                     txtDeviceProsimRef.Text = bt.ProsimDataRef ?? "";
+                    FillButtonSwitches(bt.UserVariable);
+                    SetSource(bt.ProsimDataRef, bt.UserVariable);
                     ShowAdvancedPanel(pnlAdvancedProperties_Simple);
                     txtButtonName.Text      = bt.Name ?? "";
+                    txtButtonOnValue.Value  = bt.InputValue;
+                    txtButtonOffValue.Value = bt.OffInputValue;
                     break;
             }
         }
@@ -888,13 +1065,95 @@
         {
             SetGeneralPropertiesVisibility(true);
             ShowEditorPanel(panel);
-            if (panel == pnlAdvancedProperties_Voltages) ReflowVoltageFields(_activeDeviceCategory == "Voltage Out");
-            if (panel == pnlAdvancedProperties_Outputs) ApplyOutputFieldVisibility(_activeDeviceCategory == "Gates", _activeDeviceCategory == "Audio");
-            if (panel == pnlAdvancedProperties_Simple)
+            ApplyCategoryFieldVisibility();
+        }
+
+        // Inputs / Outputs / Gates / Audio show hub, port, channel, Connect to, the DataRef and Test; the rest is under "Advanced".
+        // One state for all of them, kept while the user switches mapping or category (closed when the app starts).
+        private bool _advancedOpen;
+
+        private void SetAdvancedOpen(bool open)
+        {
+            if (_advancedOpen == open) return;
+            _advancedOpen = open;
+            PausePainting(pnlDeviceEditorCard, () =>
             {
-                gridSimple.SetVisible(txtEncoderScale, _activeDeviceCategory == "Encoders");
-                gridSimple.SetVisible(txtButtonName, _activeDeviceCategory == "Buttons");
+                foreach (var fold in new[] { foldInputsAdvanced, foldOutputsAdvanced }) fold.Expanded = open;
+                gridInputs.Visible = open;
+                gridOutputs.Visible = open;
+            });
+        }
+
+        // Shows the rows the active category uses on its panel, minus the ProSim-only ones while it is set to Variable
+        private void ApplyCategoryFieldVisibility()
+        {
+            string cat = _activeDeviceCategory;
+            bool variable = VariableSource;
+            if (cat == "Voltage Out" || cat == "Voltage In") ReflowVoltageFields(cat == "Voltage Out", variable);
+            if (IsOutputCategory(cat)) ApplyOutputFieldVisibility(cat == "Gates", cat == "Audio", variable);
+            if (cat == "Inputs")
+            {
+                sectionInputAlso.Visible = !variable;
+                gridInputs.SetVisible(txtInputRef2, !variable);
+                gridInputs.SetVisible(txtInputRef3, !variable);
             }
+            if (cat == "Encoders" || cat == "Buttons")
+            {
+                gridSimple.SetVisible(txtEncoderScale, cat == "Encoders");
+                bool button = cat == "Buttons";
+                gridSimple.SetVisible(txtButtonName, button);
+                gridSimple.SetVisible(txtButtonOnValue, button && !variable);    // a Link switch uses the switch's own values
+                gridSimple.SetVisible(txtButtonOffValue, button && !variable);
+                gridSimple.SetVisible(cboButtonSwitch, button && variable);
+                lblButtonSwitchInfo.Visible = button && variable;
+            }
+        }
+
+        // ── ProSim DataRef or Variable ──────────────────────────────────────────────
+        // Inputs, Outputs, Voltage In and Voltage Out talk either to ProSim (a DataRef) or to a variable: a name that Links
+        // use to pick their input and output. A Button talks to ProSim or holds a Link's switch on (picked by its name).
+        private static bool HasSourceToggle(string category) =>
+            category == "Inputs" || category == "Outputs" || category == "Voltage In" || category == "Voltage Out" || category == "Buttons";
+
+        private bool VariableSource => HasSourceToggle(_activeDeviceCategory) && cboDeviceSource.SelectedIndex == 1;
+
+        /// <summary>The variable name to save (a Button: the switch it holds): the trimmed name in Variable mode, null otherwise.</summary>
+        private string VariableName()
+        {
+            if (!VariableSource) return null;
+            if (_activeDeviceCategory == "Buttons") return (cboButtonSwitch.SelectedItem as LinkChoice)?.Name;
+            return txtDeviceVariable.Text.NullIfEmpty();
+        }
+
+        // Variable mode is an entry with a variable name and no DataRef; anything else opens as ProSim DataRef
+        private void SetSource(string prosimRef, string variable)
+        {
+            txtDeviceVariable.Text = variable ?? "";
+            cboDeviceSource.SelectedIndex = string.IsNullOrWhiteSpace(prosimRef) && !string.IsNullOrWhiteSpace(variable) ? 1 : 0;   // a change re-applies the layout
+        }
+
+        // The DataRef (none for motors) or the variable name
+        private void ApplySourceRows()
+        {
+            bool variable = VariableSource;
+            bool isMotor = _activeDeviceCategory == DcMotorCategory || _activeDeviceCategory == BldcMotorCategory;
+            bool button = _activeDeviceCategory == "Buttons";
+            string second = button ? "Link switch" : "Variable (name)";
+            if (!Equals(cboDeviceSource.Items[1], second)) cboDeviceSource.Items[1] = second;
+            pnlGeneralProperties.SetVisible(cboDeviceSource, HasSourceToggle(_activeDeviceCategory));
+            pnlGeneralProperties.SetVisible(txtDeviceProsimRef, !isMotor && !variable);
+            pnlGeneralProperties.SetVisible(txtDeviceVariable, variable && !button);   // a Button picks its switch below instead
+        }
+
+        private void ApplySourceMode()
+        {
+            if (pnlDeviceEditorCard == null || pnlGeneralProperties == null || gridOutputs == null || gridInputs == null || gridVoltage == null || gridSimple == null) return;
+            // Many rows appear / disappear: repaint once at the end instead of after each one (no flicker)
+            PausePainting(pnlDeviceEditorCard, () =>
+            {
+                ApplySourceRows();
+                ApplyCategoryFieldVisibility();
+            });
         }
 
         private void ClearDeviceEditor()
@@ -910,10 +1169,15 @@
             txtOffInputValue.Value = 0;
             txtInputRef2.Text = "";
             txtInputRef3.Text = "";
-            txtInputUserVar.Text = "";
+            txtInputApiCall.Text = "";
+            txtInputOffApiCall.Text = "";
+            cboDeviceSource.SelectedIndex = 0;
+            txtDeviceVariable.Text = "";
             txtEncoderScale.Value = 1;
             ResetOutputFields();
             txtButtonName.Text = "";
+            txtButtonOnValue.Value = 1;
+            txtButtonOffValue.Value = 0;
             ResetVoltageFields();
 
             clbMultiChannels.ClearAll();
@@ -926,6 +1190,25 @@
         }
 
         private static string HubText(PhidgetsHubInst h) => $"{h.Name} ({h.Serial})";
+
+        // The hubs for the editors (to read, not to change): config.yaml is parsed again only after it was written. The Hubs
+        // page, which edits hubs, reads them with _hubs.GetAll().
+        private List<PhidgetsHubInst> _hubsCache;
+        private DateTime _hubsCacheStamp;
+
+        private List<PhidgetsHubInst> Hubs()
+        {
+            var stamp = _config.LastWriteUtc;
+            if (_hubsCache == null || stamp != _hubsCacheStamp)
+            {
+                _hubsCache = _hubs.GetAll() ?? new List<PhidgetsHubInst>();
+                _hubsCacheStamp = stamp;
+            }
+            return new List<PhidgetsHubInst>(_hubsCache);
+        }
+
+        /// <summary>The hub picked in the mapping editor's hub dropdown, or null.</summary>
+        private PhidgetsHubInst SelectedHub() => Hubs().FirstOrDefault(h => HubText(h) == cboDeviceHub.Text);
 
         // Hub list is app-wide (configured on the Hubs page); every category shares the same dropdown
         private void PopulateHubDropdown(ComboBox cbo, List<PhidgetsHubInst> hubs)
@@ -952,18 +1235,20 @@
             txtDeviceProsimRef.Prefixes = refPrefixes;
             if (IsOutputCategory(_activeDeviceCategory))
                 txtOutputRefOff.Prefixes = txtOutputRef2.Prefixes = refPrefixes; // output panel is shared by both
-            if (_activeDeviceCategory == LinkCategory) visible = false; // Links carry their own input + output hub selectors
+            if (_activeDeviceCategory == LinkCategory) visible = false; // a Link has no hub of its own: its input and output carry the wiring
             pnlGeneralProperties.Visible = visible;
 
             bool isMotor = _activeDeviceCategory == DcMotorCategory || _activeDeviceCategory == BldcMotorCategory;
-            bool showChannel = !isMotor
+            bool isButton = _activeDeviceCategory == "Buttons";   // a sidebar button: no hardware
+            bool showChannel = !isMotor && !isButton
                             && _activeDeviceCategory != "Voltage Out"
                             && _activeDeviceCategory != "Multi-Input";
-            bool showRef = !isMotor;
 
-            // hub + port always; the channel and the ProSim ref only where the type uses them
+            // hub + port (not for a Button); the channel and the ProSim ref (or the variable name) only where the type uses them
+            pnlGeneralProperties.SetVisible(cboDeviceHub, !isButton);
+            pnlGeneralProperties.SetVisible(nudDeviceHubPort, !isButton);
             pnlGeneralProperties.SetVisible(cboDeviceChannel, showChannel);
-            pnlGeneralProperties.SetVisible(txtDeviceProsimRef, showRef);
+            ApplySourceRows();
         }
 
         private static decimal ClampToRange(decimal value, decimal min, decimal max) => value < min ? min : value > max ? max : value;
@@ -994,7 +1279,7 @@
 
         private void NewMapping()
         {
-            var hubs = _hubs.GetAll();
+            var hubs = Hubs();
             lstDevices.ClearSelected();
             ClearDeviceEditor();
             PopulateHubDropdown(cboDeviceHub, hubs);
@@ -1026,8 +1311,11 @@
                     ShowAdvancedPanel(pnlAdvancedProperties_MultiInputs);
                     RebuildMultiMappingsGrid();
                     break;
-                case "Encoders":
                 case "Buttons":
+                    FillButtonSwitches(null);
+                    ShowAdvancedPanel(pnlAdvancedProperties_Simple);
+                    break;
+                case "Encoders":
                     ShowAdvancedPanel(pnlAdvancedProperties_Simple);
                     break;
                 default: // Inputs
@@ -1055,17 +1343,33 @@
             if (_activeDeviceCategory == LinkCategory) { SaveLink(); return; }
 
             // Common fields (shared form)
-            var hub = _hubs.GetAll().FirstOrDefault(h => HubText(h) == cboDeviceHub.Text);
+            var hub = SelectedHub();
             int serial  = hub?.Serial ?? 0;
             int hubPort = (int)nudDeviceHubPort.Value;
             int channel = int.TryParse(cboDeviceChannel.Text, out int ch) ? ch : 0;
             string prosimRef = txtDeviceProsimRef.Text.Trim();
+            if (VariableSource)
+            {
+                // Variable mode: a name instead of the DataRef
+                prosimRef = null;
+                if (VariableName() == null)
+                {
+                    bool button = _activeDeviceCategory == "Buttons";
+                    MessageBox.Show(button ? "Pick the switch, or set Connect to back to ProSim DataRef."
+                                           : "Enter a variable name, or set Connect to back to ProSim DataRef.",
+                        CategoryNoun(_activeDeviceCategory), MessageBoxButtons.OK, MessageBoxIcon.Warning);
+                    if (button) cboButtonSwitch.Focus(); else txtDeviceVariable.Focus();
+                    return;
+                }
+            }
 
             if (_activeDeviceCategory == "Multi-Input")
             {
                 if (!TryGetMultiInputMappings(out _, out _))
                     return;
             }
+            if (_activeDeviceCategory == "Inputs" && (!CheckApiCallUrl(txtInputApiCall) || !CheckApiCallUrl(txtInputOffApiCall)))
+                return;
 
             // Route to type-specific save
             SaveDeviceToConfig(serial, hubPort, channel, prosimRef);
@@ -1089,9 +1393,57 @@
 
         private int _lastSavedIndex = -1;
 
+        // ── Input API calls: the editor shows one URL for the active value and one for the inactive value ──
+
+        // The two entries the editor shows: the first for the active value, the first other one for the inactive value
+        private static (ApiCallInst on, ApiCallInst off) ShownApiCalls(PhidgetsInputInst i)
+        {
+            var calls = i.ApiCalls?.Where(c => c != null && !string.IsNullOrWhiteSpace(c.Url)).ToList() ?? new List<ApiCallInst>();
+            var on = calls.FirstOrDefault(c => c.Value == i.InputValue);
+            var off = calls.FirstOrDefault(c => c.Value == i.OffInputValue && !ReferenceEquals(c, on));
+            return (on, off);
+        }
+
+        private void LoadInputApiCalls(PhidgetsInputInst i)
+        {
+            var (on, off) = ShownApiCalls(i);
+            txtInputApiCall.Text = on?.Url ?? "";
+            txtInputOffApiCall.Text = off?.Url ?? "";
+        }
+
+        // The two fields, plus every entry of the YAML the editor did not show (more URLs for one value), which are kept.
+        // `shown` is taken before the entry's values change.
+        private List<ApiCallInst> ReadInputApiCalls(PhidgetsInputInst i, (ApiCallInst on, ApiCallInst off) shown)
+        {
+            var calls = new List<ApiCallInst>();
+            string on = txtInputApiCall.Text.Trim(), off = txtInputOffApiCall.Text.Trim();
+            if (on.Length > 0) calls.Add(new ApiCallInst { Value = i.InputValue, Url = on });
+            if (off.Length > 0) calls.Add(new ApiCallInst { Value = i.OffInputValue, Url = off });
+            if (i.ApiCalls != null)
+                calls.AddRange(i.ApiCalls.Where(c => c != null && !string.IsNullOrWhiteSpace(c.Url) && !ReferenceEquals(c, shown.on) && !ReferenceEquals(c, shown.off)));
+            return calls.Count > 0 ? calls : null;
+        }
+
+        // An API call field is empty or an http(s) URL; otherwise say so, open "Advanced" so the field shows, and focus it
+        private bool CheckApiCallUrl(TextBox box)
+        {
+            string url = box.Text.Trim();
+            if (url.Length == 0 || ApiCaller.IsValidUrl(url)) return true;
+            SetAdvancedOpen(true);
+            MessageBox.Show(ApiCaller.InvalidUrlMessage, "API call", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+            box.Focus();
+            return false;
+        }
+
         // Applies a saved / deleted mapping to the running devices (no restart) for categories that support it
         private void ApplyDeviceChanges(string category)
         {
+            if (category == "Buttons")
+            {
+                RefreshShortcuts();   // the sidebar shortcuts are all there is to a Buttons mapping: applied now
+                DisplayInfoLog("Buttons applied.");
+                return;
+            }
             var cfg = _config.Load();
             if (cfg == null) return;
             // a running Multi-Input test yields to the config; if it had released the input devices, load them all fresh
@@ -1109,7 +1461,7 @@
                     }
                     bool applied = _devices.ReloadCategory(category, cfg, inputsLoaded);
                     DisplayInfoLog(applied ? category + " applied." : category + " saved. Restart the app to apply it.");
-                    if (applied && !IsDisposed) BeginInvoke(new Action(UpdateTelemetryPanel));
+                    if (applied && !IsDisposed) BeginInvoke(new Action(RefreshStatusBoard));
                 }
                 catch (Exception ex) { DisplayErrorLog("Error applying " + category + ": " + ex.Message); }
             });
@@ -1141,10 +1493,11 @@
                 {
                     case "Outputs":
                     {
+                        if (!TryReadOutputFrequency(out double? hz)) return;
                         cfg.PhidgetsOutputInstances = cfg.PhidgetsOutputInstances ?? new List<PhidgetsOutputInst>();
                         var o = EditTarget(cfg.PhidgetsOutputInstances, idx, out at, out isNew);
                         o.Serial = serial; o.HubPort = hubPort; o.Channel = channel; o.ProsimDataRef = prosimRef;
-                        ReadOutputFields(o);
+                        ReadOutputFields(o, hz);
                         break;
                     }
                     case "Inputs":
@@ -1152,11 +1505,13 @@
                         cfg.PhidgetsInputInstances = cfg.PhidgetsInputInstances ?? new List<PhidgetsInputInst>();
                         var i = EditTarget(cfg.PhidgetsInputInstances, idx, out at, out isNew);
                         i.Serial = serial; i.HubPort = hubPort; i.Channel = channel; i.ProsimDataRef = prosimRef;
+                        var shownApiCalls = ShownApiCalls(i);   // before the values change
                         i.InputValue = (int)txtInputValue.Value;
                         i.OffInputValue = (int)txtOffInputValue.Value;
-                        i.ProsimDataRef2 = txtInputRef2.Text.NullIfEmpty();
-                        i.ProsimDataRef3 = txtInputRef3.Text.NullIfEmpty();
-                        i.UserVariable = txtInputUserVar.Text.NullIfEmpty();
+                        i.ProsimDataRef2 = VariableSource ? null : txtInputRef2.Text.NullIfEmpty();
+                        i.ProsimDataRef3 = VariableSource ? null : txtInputRef3.Text.NullIfEmpty();
+                        i.UserVariable = VariableName();
+                        i.ApiCalls = ReadInputApiCalls(i, shownApiCalls);
                         break;
                     }
                     case "Encoders":
@@ -1187,20 +1542,23 @@
                     {
                         cfg.PhidgetsButtonInstances = cfg.PhidgetsButtonInstances ?? new List<PhidgetsButtonInst>();
                         var b = EditTarget(cfg.PhidgetsButtonInstances, idx, out at, out isNew);
-                        b.Serial = serial; b.HubPort = hubPort; b.Channel = channel; b.ProsimDataRef = prosimRef;
+                        b.Serial = 0; b.HubPort = 0; b.Channel = 0; b.ProsimDataRef = prosimRef;   // no hardware
                         b.Name = txtButtonName.Text.NullIfEmpty();
-                        if (isNew) b.InputValue = 1;
+                        b.UserVariable = VariableName();
+                        b.InputValue    = (int)txtButtonOnValue.Value;
+                        b.OffInputValue = (int)txtButtonOffValue.Value;
                         break;
                     }
                     case "Multi-Input":
                     {
-                        if (!TryGetMultiInputMappings(out List<int> channels, out Dictionary<string, int> mappings))
+                        if (!TryGetMultiInputMappings(out List<int> channels, out Dictionary<string, int> mappings, out Dictionary<string, string> apiCalls))
                             return;
                         cfg.PhidgetsMultiInputInstances = cfg.PhidgetsMultiInputInstances ?? new List<PhidgetsMultiInputInst>();
                         var m = EditTarget(cfg.PhidgetsMultiInputInstances, idx, out at, out isNew);
                         m.Serial = serial; m.HubPort = hubPort; m.ProsimDataRef = prosimRef;
                         m.Channels = channels;
                         m.Mappings = mappings;
+                        m.ApiCalls = apiCalls.Count > 0 ? apiCalls : null;
                         break;
                     }
                     case "Voltage Out":
@@ -1209,6 +1567,8 @@
                         var v = EditTarget(cfg.PhidgetsVoltageOutputInstances, idx, out at, out isNew);
                         v.Serial = serial; v.HubPort = hubPort; v.ProsimDataRef = prosimRef;
                         ReadVoltageOutputFields(v);
+                        v.UserVariable = VariableName();
+                        if (VariableSource) v.UseSinCos = false;   // a Link drives one channel
                         break;
                     }
                     case "Voltage In":
@@ -1218,6 +1578,7 @@
                         var vi = EditTarget(cfg.PhidgetsVoltageInputInstances, idx, out at, out isNew);
                         vi.Serial = serial; vi.HubPort = hubPort; vi.Channel = channel; vi.ProsimDataRef = prosimRef;
                         ApplyVoltageInputFields(vi, vf);
+                        vi.UserVariable = VariableName();
                         break;
                     }
                     default:
@@ -1343,6 +1704,8 @@
         public string Label { get; set; }
         public object Tag   { get; set; }
         public int Index    { get; set; } = -1;
+        /// <summary>The mapping's <see cref="StatusEntry.Key"/>, to show whether it is running; null for rows without one.</summary>
+        public string StatusKey { get; set; }
         public override string ToString() => Label ?? "";
     }
 

@@ -9,6 +9,14 @@ namespace Phidgets2Prosim
 	internal class PhidgetsInput : PhidgetDevice
 	{
 		DigitalInput digitalInput = new DigitalInput();
+		public override System.Collections.Generic.IEnumerable<Phidget> GetChannels() { yield return digitalInput; }
+
+		public override bool ReopenMissing(System.Func<int, int, bool> isBack)
+		{
+			if (!isBack(Serial, HubPort) || !NeedsReopen(digitalInput)) return false;
+			Open();
+			return true;
+		}
 
 		public int InputValue { get; set; }
 		public string ProsimDataRef2 { get; set; } = null;
@@ -16,6 +24,10 @@ namespace Phidgets2Prosim
 
 		public int OffInputValue { get; set; } = 0;
 		public string UserVariable { get; set; } = null;
+
+		// (Optional) URLs called with an HTTP GET when the input sends their value (see InputApiCalls)
+		public System.Collections.Generic.List<ApiCallInst> ApiCalls { get => _api.Calls; set => _api.Calls = value; }
+		private readonly InputApiCalls _api;
 
 		public PhidgetsInput(int serial, int hubPort, int channel, ProSimConnect connection, string prosimDataRef, int inputValue = 1, int offInputValue = 0)
 		{
@@ -28,11 +40,13 @@ namespace Phidgets2Prosim
 
 			OffInputValue = offInputValue;
 			InputValue = inputValue;
+			_api = new InputApiCalls($"Input [{hubPort}] Ch {channel}", SendInfoLog, SendErrorLog);
 
 			Open();
 		}
 		private void DigitalInput_Detach(object sender, Phidget22.Events.DetachEventArgs e)
 		{
+			_api.OnDetach();
 			// No local write here - we don't know what the physical state did while
 			// disconnected, and guessing would be worse than staying at the last
 			// known value. This exists mainly so a dropout is visible in the log
@@ -85,6 +99,7 @@ namespace Phidgets2Prosim
 		{
 			SendInfoLog($"--> [{HubPort}] Ch {Channel}: {e.State} | Ref: {ProsimDataRef} - inputValue: {InputValue} - offInputValue {OffInputValue}");
 			WriteState(e.State);
+			_api.OnState(e.State ? InputValue : OffInputValue);   // not on the first report after (re)attach; after the hold time
 		}
 
 		private void WriteState(bool on)
@@ -101,10 +116,9 @@ namespace Phidgets2Prosim
 				return;
 			}
 
-			DataRef dataRef = new DataRef(ProsimDataRef, 1000, Connection, true);
 			try
 			{
-				dataRef.value = on ? InputValue : OffInputValue;
+				WriteRef(ProsimDataRef, 1000).value = on ? InputValue : OffInputValue;
 
 				// Mirror to Variable too (when configured)
 				if (!string.IsNullOrEmpty(UserVariable))
@@ -123,6 +137,9 @@ namespace Phidgets2Prosim
 
 		public void Close()
 		{
+			ForgetGaveUp();   // closed on purpose: not re-opened when the hub comes back
+			_api.OnClose();     // a call still waiting for its hold time is dropped
+			ReleaseRefs();    // (made again on the next write if it is re-opened, e.g. after an editor test)
 			try
 			{
 				if (digitalInput != null && digitalInput.IsOpen)
@@ -156,6 +173,10 @@ namespace Phidgets2Prosim
 					}
 
 					digitalInput.Channel = Channel;
+					// -= first: Open runs again when the hub comes back (ReopenMissing); never subscribe twice
+					digitalInput.StateChange -= StateChange;
+					digitalInput.Attach -= DigitalInput_Attach;
+					digitalInput.Detach -= DigitalInput_Detach;
 					digitalInput.StateChange += StateChange;
 					digitalInput.Attach += DigitalInput_Attach;
 					digitalInput.Detach += DigitalInput_Detach;
