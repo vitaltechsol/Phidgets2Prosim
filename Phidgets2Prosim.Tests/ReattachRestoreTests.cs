@@ -13,10 +13,8 @@ namespace Phidgets2Prosim.Tests
     /// the channel but puts nothing back, so the device classes restore it from their Attach handler. There is no hardware
     /// here, so the attach is raised by hand and the write it attempts fails: that failure (logged) is the proof it ran.
     /// </summary>
-    public class ReattachRestoreTests : IDisposable
+    public class ReattachRestoreTests
     {
-        public void Dispose() => PhidgetDevice.CancelPendingOpens();
-
         private static void FireAttach(Phidget channel)
         {
             var args = (AttachEventArgs)Activator.CreateInstance(typeof(AttachEventArgs), true);

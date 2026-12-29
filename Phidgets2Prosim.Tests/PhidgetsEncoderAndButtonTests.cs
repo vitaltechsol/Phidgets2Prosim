@@ -7,7 +7,7 @@ using Xunit;
 namespace Phidgets2Prosim.Tests
 {
     /// <summary>PhidgetsEncoderInst (rotary encoder -> ProSim increment) at runtime.</summary>
-    public class PhidgetsEncoderTests : IDisposable
+    public class PhidgetsEncoderTests
     {
         private PhidgetsEncoder _enc;
         private LogCapture _log;
@@ -19,8 +19,6 @@ namespace Phidgets2Prosim.Tests
             _enc.Enabled = enabled;
             _log = new LogCapture(_enc);
         }
-
-        public void Dispose() => PhidgetDevice.CancelPendingOpens();
 
         private static EncoderPositionChangeEventArgs Change(int positionChange, double timeChange = 250)
             => (EncoderPositionChangeEventArgs)Activator.CreateInstance(typeof(EncoderPositionChangeEventArgs),

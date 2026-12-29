@@ -522,8 +522,10 @@
             _statusTimer.Dispose();
             _hubMonitor.Dispose();
             _badge?.Dispose();
-            _devices.UnloadInputDevices();
-            _devices.UnloadLinks();
+            // Links first: they switch their outputs off. Let the channels close properly (a few seconds, more when they are still
+            // attaching): leaving in the middle of that can hang the server on the hub until the hub is restarted.
+            Hide();
+            Task.Run(() => { _devices.UnloadLinks(); _devices.UnloadInputDevices(); }).Wait(20000);
             _log.Dispose();
             Debug.WriteLine("closed");
         }
@@ -1454,7 +1456,8 @@
 
         // Changes are applied one after the other, in the order they were saved: the last save wins
         private Task _applying = Task.CompletedTask;
-        private int _encoderApply;   // the latest encoder change; older ones still waiting are skipped
+        // The latest change per category: an older one still waiting is skipped, since the newer config has it too
+        private readonly System.Collections.Concurrent.ConcurrentDictionary<string, int> _latestApply = new System.Collections.Concurrent.ConcurrentDictionary<string, int>();
 
         // Applies a saved / deleted mapping to the running devices (no restart) for categories that support it
         private void ApplyDeviceChanges(string category)
@@ -1471,12 +1474,12 @@
             // a running Multi-Input test yields to the config; if it had released the input devices, load them all fresh
             bool testHadReleasedInputs = StopMultiTestForConfig();
             bool inputsLoaded = _configsInsLoaded;
-            int encoderApply = category == "Encoders" ? ++_encoderApply : 0;
+            int apply = _latestApply.AddOrUpdate(category, 1, (k, n) => n + 1);
             _applying = _applying.ContinueWith(_ =>
             {
                 try
                 {
-                    if (category == "Encoders" && encoderApply != System.Threading.Volatile.Read(ref _encoderApply) && !testHadReleasedInputs) return;
+                    if (_latestApply[category] != apply && !testHadReleasedInputs) return;
                     if (testHadReleasedInputs && _prosim.IsConnected)
                     {
                         _devices.LoadInputDevices(cfg);

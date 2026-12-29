@@ -190,6 +190,22 @@ namespace Phidgets2Prosim
             }
         }
 
+        /// <summary>True when every channel of <paramref name="device"/> is open or being opened; never throws.</summary>
+        public static bool IsInUse(PhidgetDevice device)
+        {
+            if (device == null) return false;
+            try
+            {
+                foreach (var ch in device.GetChannels())
+                {
+                    if (IsOpenSafe(ch)) continue;
+                    lock (_opening) if (!_opening.Contains(ch)) return false;
+                }
+                return true;
+            }
+            catch { return false; }
+        }
+
         /// <summary>Records that the open of <paramref name="channel"/> failed and it is closed (see <see cref="NeedsReopen"/>).</summary>
         protected static void MarkGaveUp(Phidget22.Phidget channel)
         {
@@ -304,11 +320,7 @@ namespace Phidgets2Prosim
             InfoLog?.Invoke(logMessage);
         }
 
-        // Opens a Phidget channel, retrying when the open times out. Right after startup a (remote) hub is often
-        // still being discovered, and opening many channels at once makes some of them time out. A timed-out
-        // channel is closed and re-opened a few times with a growing pause before the failure is reported.
-        // Limits how many blocking Open() calls run at once. With hundreds of channels each parking a thread-pool
-        // thread for its whole timeout, the pool starves and timeouts/retries balloon (tens of seconds apart).
+        // Limits how many opens run at once (tests swap it for one that lets none through: see Sim.DisablePhysicalOpens)
         private static readonly System.Threading.SemaphoreSlim OpenGate = new System.Threading.SemaphoreSlim(8);
 
         // Channels that were opened but have not attached yet (see TrackAttach / WaitForPendingAttach).
@@ -340,89 +352,128 @@ namespace Phidgets2Prosim
             return PendingAttachCount == 0;
         }
 
-        // Bumped by CancelPendingOpens(); any open started under an older generation stops retrying.
-        private static int _openGeneration;
+        /// <summary>
+        /// Keeps .NET from freeing the native object of a closed channel: the delete its finalizer calls crashes the process when
+        /// the library is still busy with the channel. Costs a little memory for each channel replaced by a save.
+        /// </summary>
+        public static void KeepNativeHandle(Phidget22.Phidget channel) => GC.SuppressFinalize(channel);
 
-        // Call when devices are unloaded (e.g. ProSim disconnect) so in-flight opens don't keep retrying.
-        public static void CancelPendingOpens() => System.Threading.Interlocked.Increment(ref _openGeneration);
+        /// <summary>How long an input waits for its device: right after startup a remote hub may still be being discovered.</summary>
+        protected const int OpenTimeoutMs = 20000;
 
         /// <summary>
-        /// Opens <paramref name="channel"/> without blocking inside Phidget22 and waits up to <paramref name="maxMs"/> for it to
-        /// attach (true) or for <paramref name="cancelled"/>. It stays open, so a device found later still attaches by itself.
-        /// Close the channel only while holding <paramref name="sync"/>: Phidget22 crashes the process when a channel is closed
-        /// while its Open(timeout) is running, so a device that can be closed at any time must not use that one.
+        /// Opens and closes one channel that can be closed at any time (its mapping is saved or deleted, an editor test borrows
+        /// it). Phidget22 crashes the process when a channel is closed while its Open(timeout) runs on another thread, so this
+        /// opens without a timeout and does the waiting itself. Safe to call from any thread; the last call wins.
         /// </summary>
-        protected static async System.Threading.Tasks.Task<bool> OpenAndWait(Phidget22.Phidget channel, object sync, Func<bool> cancelled, int maxMs)
+        internal sealed class ChannelOpener
         {
-            SetOpening(channel, true);
-            try
+            private readonly Phidget22.Phidget _channel;
+            private readonly object _sync = new object();   // held to open or close the channel
+            private volatile int _generation;               // bumped by Open and Close: whatever ran before is cancelled
+
+            private readonly bool _limited;
+
+            /// <summary>True after <see cref="Close"/>, until it is opened again.</summary>
+            public bool Closed { get; private set; }
+
+            /// <param name="limited">False: not counted by <see cref="OpenGate"/> (links open one channel at a time).</param>
+            public ChannelOpener(Phidget22.Phidget channel, bool limited = true)
             {
-                await OpenGate.WaitAsync();
+                _channel = channel;
+                _limited = limited;
+                KeepNativeHandle(channel);
+            }
+
+            /// <summary>
+            /// Opens the channel (after <paramref name="prepare"/> set its address) and waits for it to attach. True: attached.
+            /// False: closed or opened again meanwhile, nothing left to do. Throws a TimeoutException when no device answers
+            /// within <paramref name="maxMs"/>: the channel is then closed until its hub comes back (<see cref="NeedsReopen"/>),
+            /// or with <paramref name="stayOpen"/> left open, so that it attaches by itself later.
+            /// </summary>
+            public async System.Threading.Tasks.Task<bool> Open(Action prepare, int maxMs, bool stayOpen = false)
+            {
+                int mine;
+                lock (_sync)
+                {
+                    mine = ++_generation;
+                    Closed = false;
+                    SetOpening(_channel, true);
+                }
+                bool Cancelled() => mine != _generation;
                 try
                 {
-                    await System.Threading.Tasks.Task.Run(() => { lock (sync) if (!cancelled()) channel.Open(); });
+                    if (_limited) await OpenGate.WaitAsync();
+                    try
+                    {
+                        await System.Threading.Tasks.Task.Run(() =>
+                        {
+                            lock (_sync)
+                            {
+                                if (Cancelled() || _channel.IsOpen) return;
+                                prepare?.Invoke();
+                                _sinceOpen.Restart();
+                                _channel.Open();
+                            }
+                        });
+                    }
+                    finally
+                    {
+                        if (_limited) OpenGate.Release();
+                    }
+
+                    var sw = System.Diagnostics.Stopwatch.StartNew();
+                    while (!Cancelled() && !IsAttached(_channel) && sw.ElapsedMilliseconds < maxMs)
+                        await System.Threading.Tasks.Task.Delay(50);
+                    lock (_sync)
+                    {
+                        if (Cancelled()) return false;
+                        if (IsAttached(_channel)) return true;
+                        if (!stayOpen) _channel.Close();
+                    }
+                    throw new TimeoutException($"no device answered within {maxMs / 1000} seconds");
+                }
+                catch (Exception) when (Cancelled())
+                {
+                    return false;
+                }
+                catch
+                {
+                    if (!IsOpenSafe(_channel)) MarkGaveUp(_channel);   // re-opened when its hub comes back
+                    throw;
                 }
                 finally
                 {
-                    OpenGate.Release();
+                    lock (_sync) if (!Cancelled()) SetOpening(_channel, false);
                 }
-                var sw = System.Diagnostics.Stopwatch.StartNew();
-                while (!cancelled() && !IsAttached(channel) && sw.ElapsedMilliseconds < maxMs)
-                    await System.Threading.Tasks.Task.Delay(50);
-                return IsAttached(channel);
             }
-            catch
-            {
-                if (!cancelled() && !IsOpenSafe(channel)) MarkGaveUp(channel);
-                throw;
-            }
-            finally
-            {
-                SetOpening(channel, false);
-            }
-        }
 
-        protected async System.Threading.Tasks.Task OpenWithRetry(Phidget22.Phidget channel, int timeoutMs = 5000, int attempts = 4)
-        {
-            int generation = _openGeneration;
-            SetOpening(channel, true);   // also while queued at the gate and between retries
-            try
+            /// <summary>
+            /// How long after its open a channel that has not attached yet may still be about to (see <see cref="Close"/>).
+            /// Tests, which have no devices, set it to 0.
+            /// </summary>
+            internal static int AttachMs = 10000;
+            private readonly System.Diagnostics.Stopwatch _sinceOpen = new System.Diagnostics.Stopwatch();
+
+            /// <summary>
+            /// Closes the channel on purpose: cancels an open that is still waiting, and nothing re-opens it by itself. Closing one
+            /// that is just attaching stalls Phidget22 for up to 5 seconds and can cost it the connection to the hub (every
+            /// device on it drops, and some stay unavailable until a restart), so that one is given the time to attach first.
+            /// Counted from its open: a hundred missing devices opened together take no longer than one.
+            /// </summary>
+            public void Close()
             {
-                for (int attempt = 1; ; attempt++)
+                lock (_sync)
                 {
-                    try
-                    {
-                        await OpenGate.WaitAsync();
-                        try
-                        {
-                            if (generation != _openGeneration) return;
-                            await System.Threading.Tasks.Task.Run(() => channel.Open(timeoutMs));
-                        }
-                        finally
-                        {
-                            OpenGate.Release();
-                        }
-                        // Unloaded while opening: release the channel that just opened.
-                        if (generation != _openGeneration) { try { channel.Close(); } catch { } }
-                        return;
-                    }
-                    catch (Phidget22.PhidgetException ex) when (ex.ErrorCode == Phidget22.ErrorCode.Timeout && attempt < attempts && generation == _openGeneration)
-                    {
-                        SendInfoLog($"[Open] {ProsimDataRef} [{HubPort}] Ch:{Channel} timed out (attempt {attempt}/{attempts}); retrying…");
-                        try { channel.Close(); } catch { }
-                        await System.Threading.Tasks.Task.Delay(500 * attempt);
-                    }
+                    _generation++;
+                    Closed = true;
+                    SetOpening(_channel, false);
+                    ForgetGaveUp(_channel);
+                    if (!_channel.IsOpen) return;
+                    while (!IsAttached(_channel) && _sinceOpen.ElapsedMilliseconds < AttachMs)
+                        System.Threading.Thread.Sleep(20);
+                    _channel.Close();
                 }
-            }
-            catch
-            {
-                // Out of attempts (or another error): remembered so it can be re-opened when its hub comes back
-                if (generation == _openGeneration && !IsOpenSafe(channel)) MarkGaveUp(channel);
-                throw;
-            }
-            finally
-            {
-                SetOpening(channel, false);
             }
         }
     }

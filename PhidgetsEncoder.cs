@@ -40,9 +40,7 @@ internal class PhidgetsEncoder : PhidgetDevice
 
     private readonly DataRef _dataRef;   // null: no DataRef configured, nothing is sent
 
-    private readonly object _channelLock = new object();   // held to open or close the channel
-    private volatile int _generation;                      // bumped by Close(): cancels an open that is still running
-    private Task _lastOpen = Task.CompletedTask;
+    private readonly ChannelOpener _opener;
 
     public PhidgetsEncoder(
         int deviceSerialNumber,
@@ -61,7 +59,7 @@ internal class PhidgetsEncoder : PhidgetDevice
         _shouldUpdate = shouldUpdate ?? (() => true);
         if (!string.IsNullOrWhiteSpace(ProsimDataRef) && ProsimDataRef != "test")
             _dataRef = SharedRef(ProsimDataRef, 200, Connection);   // never disposed: see PhidgetDevice.SharedRef
-        KeepNativeHandle(encoder);
+        _opener = new ChannelOpener(encoder);
         encoder.PositionChange += Encoder_PositionChange;
         RestoreOnAttach(encoder, $"Encoder {ProsimDataRef} [{HubPort}] Ch:{Channel}",
             () =>
@@ -74,10 +72,32 @@ internal class PhidgetsEncoder : PhidgetDevice
     }
 
     /// <summary>Opens the channel in the background; errors are logged. Can be called again after <see cref="Close"/>.</summary>
-    public Task Open()
+    public async Task Open()
     {
-        // One open at a time: one that Close() just cancelled may still be winding down on this channel
-        lock (_channelLock) return _lastOpen = OpenAfter(_lastOpen, _generation);
+        if (!Enabled) return;
+        try
+        {
+            await _opener.Open(() =>
+            {
+                encoder.DeviceSerialNumber = Serial;
+                encoder.Channel = Channel;
+                if (HubPort >= 0)
+                {
+                    encoder.HubPort = HubPort;
+                    encoder.IsRemote = true;
+                }
+            }, 15000, stayOpen: true);   // (its settings are applied on attach)
+        }
+        catch (TimeoutException)
+        {
+            SendErrorLog($"Encoder {ProsimDataRef} was not detected on {Serial} [{HubPort}] Ch:{Channel}. It starts working as soon as it is found.");
+        }
+        catch (Exception ex)
+        {
+            SendErrorLog($"Encoder Open failed - {ProsimDataRef} to {Serial} [{HubPort}]");
+            SendErrorLog(ex.Message);
+            Debug.WriteLine(ex);
+        }
     }
 
     /// <summary>Closes the channel on purpose (mapping changed or deleted, editor test); an open still running is cancelled.</summary>
@@ -85,49 +105,12 @@ internal class PhidgetsEncoder : PhidgetDevice
     {
         try
         {
-            lock (_channelLock)
-            {
-                _generation++;
-                if (encoder.IsOpen) encoder.Close();
-            }
-            ForgetGaveUp();   // not re-opened when the hub comes back
+            _opener.Close();
             SendInfoLog($"-> Detached/Closed encoder {ProsimDataRef} [{HubPort}] Ch:{Channel}");
         }
         catch (Exception ex)
         {
             SendErrorLog($"Encoder Close failed - {ProsimDataRef} [{HubPort}] Ch:{Channel}: {ex.Message}");
-        }
-    }
-
-    private async Task OpenAfter(Task previous, int generation)
-    {
-        await previous;   // (never fails: see the catch below)
-        bool Cancelled() => generation != _generation;   // closed meanwhile
-        if (Cancelled()) return;
-        try
-        {
-            if (!encoder.IsOpen && Enabled)
-            {
-                encoder.DeviceSerialNumber = Serial;
-                encoder.Channel = Channel;
-
-                if (HubPort >= 0)
-                {
-                    encoder.HubPort = HubPort;
-                    encoder.IsRemote = true;
-                }
-
-                // (its settings are applied on attach)
-                if (!await OpenAndWait(encoder, _channelLock, Cancelled, 15000) && !Cancelled())
-                    SendErrorLog($"Encoder {ProsimDataRef} was not detected on {Serial} [{HubPort}] Ch:{Channel}. It starts working as soon as it is found.");
-            }
-        }
-        catch (Exception ex)
-        {
-            if (Cancelled()) return;
-            SendErrorLog($"Encoder Open failed - {ProsimDataRef} to {Serial} [{HubPort}]");
-            SendErrorLog(ex.Message);
-            Debug.WriteLine(ex);
         }
     }
 
@@ -138,12 +121,6 @@ internal class PhidgetsEncoder : PhidgetDevice
     /// <summary>The steps per count of a config entry: its ScaleFactor (1 when not set), reversed when it says so.</summary>
     public static double SpeedOf(PhidgetsEncoderInst inst)
         => (inst.ScaleFactor != 0 ? inst.ScaleFactor : 1) * (inst.Reversed ? -1 : 1);
-
-    /// <summary>
-    /// Keeps .NET from freeing the native object of a closed encoder: PhidgetEncoder_delete, which its finalizer calls, crashes
-    /// the process when the library is still busy with the channel. Costs a few bytes for each encoder replaced by a save.
-    /// </summary>
-    public static void KeepNativeHandle(Phidget22.Encoder channel) => GC.SuppressFinalize(channel);
 
     /// <summary>
     /// True for the first event after the channel opens or comes back: the hub kept counting (or kept its old count) and reports

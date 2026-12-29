@@ -142,7 +142,7 @@ namespace Phidgets2Prosim
             LoadDCMotors(config);
             LoadEncoders(config);
             LoadButtons(config);
-            LoadLinks(config);
+            LoadLinks(PlanLinks(config));
             LoadTrimWheel(config);
             LoadParkingBrake(config);
         }
@@ -151,9 +151,12 @@ namespace Phidgets2Prosim
 
         public void LoadInputDevices(Config config)
         {
-            LoadInputs(config);
-            LoadMultiInputs(config);
-            LoadVoltageInputs(config);
+            lock (_reloadLock)
+            {
+                LoadInputs(config);
+                LoadMultiInputs(config);
+                LoadVoltageInputs(config);
+            }
         }
 
         // ── Unload (disconnect) ──────────────────────────────────────────────────
@@ -176,12 +179,14 @@ namespace Phidgets2Prosim
             EndStatus(DeviceCategories.Links);
         }
 
-        private void UnloadInputs()      { PhidgetDevice.CancelPendingOpens(); for (int i = 0; i < Inputs.Length; i++)        { Inputs[i]?.Close();        Inputs[i] = null; } EndStatus(DeviceCategories.Inputs); }
-        private void UnloadMultiInputs() { PhidgetDevice.CancelPendingOpens(); for (int i = 0; i < MultiInputs.Length; i++)   { MultiInputs[i]?.Close();   MultiInputs[i] = null; } EndStatus(DeviceCategories.MultiInput); }
-        private void UnloadVoltageInputs() { PhidgetDevice.CancelPendingOpens(); for (int i = 0; i < VoltageInputs.Length; i++) { VoltageInputs[i]?.Dispose(); VoltageInputs[i] = null; } EndStatus(DeviceCategories.VoltageIn); }
+        private void UnloadInputs()        { CloseAll(Inputs, d => d.Close());          EndStatus(DeviceCategories.Inputs); }
+        private void UnloadMultiInputs()   { CloseAll(MultiInputs, d => d.Close());     EndStatus(DeviceCategories.MultiInput); }
+        private void UnloadVoltageInputs() { CloseAll(VoltageInputs, d => d.Dispose()); EndStatus(DeviceCategories.VoltageIn); }
 
-        // Only the encoders' own opens are cancelled: other devices may still be opening
-        private void UnloadEncoders() { for (int i = 0; i < Encoders.Length; i++) { Encoders[i]?.Close(); Encoders[i] = null; } EndStatus(DeviceCategories.Encoders); }
+        private static void CloseAll<T>(T[] devices, Action<T> close) where T : PhidgetDevice
+        {
+            for (int i = 0; i < devices.Length; i++) { if (devices[i] != null) close(devices[i]); devices[i] = null; }
+        }
 
         private IEnumerable<PhidgetsEncoder> RunningEncoders()
             => Encoders.Concat(new[] { TrimWheel?.Encoder }).Where(e => e != null);
@@ -214,8 +219,9 @@ namespace Phidgets2Prosim
         private readonly object _reloadLock = new object();
 
         /// <summary>
-        /// Applies a saved / deleted mapping without restarting: closes every runtime object of the category and
-        /// re-creates them from <paramref name="cfg"/>. Returns false when the category cannot be reloaded live yet
+        /// Applies a saved / deleted mapping without restarting: closes the runtime objects of the category whose config entry
+        /// changed or is gone, and creates the new ones from <paramref name="cfg"/>. The others keep running: closing and
+        /// opening a hundred channels for every save is slow and can upset the hubs. Returns false when the category cannot be reloaded live yet
         /// (the change is in the config file and takes effect after a restart).
         /// <paramref name="inputsLoaded"/>: input categories are skipped while ProSim is not connected; they load fresh on connect.
         /// </summary>
@@ -226,28 +232,22 @@ namespace Phidgets2Prosim
                 // Links own the entries they name, so a change to a link, or to an entry a link may name, reloads the links
                 switch (category)
                 {
-                    case "Links":
-                        // the Inputs are reopened only when the switches the links take over changed (a named Voltage In
-                        // only ever runs through a link, so it never needs it)
-                        bool inputsChanged = inputsLoaded && !_linkInputKeys.SetEquals(LinkInputKeys(cfg));
-                        Relink(cfg, inputsChanged ? () => { UnloadInputs(); LoadInputs(cfg); } : (Action)null);
-                        return true;
+                    case "Links":   // the links may take over or let go of a switch (a named Voltage In only ever runs through a link)
                     case "Inputs":
-                        Relink(cfg, inputsLoaded ? () => { UnloadInputs(); LoadInputs(cfg); } : (Action)null);
+                        Relink(cfg, () => { if (inputsLoaded) Reload("Inputs", Inputs, OwnEntries(cfg, cfg.PhidgetsInputInstances), d => d.Close(), kept => LoadInputs(cfg, kept)); });
                         return true;
                     case "Voltage In":
-                        Relink(cfg, inputsLoaded ? () => { UnloadVoltageInputs(); LoadVoltageInputs(cfg); } : (Action)null);
+                        Relink(cfg, () => { if (inputsLoaded) Reload("Voltage inputs", VoltageInputs, OwnEntries(cfg, cfg.PhidgetsVoltageInputInstances), d => d.Dispose(), kept => LoadVoltageInputs(cfg, kept)); });
                         return true;
                     case "Multi-Input":
-                        if (inputsLoaded) { UnloadMultiInputs(); LoadMultiInputs(cfg); }
+                        if (inputsLoaded) Reload("Multi-inputs", MultiInputs, cfg.PhidgetsMultiInputInstances, d => d.Close(), kept => LoadMultiInputs(cfg, kept));
                         return true;
                     case DeviceCategories.Encoders:   // open since startup, with or without ProSim
-                        UnloadEncoders();
-                        LoadEncoders(cfg);
+                        Reload("Encoders", Encoders, cfg.PhidgetsEncoderInstances, d => d.Close(), kept => LoadEncoders(cfg, kept));
                         return true;
                     case "Outputs":
                     case "Voltage Out":
-                        Relink(cfg, null);
+                        Relink(cfg, () => { });
                         return false;   // the outputs themselves need a restart; links that use them pick up the change now
                     default:
                         return false;
@@ -255,29 +255,93 @@ namespace Phidgets2Prosim
             }
         }
 
-        // Stops the links (freeing their channels), applies `reload`, then starts them again on what they now own
+        // Stops the links that changed (freeing their channels), applies `reload`, then starts them on what they now own
         private void Relink(Config cfg, Action reload)
         {
-            UnloadLinks();
-            reload?.Invoke();
+            var plans = PlanLinks(cfg);
+            var kept = new KeptDevices(Links, plans.Select(p => p.Key), KeyOf, l => ((PhidgetsLink)l).IsRunning && ((PhidgetsLink)l).LastError == null);
+            foreach (PhidgetsLink l in kept.Others) l.Stop();
+            Links.Clear();
+            reload();
             ReleaseOutputsOwnedByLinks(cfg);
-            LoadLinks(cfg);
+            LoadLinks(plans, kept);
         }
 
-        // The switches (Inputs) the loaded links took over, by channel
-        private HashSet<string> _linkInputKeys = new HashSet<string>();
+        // The entries that run on their own, not through a link
+        private static IEnumerable<T> OwnEntries<T>(Config cfg, IEnumerable<T> entries) where T : PhidgetDevice
+        {
+            var owned = LinkNames.Owned(cfg);
+            return entries?.Where(e => !LinkNames.LeftToLinks(e, owned));
+        }
 
-        private static HashSet<string> LinkInputKeys(Config cfg)
-            => new HashSet<string>(LinkNames.Owned(cfg).OfType<PhidgetsInputInst>().Select(i => LinkNames.KeyOf(i)));
+        private void Reload<T>(string what, T[] devices, IEnumerable<object> entries, Action<T> close, Action<KeptDevices> load) where T : PhidgetDevice
+        {
+            var wanted = (entries ?? new object[0]).Select(ConfigYaml.TextOf).ToList();
+            // (one that gave up opening, or that an editor test closed, is made again)
+            var kept = new KeptDevices(devices.Where(d => d != null), wanted, KeyOf, PhidgetDevice.IsInUse);
+            Array.Clear(devices, 0, devices.Length);
+            foreach (T d in kept.Others) close(d);
+            int unchanged = kept.Count;
+            load(kept);
+            RaiseInfo($"{what}: {wanted.Count - unchanged} opened, {kept.Others.Count} closed, {unchanged} unchanged.");
+        }
+
+        // The config entry each device was made from, as text
+        private readonly System.Runtime.CompilerServices.ConditionalWeakTable<PhidgetDevice, string> _madeFrom =
+            new System.Runtime.CompilerServices.ConditionalWeakTable<PhidgetDevice, string>();
+
+        private string KeyOf(PhidgetDevice d) => _madeFrom.TryGetValue(d, out var key) ? key : null;
+
+        // The running device made from the same entry (when this is a reload), or a new one
+        private T KeptOr<T>(KeptDevices kept, string key, Func<T> create) where T : PhidgetDevice
+        {
+            if (kept?.Take(key) is T same) return same;
+            var made = create();
+            _madeFrom.Add(made, key);
+            return made;
+        }
+
+        /// <summary>Splits the running devices in those a reload can leave alone, by the config entry they were made from, and the others.</summary>
+        private sealed class KeptDevices
+        {
+            private readonly Dictionary<string, Queue<PhidgetDevice>> _byKey = new Dictionary<string, Queue<PhidgetDevice>>();
+            public List<PhidgetDevice> Others { get; } = new List<PhidgetDevice>();
+            public int Count { get; }
+
+            public KeptDevices(IEnumerable<PhidgetDevice> running, IEnumerable<string> wanted, Func<PhidgetDevice, string> keyOf, Func<PhidgetDevice, bool> usable)
+            {
+                var left = wanted.GroupBy(k => k).ToDictionary(g => g.Key, g => g.Count());
+                foreach (var d in running)
+                {
+                    string key = keyOf(d);
+                    if (key == null || !left.TryGetValue(key, out int n) || n == 0 || !usable(d)) { Others.Add(d); continue; }
+                    left[key] = n - 1;
+                    if (!_byKey.TryGetValue(key, out var same)) _byKey[key] = same = new Queue<PhidgetDevice>();
+                    same.Enqueue(d);
+                    Count++;
+                }
+            }
+
+            public PhidgetDevice Take(string key) => _byKey.TryGetValue(key, out var same) && same.Count > 0 ? same.Dequeue() : null;
+        }
 
         // ── Private load helpers ─────────────────────────────────────────────────
 
-        // Links pick their input and output by variable name; the entries they pick are opened by the link, not on their own
-        private void LoadLinks(Config config)
+        // A link and the entries its names resolve to
+        private sealed class LinkPlan
         {
-            BeginStatus(DeviceCategories.Links);
-            _linkInputKeys = LinkInputKeys(config);
-            if (config?.PhidgetsLinkInstances == null) return;
+            public PhidgetsLinkInst Inst;
+            public PhidgetDevice Input;
+            public PhidgetDevice[] Outputs;
+            public bool InputTaken;
+            public string Key;   // every setting it runs on
+        }
+
+        // Links pick their input and output by variable name; the entries they pick are opened by the link, not on their own
+        private List<LinkPlan> PlanLinks(Config config)
+        {
+            var plans = new List<LinkPlan>();
+            if (config?.PhidgetsLinkInstances == null) return plans;
             // A channel can be opened once: an input or output an earlier link already uses is not opened again
             var usedBy = new Dictionary<object, string>();
             foreach (var inst in config.PhidgetsLinkInstances)
@@ -304,15 +368,35 @@ namespace Phidgets2Prosim
                         else usedBy[outputs[i]] = title;
                     }
                 }
+                plans.Add(new LinkPlan
+                {
+                    Inst = inst, Input = input, Outputs = outputs, InputTaken = inputTaken,
+                    Key = string.Join("\n---\n", new object[] { inst, input }.Concat(outputs).Select(ConfigYaml.TextOf)),
+                });
+            }
+            return plans;
+        }
 
+        private void LoadLinks(List<LinkPlan> plans, KeptDevices kept = null)
+        {
+            BeginStatus(DeviceCategories.Links);
+            foreach (var plan in plans)
+            {
+                var inst = plan.Inst;
+                var input = plan.Input;
+                var outputs = plan.Outputs;
                 PhidgetsLink link = null;
                 try
                 {
-                    link = new PhidgetsLink(inst, input, outputs);
-                    link.ErrorLog += RaiseError;
-                    link.InfoLog  += RaiseInfo;
+                    bool isNew = false;
+                    link = KeptOr(kept, plan.Key, () => { isNew = true; return new PhidgetsLink(inst, input, outputs); });
                     Links.Add(link);
-                    if (!inputTaken) _ = link.Start();   // reports a missing input / output itself
+                    if (isNew)
+                    {
+                        link.ErrorLog += RaiseError;
+                        link.InfoLog  += RaiseInfo;
+                        if (!plan.InputTaken) _ = link.Start();   // reports a missing input / output itself
+                    }
                 }
                 catch (Exception ex) { RaiseError("Error loading link config: " + ex.Message); }
 
@@ -705,7 +789,7 @@ namespace Phidgets2Prosim
             lock (_motorOpens) return System.Threading.Tasks.Task.WhenAll(_motorOpens.ToArray());
         }
 
-        private void LoadEncoders(Config config)
+        private void LoadEncoders(Config config, KeptDevices kept = null)
         {
             BeginStatus(DeviceCategories.Encoders);
             if (config?.PhidgetsEncoderInstances == null) return;
@@ -714,18 +798,22 @@ namespace Phidgets2Prosim
             {
                 try
                 {
-                    string encRef = string.IsNullOrWhiteSpace(inst.ProsimDataRef)
-                        ? "test"
-                        : ProsimRefCatalog.WithPrefix(inst.ProsimDataRef, ProsimRefCatalog.Encoders);
-                    Encoders[idx] = new PhidgetsEncoder(
-                        inst.Serial, inst.HubPort, inst.Channel,
-                        encRef, _connection, openNow: false);
-                    Encoders[idx].ScaleFactor  = PhidgetsEncoder.SpeedOf(inst);
-                    Encoders[idx].UpdateRate   = inst.UpdateRate ?? PhidgetsEncoder.DefaultUpdateRate;
-                    Encoders[idx].CarryFractions = true;
-                    Encoders[idx].ErrorLog    += RaiseError;
-                    Encoders[idx].InfoLog     += RaiseInfo;
-                    _ = Encoders[idx].Open();   // once its settings are in place
+                    Encoders[idx] = KeptOr(kept, ConfigYaml.TextOf(inst), () =>
+                    {
+                        string encRef = string.IsNullOrWhiteSpace(inst.ProsimDataRef)
+                            ? "test"
+                            : ProsimRefCatalog.WithPrefix(inst.ProsimDataRef, ProsimRefCatalog.Encoders);
+                        var d = new PhidgetsEncoder(
+                            inst.Serial, inst.HubPort, inst.Channel,
+                            encRef, _connection, openNow: false);
+                        d.ScaleFactor  = PhidgetsEncoder.SpeedOf(inst);
+                        d.UpdateRate   = inst.UpdateRate ?? PhidgetsEncoder.DefaultUpdateRate;
+                        d.CarryFractions = true;
+                        d.ErrorLog    += RaiseError;
+                        d.InfoLog     += RaiseInfo;
+                        _ = d.Open();   // once its settings are in place
+                        return d;
+                    });
                 }
                 catch (Exception ex) { RaiseError("Error loading encoder config: " + ex.Message); }
                 Track(DeviceCategories.Encoders, StatusEntry.NameOf(inst.ProsimDataRef), inst.Serial, inst.HubPort, inst.Channel, At(Encoders, idx)).Key = StatusEntry.KeyOf(inst);
@@ -832,7 +920,7 @@ namespace Phidgets2Prosim
             }
         }
 
-        private void LoadInputs(Config config)
+        private void LoadInputs(Config config, KeptDevices kept = null)
         {
             BeginStatus(DeviceCategories.Inputs);
             if (config?.PhidgetsInputInstances == null) return;
@@ -843,25 +931,29 @@ namespace Phidgets2Prosim
                 if (LinkNames.LeftToLinks(inst, owned)) { idx++; linked++; continue; }
                 try
                 {
-                    string inRef = string.IsNullOrWhiteSpace(inst.ProsimDataRef)
-                        ? "test"
-                        : "system.switches." + inst.ProsimDataRef;
-                    Inputs[idx] = new PhidgetsInput(
-                        inst.Serial, inst.HubPort, inst.Channel,
-                        _connection, inRef,
-                        inst.InputValue, inst.OffInputValue);
-                    Inputs[idx].ErrorLog += RaiseError;
-                    Inputs[idx].InfoLog  += RaiseInfo;
-                    if (!string.IsNullOrEmpty(inst.ProsimDataRef2))
-                        Inputs[idx].ProsimDataRef2 = inst.ProsimDataRef2;
-                    if (!string.IsNullOrEmpty(inst.ProsimDataRef3))
-                        Inputs[idx].ProsimDataRef3 = inst.ProsimDataRef3;
-                    Inputs[idx].ApiCalls = inst.ApiCalls;
-                    if (!string.IsNullOrEmpty(inst.UserVariable))
+                    Inputs[idx] = KeptOr(kept, ConfigYaml.TextOf(inst), () =>
                     {
-                        Inputs[idx].UserVariable = inst.UserVariable;
-                        RaiseInfo("[WIRING] Input Hub:" + inst.HubPort + " Ch:" + inst.Channel + " UserVariable='" + inst.UserVariable + "'");
-                    }
+                        string inRef = string.IsNullOrWhiteSpace(inst.ProsimDataRef)
+                            ? "test"
+                            : "system.switches." + inst.ProsimDataRef;
+                        var d = new PhidgetsInput(
+                            inst.Serial, inst.HubPort, inst.Channel,
+                            _connection, inRef,
+                            inst.InputValue, inst.OffInputValue);
+                        d.ErrorLog += RaiseError;
+                        d.InfoLog  += RaiseInfo;
+                        if (!string.IsNullOrEmpty(inst.ProsimDataRef2))
+                            d.ProsimDataRef2 = inst.ProsimDataRef2;
+                        if (!string.IsNullOrEmpty(inst.ProsimDataRef3))
+                            d.ProsimDataRef3 = inst.ProsimDataRef3;
+                        d.ApiCalls = inst.ApiCalls;
+                        if (!string.IsNullOrEmpty(inst.UserVariable))
+                        {
+                            d.UserVariable = inst.UserVariable;
+                            RaiseInfo("[WIRING] Input Hub:" + inst.HubPort + " Ch:" + inst.Channel + " UserVariable='" + inst.UserVariable + "'");
+                        }
+                        return d;
+                    });
                 }
                 catch (Exception ex) { RaiseError("Error loading input config: " + ex.Message); }
                 Track(DeviceCategories.Inputs, StatusEntry.NameOf(inst.ProsimDataRef, inst.UserVariable), inst.Serial, inst.HubPort, inst.Channel, At(Inputs, idx)).Key = StatusEntry.KeyOf(inst);
@@ -870,7 +962,7 @@ namespace Phidgets2Prosim
             RaiseInfo("Inputs loaded (" + (idx - linked) + ")." + (linked > 0 ? " " + linked + " more opened by links." : ""));
         }
 
-        private void LoadMultiInputs(Config config)
+        private void LoadMultiInputs(Config config, KeptDevices kept = null)
         {
             BeginStatus(DeviceCategories.MultiInput);
             if (config?.PhidgetsMultiInputInstances == null) return;
@@ -879,14 +971,18 @@ namespace Phidgets2Prosim
             {
                 try
                 {
-                    string inRef = string.IsNullOrWhiteSpace(inst.ProsimDataRef)
-                        ? "test"
-                        : "system.switches." + inst.ProsimDataRef;
-                    MultiInputs[idx] = new PhidgetsMultiInput(
-                        inst.Serial, inst.HubPort, inst.Channels.ToArray(),
-                        _connection, inRef, inst.Mappings, inst.ApiCalls);
-                    MultiInputs[idx].ErrorLog += RaiseError;
-                    MultiInputs[idx].InfoLog  += RaiseInfo;
+                    MultiInputs[idx] = KeptOr(kept, ConfigYaml.TextOf(inst), () =>
+                    {
+                        string inRef = string.IsNullOrWhiteSpace(inst.ProsimDataRef)
+                            ? "test"
+                            : "system.switches." + inst.ProsimDataRef;
+                        var d = new PhidgetsMultiInput(
+                            inst.Serial, inst.HubPort, inst.Channels.ToArray(),
+                            _connection, inRef, inst.Mappings, inst.ApiCalls);
+                        d.ErrorLog += RaiseError;
+                        d.InfoLog  += RaiseInfo;
+                        return d;
+                    });
                 }
                 catch (Exception ex) { RaiseError("Error loading multi-input config: " + ex.Message); }
                 Track(DeviceCategories.MultiInput, StatusEntry.NameOf(inst.ProsimDataRef), inst.Serial, inst.HubPort, null, At(MultiInputs, idx)).Key = StatusEntry.KeyOf(inst);
@@ -895,7 +991,7 @@ namespace Phidgets2Prosim
             RaiseInfo("Multi-inputs loaded (" + idx + ").");
         }
 
-        private void LoadVoltageInputs(Config config)
+        private void LoadVoltageInputs(Config config, KeptDevices kept = null)
         {
             BeginStatus(DeviceCategories.VoltageIn);
             if (config?.PhidgetsVoltageInputInstances == null) return;
@@ -906,21 +1002,25 @@ namespace Phidgets2Prosim
                 if (LinkNames.LeftToLinks(inst, owned)) { idx++; linked++; continue; }
                 try
                 {
-                    string viRef = string.IsNullOrWhiteSpace(inst.ProsimDataRef)
-                        ? "test"
-                        : "system.analog." + inst.ProsimDataRef;
-                    string viOnOffRef = !string.IsNullOrEmpty(inst.ProsimDataRefOnOff)
-                        ? "system.switches." + inst.ProsimDataRefOnOff
-                        : "";
-                    VoltageInputs[idx] = new PhidgetsVoltageInput(
-                        inst.Serial, inst.HubPort, inst.Channel, _connection,
-                        viRef, viOnOffRef,
-                        inst.InputPoints.ToArray(), inst.OutputPoints.ToArray(),
-                        inst.InterpolationMode, inst.CurvePower,
-                        inst.DataInterval, inst.MinChangeTriggerValue, inst.UseRange);
-                    VoltageInputs[idx].RoundUp   = true;
-                    VoltageInputs[idx].ErrorLog += RaiseError;
-                    VoltageInputs[idx].InfoLog  += RaiseInfo;
+                    VoltageInputs[idx] = KeptOr(kept, ConfigYaml.TextOf(inst), () =>
+                    {
+                        string viRef = string.IsNullOrWhiteSpace(inst.ProsimDataRef)
+                            ? "test"
+                            : "system.analog." + inst.ProsimDataRef;
+                        string viOnOffRef = !string.IsNullOrEmpty(inst.ProsimDataRefOnOff)
+                            ? "system.switches." + inst.ProsimDataRefOnOff
+                            : "";
+                        var d = new PhidgetsVoltageInput(
+                            inst.Serial, inst.HubPort, inst.Channel, _connection,
+                            viRef, viOnOffRef,
+                            inst.InputPoints.ToArray(), inst.OutputPoints.ToArray(),
+                            inst.InterpolationMode, inst.CurvePower,
+                            inst.DataInterval, inst.MinChangeTriggerValue, inst.UseRange);
+                        d.RoundUp   = true;
+                        d.ErrorLog += RaiseError;
+                        d.InfoLog  += RaiseInfo;
+                        return d;
+                    });
                 }
                 catch (Exception ex) { RaiseError("Error loading voltage input config: " + ex.Message); }
                 Track(DeviceCategories.VoltageIn, StatusEntry.NameOf(inst.ProsimDataRef), inst.Serial, inst.HubPort, inst.Channel, At(VoltageInputs, idx)).Key = StatusEntry.KeyOf(inst);

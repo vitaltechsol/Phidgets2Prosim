@@ -8,7 +8,7 @@ namespace Phidgets2Prosim.Tests
     /// Loads one config containing every kind of instance through PhidgetsDeviceService once. The BLDC, DC-motor and trim-wheel
     /// loaders each wait out a 5 s Phidget open timeout because there is no hardware, so this is done once per class.
     /// </summary>
-    public class ServiceFixture : IDisposable
+    public class ServiceFixture
     {
         public const string Yaml = @"
 GeneralConfig:
@@ -256,11 +256,6 @@ PhidgetsVoltageInputInstances:
                 Service.WhenMotorsOpened().Wait();
             });
             Sim.Detached(() => Service.LoadInputDevices(Config));
-        }
-
-        public void Dispose()
-        {
-            PhidgetDevice.CancelPendingOpens();           // Channels are not closed here: Close() issued right after Open() started can block inside Phidget22.
         }
     }
 
@@ -696,7 +691,7 @@ PhidgetsVoltageInputInstances:
     }
 
     /// <summary>Loading, reloading and unloading behaviours of the service that need no hardware or long waits.</summary>
-    public class PhidgetsDeviceServiceLifecycleTests : IDisposable
+    public class PhidgetsDeviceServiceLifecycleTests
     {
         private readonly PhidgetsDeviceService _s = new PhidgetsDeviceService(Sim.Connection);
         private readonly LogCapture _log;
@@ -706,11 +701,6 @@ PhidgetsVoltageInputInstances:
         private void LoadIn(Config c) => Sim.Detached(() => _s.LoadInputDevices(c));
         private void LoadOut(Config c) => Sim.Detached(() => _s.LoadOutputDevices(c));
         private bool Reload(string category, Config c, bool inputsLoaded) => Sim.Detached(() => _s.ReloadCategory(category, c, inputsLoaded));
-
-        public void Dispose()
-        {
-            PhidgetDevice.CancelPendingOpens();           // Channels are not closed here: Close() issued right after Open() started can block inside Phidget22.
-        }
 
         private static Config Cfg(string yaml) => Phidgets2Prosim.Tests.Yaml.Parse(yaml);
 
@@ -913,6 +903,70 @@ PhidgetsEncoderInstances:
 
             Assert.True(Reload("Encoders", Cfg("GeneralConfig:\n  Schema: 2.0\n"), inputsLoaded));
             Assert.All(_s.Encoders, e => Assert.Null(e));
+        }
+
+        private const string ThreeInputs = OneInput + @"  - Serial: 2001
+    HubPort: 0
+    Channel: 2
+    ProsimDataRef: S_TWO
+  - Serial: 2001
+    HubPort: 0
+    Channel: 3
+    ProsimDataRef: S_THREE
+";
+
+        [Fact]
+        [Trait("Category", "Regression")]
+        public void Saving_one_input_leaves_the_others_running()
+        {
+            // Every save used to close and open all of them (122 on a real rig): saving again meanwhile upset the hubs
+            LoadIn(Cfg(ThreeInputs));
+            var before = _s.Inputs.Take(3).ToArray();
+
+            Assert.True(Reload("Inputs", Cfg(ThreeInputs), inputsLoaded: true));                                  // nothing changed
+            Assert.Equal(before, _s.Inputs.Take(3));
+
+            Assert.True(Reload("Inputs", Cfg(ThreeInputs.Replace("S_TWO", "S_NEW")), inputsLoaded: true));        // edited
+            Assert.Same(before[0], _s.Inputs[0]);
+            Assert.NotSame(before[1], _s.Inputs[1]);
+            Assert.Equal("system.switches.S_NEW", _s.Inputs[1].ProsimDataRef);
+            Assert.Same(before[2], _s.Inputs[2]);
+
+            Assert.True(Reload("Inputs", Cfg(ThreeInputs.Replace(OneInput, "\nPhidgetsInputInstances:\n")), inputsLoaded: true));   // the first one deleted
+            Assert.Equal("system.switches.S_TWO", _s.Inputs[0].ProsimDataRef);
+            Assert.Same(before[2], _s.Inputs[1]);          // still running, now in the place of its entry
+            Assert.Null(_s.Inputs[2]);
+        }
+
+        [Fact]
+        public void A_link_restarts_only_when_it_or_an_entry_it_names_changed()
+        {
+            var link = new Func<PhidgetsLink>(() => _s.Links.Single());
+            LoadOut(Cfg(LinkedPair));
+            var first = link();
+
+            Reload("Inputs", Cfg(LinkedPair), inputsLoaded: false);
+            Assert.Same(first, link());
+            Assert.True(first.IsRunning);
+
+            Reload("Outputs", Cfg(LinkedPair.Replace("Channel: 2", "Channel: 5")), inputsLoaded: false);   // its output moved
+            Assert.NotSame(first, link());
+            Assert.False(first.IsRunning);
+            Assert.Equal(new[] { "2004:0:5" }, link().OutputKeys);
+        }
+
+        [Fact]
+        public void An_unchanged_encoder_that_a_test_had_closed_is_opened_again_by_a_save()
+        {
+            LoadOut(Cfg(OneEncoder));
+            var first = _s.Encoders[0];
+            Reload("Encoders", Cfg(OneEncoder), inputsLoaded: true);
+            Assert.Same(first, _s.Encoders[0]);
+
+            Sim.Detached(() => _s.ReleaseEncodersOn(2101, 0, 0));
+            Reload("Encoders", Cfg(OneEncoder), inputsLoaded: true);
+            Assert.NotSame(first, _s.Encoders[0]);
+            Assert.True(PhidgetDevice.IsInUse(_s.Encoders[0]));
         }
 
         [Fact]

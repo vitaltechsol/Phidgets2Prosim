@@ -168,6 +168,7 @@ namespace Phidgets2Prosim
             return true;
         }
 
+        private readonly ChannelOpener _opener;
         private int hubPort;
         private int serial;
 
@@ -182,6 +183,7 @@ namespace Phidgets2Prosim
             this.serial = serial;
             HubPort = hubPort;       // so log lines show the real port
             Serial = serial;
+            _opener = new ChannelOpener(digitalInput);
             // A switch moved while the hub was off has no edge to report: read it again when the channel (re)attaches
             RestoreOnAttach(digitalInput, $"Multi input {serial} [{hubPort}] Ch:{channel}", () => { _ = ResyncAsync(); }, logReattach: false);
         }
@@ -211,18 +213,20 @@ namespace Phidgets2Prosim
         {
             try
             {
-                if (hubPort >= 0)
+                await _opener.Open(() =>
                 {
-                    digitalInput.HubPort = hubPort;
-                    digitalInput.IsRemote = true;
-                }
-                digitalInput.Channel = Channel;
-                digitalInput.StateChange -= StateChange;   // Open runs again when the hub comes back; never subscribe twice
-                digitalInput.StateChange += StateChange;
-                digitalInput.Detach -= DigitalInput_Detach;
-                digitalInput.Detach += DigitalInput_Detach;
-                digitalInput.DeviceSerialNumber = serial;
-                await OpenWithRetry(digitalInput, 2000);
+                    if (hubPort >= 0)
+                    {
+                        digitalInput.HubPort = hubPort;
+                        digitalInput.IsRemote = true;
+                    }
+                    digitalInput.Channel = Channel;
+                    digitalInput.StateChange -= StateChange;   // Open runs again when the hub comes back; never subscribe twice
+                    digitalInput.StateChange += StateChange;
+                    digitalInput.Detach -= DigitalInput_Detach;
+                    digitalInput.Detach += DigitalInput_Detach;
+                    digitalInput.DeviceSerialNumber = serial;
+                }, OpenTimeoutMs);
             }
             catch (Exception ex)
             {
@@ -234,10 +238,9 @@ namespace Phidgets2Prosim
 
         public void Close()
         {
-            ForgetGaveUp();   // closed on purpose: not re-opened when the hub comes back
             try
             {
-                digitalInput.Close();
+                _opener.Close();   // on purpose: not re-opened when the hub comes back
                 SendInfoLog($"--> Multi - {ProsimDataRef} | ch: {Channel} CLOSED" );
 
             }

@@ -128,6 +128,7 @@ namespace Phidgets2Prosim
         internal LinkMapping Map { get; }
         internal DigitalOutput Pwm;
         internal VoltageOutput Vout;
+        internal PhidgetDevice.ChannelOpener Opener;   // of the channel above; null when there is none
         internal double LastOut = double.NaN;
         internal Phidget Channel => (Phidget)Pwm ?? Vout;
     }
@@ -152,7 +153,10 @@ namespace Phidgets2Prosim
         private VoltageInput _volts;
         private DigitalInput _digital;
         private InputApiCalls _api;               // the Input's API calls (null: none, or not a digital input)
+        private ChannelOpener _inputOpener;
         private bool _running;
+        private readonly object _startLock = new object();   // held to create or drop the channels
+        private volatile int _starts;                        // bumped by Start and Stop: an older start that is still opening ends
 
         /// <summary>
         /// Raised on every update with (input reading, 1 while a Button holds the switch on; one value per output, in the
@@ -250,16 +254,22 @@ namespace Phidgets2Prosim
             }
             if (_outputs.All(o => o.Entry == null)) { LastError = Problems(); return false; }
 
-            _running = true;
-            if (_holdable) { HeldSwitches.Changed -= OnHeldChanged; HeldSwitches.Changed += OnHeldChanged; }
+            int start;
+            lock (_startLock)
+            {
+                if (_running) return true;
+                start = ++_starts;
+                _running = true;
+                if (_holdable) { HeldSwitches.Changed -= OnHeldChanged; HeldSwitches.Changed += OnHeldChanged; }
+            }
             string name = $"Link {Title} {Where(_input)}";
             try
             {
                 // Outputs first, one after the other: one that does not open is left out, the others still run
                 foreach (var o in _outputs.Where(x => x.Entry != null))
                 {
-                    await OpenOutput(o);
-                    if (!_running) { Stop(); return false; }     // stopped (e.g. config reloaded) while opening
+                    await OpenOutput(o, start);
+                    if (start != _starts) return false;          // stopped (e.g. config reloaded) while opening
                 }
                 if (_outputs.All(o => o.Channel == null))
                 {
@@ -271,13 +281,14 @@ namespace Phidgets2Prosim
                 // The input: its change event feeds Update; a voltage input also gets its trigger and rate (again on attach)
                 Phidget input;
                 Action configure = null;
+                InputApiCalls api = null;
                 var vi = _input as PhidgetsVoltageInputInst;
                 if (vi == null)
                 {
-                    var digital = _digital = new DigitalInput();
+                    var digital = new DigitalInput();
                     // the link opens the Input's channel instead of the Input itself, so it also makes the Input's API calls
                     var pi = _input as PhidgetsInputInst;
-                    var api = _api = pi?.ApiCalls?.Count > 0 ? new InputApiCalls(name + " (input)", SendInfoLog, SendErrorLog, pi.ApiCalls) : null;
+                    api = pi?.ApiCalls?.Count > 0 ? new InputApiCalls(name + " (input)", SendInfoLog, SendErrorLog, pi.ApiCalls) : null;
                     digital.StateChange += (s, e) =>
                     {
                         Update(e.State ? 1 : 0);
@@ -288,22 +299,29 @@ namespace Phidgets2Prosim
                 }
                 else if (vi.UseRange)
                 {
-                    var volts = _volts = new VoltageInput();
+                    var volts = new VoltageInput();
                     volts.VoltageChange += (s, e) => Update(e.Voltage);
                     configure = () => { volts.VoltageChangeTrigger = vi.MinChangeTriggerValue; volts.DataInterval = vi.DataInterval; };
                     input = volts;
                 }
                 else
                 {
-                    var ratio = _ratio = new VoltageRatioInput();
+                    var ratio = new VoltageRatioInput();
                     ratio.VoltageRatioChange += (s, e) => Update(e.VoltageRatio);
                     configure = () => { ratio.VoltageRatioChangeTrigger = vi.MinChangeTriggerValue; ratio.DataInterval = vi.DataInterval; };
                     input = ratio;
                 }
                 Configure(input, _input.Serial, _input.HubPort, _input.Channel);
                 RestoreOnAttach(input, name + " (input)", () => { configure?.Invoke(); TryInitial(() => Update(ReadInput())); });
-                await Task.Run(() => input.Open(5000));
-                configure?.Invoke();
+                ChannelOpener opener;
+                lock (_startLock)
+                {
+                    if (start != _starts) return false;
+                    _digital = input as DigitalInput; _volts = input as VoltageInput; _ratio = input as VoltageRatioInput;
+                    _api = api;
+                    opener = _inputOpener = new ChannelOpener(input, limited: false);
+                }
+                if (!await opener.Open(null, 5000)) return false;   // stopped meanwhile
                 TryInitial(() => Update(ReadInput()));
 
                 LastError = Problems();
@@ -312,6 +330,7 @@ namespace Phidgets2Prosim
             }
             catch (Exception ex)
             {
+                if (start != _starts) return false;
                 LastError = ex.Message;
                 SendErrorLog($"Error starting link {name}: {ex.Message}");
                 Stop();
@@ -322,19 +341,18 @@ namespace Phidgets2Prosim
         // Opens one output; on failure it records why on the output, logs it and closes the channel again (no throw).
         // Each channel gets its settings (and the current value) back whenever it re-attaches: a hub that lost power
         // comes back with the output off at its default frequency.
-        private async Task<bool> OpenOutput(LinkOutput o)
+        // Does nothing when the link was stopped or started again since `start`.
+        private async Task<bool> OpenOutput(LinkOutput o, int start)
         {
-            o.Error = null;
-            o.LastOut = double.NaN;
             Phidget ch;
             if (o.Entry is PhidgetsVoltageOutputInst vo)
             {
-                ch = o.Vout = new VoltageOutput();
+                ch = new VoltageOutput();
                 Configure(ch, vo.Serial, vo.HubPort, vo.SinChannel);
             }
             else
             {
-                ch = o.Pwm = new DigitalOutput();
+                ch = new DigitalOutput();
                 Configure(ch, o.Entry.Serial, o.Entry.HubPort, o.Entry.Channel, hubPortDevice: o.Entry.Channel == -1);
             }
             RestoreOnAttach(ch, NameOf(o) + " (output)", () =>
@@ -343,14 +361,23 @@ namespace Phidgets2Prosim
                 o.LastOut = double.NaN;                   // write the value again even if it did not change
                 TryInitial(() => Update(ReadInput()));
             });
+            ChannelOpener opener;
+            lock (_startLock)
+            {
+                if (start != _starts) return false;
+                o.Error = null;
+                o.LastOut = double.NaN;
+                o.Vout = ch as VoltageOutput;
+                o.Pwm = ch as DigitalOutput;
+                opener = o.Opener = new ChannelOpener(ch, limited: false);
+            }
             try
             {
-                await Task.Run(() => ch.Open(5000));
-                ApplyFrequency(o);
-                return true;
+                return await opener.Open(null, 5000);   // (its frequency is applied on attach)
             }
             catch (Exception ex)
             {
+                if (start != _starts) return false;
                 o.Error = ex.Message;
                 SendErrorLog($"Error starting link {NameOf(o)}: {ex.Message}");
                 CloseOutput(o);
@@ -363,11 +390,8 @@ namespace Phidgets2Prosim
             var pwm = o.Pwm; var vout = o.Vout;
             try { if (pwm != null && pwm.IsOpen) pwm.DutyCycle = 0; } catch { }
             try { if (vout != null && vout.IsOpen) vout.Voltage = 0; } catch { }
-            foreach (var p in new Phidget[] { pwm, vout })
-            {
-                try { if (p != null && p.IsOpen) p.Close(); } catch { }
-            }
-            o.Pwm = null; o.Vout = null;
+            try { o.Opener?.Close(); } catch { }
+            o.Pwm = null; o.Vout = null; o.Opener = null;
             o.LastOut = double.NaN;
         }
 
@@ -430,15 +454,17 @@ namespace Phidgets2Prosim
 
         public void Stop()
         {
-            _running = false;
-            HeldSwitches.Changed -= OnHeldChanged;
-            foreach (var o in _outputs) CloseOutput(o);
-            foreach (var p in new Phidget[] { _ratio, _volts, _digital })
+            lock (_startLock)
             {
-                try { if (p != null && p.IsOpen) p.Close(); } catch { }
+                _starts++;
+                _running = false;
+                HeldSwitches.Changed -= OnHeldChanged;
+                foreach (var o in _outputs) CloseOutput(o);
+                try { _inputOpener?.Close(); } catch { }
+                _inputOpener = null;
+                _ratio = null; _volts = null; _digital = null;
+                _api?.OnClose(); _api = null;
             }
-            _ratio = null; _volts = null; _digital = null;
-            _api?.OnClose(); _api = null;
             _raw = 0;
         }
 
@@ -473,8 +499,9 @@ namespace Phidgets2Prosim
 
         private async Task ReopenOutput(LinkOutput o)
         {
-            bool opened = await OpenOutput(o);
-            if (!_running) { CloseOutput(o); return; }       // the link stopped meanwhile
+            int start = _starts;
+            bool opened = await OpenOutput(o, start);
+            if (start != _starts) return;                    // the link stopped meanwhile
             LastError = Problems();
             if (opened)
             {
