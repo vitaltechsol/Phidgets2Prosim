@@ -15,20 +15,20 @@ namespace Phidgets2Prosim.Tests
 
         static Sim()
         {
-            DisablePhysicalOpens();
+            // The opens wait forever without touching Phidget22; the logic that runs after them (event handlers) is driven
+            // directly by the tests
+            PhidgetDevice.ChannelOpener.HoldOpens = new System.Threading.Tasks.TaskCompletionSource<bool>().Task;
+            PhidgetDevice.ChannelOpener.AttachMs = 0;   // nothing ever attaches: do not wait for it before closing
         }
 
-        /// <summary>
-        /// PhidgetDevice.OpenWithRetry (used by PhidgetsInput, PhidgetsVoltageInput, PhidgetsMultiInput and PhidgetsEncoder)
-        /// blocks a pool thread in channel.Open(5000) up to 4 times per device (~23 s) when no hardware exists, and closing
-        /// a channel that is mid-open can block inside Phidget22. Tests never have hardware, so swap its private
-        /// concurrency gate for one with no permits: the open attempts queue forever without touching Phidget22, and the
-        /// logic that runs after Open (event handlers) is driven directly by the tests.
-        /// </summary>
-        private static void DisablePhysicalOpens()
+        /// <summary>Lets opens reach Phidget22 until disposed, for tests about opening itself (no device ever answers).</summary>
+        public static IDisposable RealOpens() => new Unheld();
+
+        private sealed class Unheld : IDisposable
         {
-            var gate = typeof(PhidgetDevice).GetField("OpenGate", BindingFlags.Static | BindingFlags.NonPublic);
-            gate.SetValue(null, new System.Threading.SemaphoreSlim(0));
+            private readonly System.Threading.Tasks.Task _was = PhidgetDevice.ChannelOpener.HoldOpens;
+            public Unheld() { PhidgetDevice.ChannelOpener.HoldOpens = null; }
+            public void Dispose() { PhidgetDevice.ChannelOpener.HoldOpens = _was; }
         }
 
         private static int _serial = 900000000;
@@ -69,8 +69,8 @@ namespace Phidgets2Prosim.Tests
         public static string UniqueVar(string prefix = "TestVar") => prefix + "_" + Guid.NewGuid().ToString("N");
 
         /// <summary>
-        /// Runs <paramref name="create"/> on a pool thread. Several device constructors start an "async void Open()" retry loop
-        /// (up to ~23 s when the device never attaches); xUnit keeps a test open until every async void started under its
+        /// Runs <paramref name="create"/> on a pool thread. Several device constructors start an "async void Open()" that
+        /// never finishes without hardware; xUnit keeps a test open until every async void started under its
         /// synchronization context has finished, so devices are created outside of it.
         /// </summary>
         public static T Detached<T>(Func<T> create)

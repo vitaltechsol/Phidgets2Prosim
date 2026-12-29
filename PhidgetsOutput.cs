@@ -261,6 +261,7 @@ namespace Phidgets2Prosim
                     await taskDelay;
                     if (gen != Volatile.Read(ref _cmdGen)) return;   // superseded while waiting
                 }
+                if (_exiting) return;
 
 				RememberDuty(dutyCycle);
 				digitalOutput.BeginSetDutyCycle(dutyCycle, delegate (IAsyncResult result)
@@ -304,6 +305,7 @@ namespace Phidgets2Prosim
 
         private async Task TurnOffCore(double dutyCycle)
         {
+            if (_exiting) return;
             try
             {
 				RememberDuty(dutyCycle);
@@ -358,8 +360,20 @@ namespace Phidgets2Prosim
          
 			
 
+        private volatile bool _exiting;
+        private readonly Stopwatch _sinceOpen = new Stopwatch();
+
+        public override void CloseForExit()
+        {
+            _exiting = true;   // what ProSim or a timer still sends is ignored
+            _variableSubscription?.Dispose();
+            blinkCancellation?.Cancel();
+            CloseSettled(digitalOutput, _sinceOpen);
+        }
+
         public async Task Open()
         {
+            _sinceOpen.Restart();
             Debug.WriteLine("<-- OPENING " + ProsimDataRef + " to channel:" + Channel);
             try
             {

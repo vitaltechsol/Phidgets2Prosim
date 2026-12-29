@@ -15,7 +15,7 @@ ProSim supports Phidgets natively; this application adds features it doesn't hav
 | **Audio** | Outputs (horn, buzzer, relay) that follow ProSim sounds |
 | **Inputs** | Switches and push buttons: custom on/off values, up to three DataRefs, optional URL call per value |
 | **Multi-Input** | Combines 2 to 8 inputs into one ProSim switch, for OEM rotary and multi-position switches |
-| **Encoders** | Rotary encoders, with scale factor |
+| **Encoders** | Rotary encoders, with adjustable speed |
 | **Voltage Out** | OEM analogue gauges, including SIN/COS synchro-style indicators |
 | **Voltage In** | Potentiometers and analogue sensors, with an editable response curve |
 | **DC Motors** | Follow a ProSim position using a potentiometer for feedback, or run forward/backward by DataRef |
@@ -44,3 +44,5 @@ ProSim supports Phidgets natively; this application adds features it doesn't hav
 ## Building from source
 
 Requires Windows and Visual Studio with the .NET Framework 4.7.2 targeting pack. Open `Phidgets2Prosim.sln`, restore the NuGet packages and build. Unit tests are in `Phidgets2Prosim.Tests`.
+
+To make a release, run `make-release.cmd` on an up-to-date `master`: it builds the Release configuration and creates `bin\Phidgets2Prosim_v<version>.zip`.

@@ -34,7 +34,6 @@ namespace Phidgets2Prosim.Tests
         public void Dispose()
         {
             ApiCaller.HoldMs = 250;
-            PhidgetDevice.CancelPendingOpens();
         }
 
         private async Task<List<string>> CallsAfter(int ms) { await Task.Delay(ms); return Calls(); }

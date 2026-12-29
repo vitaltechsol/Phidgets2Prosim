@@ -104,6 +104,12 @@ namespace Phidgets2Prosim
             lock (_lock) return _channelsBySerial.TryGetValue(serial, out int n) && n > 0;
         }
 
+        /// <summary>True while a VINT device is attached on port <paramref name="hubPort"/> of hub <paramref name="serial"/>.</summary>
+        public bool IsPortPresent(int serial, int hubPort)
+        {
+            lock (_lock) return _channelsByPort.TryGetValue((serial, hubPort), out int n) && n > 0;
+        }
+
         private void Count(Phidget channel, int delta)
         {
             int serial, port = -1;

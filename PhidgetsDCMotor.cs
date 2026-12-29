@@ -45,8 +45,8 @@ namespace Phidgets2Prosim
             HubPort = hubPort;
             Channel = 0; // default DC motor channel
             TargetBrakingStrength = 1;
-            // A controller that comes back after losing power has default acceleration, current limit and braking. It is
-            // left stopped: the next target from ProSim moves it again (a remembered velocity could run it unattended).
+            // A controller that comes back after losing power has default acceleration, current limit and braking. No remembered
+            // velocity is sent (it could run it unattended): the chase loop, if it has a position sensor, starts again from 0.
             RestoreOnAttach(_motor, $"DC motor {Serial} [{HubPort}]", ConfigureMotor);
         }
 
@@ -169,9 +169,17 @@ namespace Phidgets2Prosim
             catch (Exception ex) { SendErrorLog($"DC motor reconnect failed ({Serial}:{HubPort}): {ex.Message}"); }
         }
 
+        public override void CloseForExit()
+        {
+            CloseSettled(_motor);
+            VoltageInput?.Close();
+        }
+
+        protected override bool CanDrive => IsAttached(_motor);
+
         public override void ApplyVelocity(double velocity)
         {
-            double v = velocity;
+            double v = Exiting ? 0 : velocity;   // (the trim wheel drives its motor with this directly)
             if (Reversed) v = -v;
             if (!_motor.Attached) return;
 

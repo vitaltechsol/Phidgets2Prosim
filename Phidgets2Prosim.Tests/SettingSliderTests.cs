@@ -44,6 +44,20 @@ namespace Phidgets2Prosim.Tests
         }
 
         [Fact]
+        public void A_saved_value_with_more_digits_is_kept_until_the_slider_is_changed()
+        {
+            using (var s = new SettingSlider(0.05, 10, 0.001, 1, hardMin: 0.001, hardMax: 100))
+            {
+                s.Value = 0.0625;
+                Assert.Equal(0.0625, s.ValueOr(0.0625));
+                s.Value = 0.0005;                          // below the limit
+                Assert.Equal(0.0005, s.ValueOr(0.0005));
+                s.Value = 0.3;
+                Assert.Equal(0.3, s.ValueOr(0.0625));
+            }
+        }
+
+        [Fact]
         public void Narrower_hardware_limits_pull_the_value_and_the_slider_in()
         {
             using (var s = new SettingSlider(0.1, 100, 0.01, 0.8, 0.1, 100, logarithmic: true))

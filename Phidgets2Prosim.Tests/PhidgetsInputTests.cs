@@ -10,7 +10,7 @@ namespace Phidgets2Prosim.Tests
     /// PhidgetsInputInst at runtime: a digital input that writes InputValue / OffInputValue to a ProSim switch dataref
     /// (and optionally mirrors the value into a user variable).
     /// </summary>
-    public class PhidgetsInputTests : IDisposable
+    public class PhidgetsInputTests
     {
         private PhidgetsInput _input;
         private LogCapture _log;
@@ -20,11 +20,6 @@ namespace Phidgets2Prosim.Tests
             _input = Sim.Detached(() => new PhidgetsInput(Sim.NextSerial(), -1, 0, Sim.Connection, prosimRef, on, off));
             _log = new LogCapture(_input);
             if (variable != null) _input.UserVariable = variable;
-        }
-
-        public void Dispose()
-        {
-            PhidgetDevice.CancelPendingOpens();     // Channels are not closed here: Close() issued right after Open() started can block inside Phidget22.
         }
 
         private static DigitalInputStateChangeEventArgs State(bool on)
@@ -51,6 +46,20 @@ namespace Phidgets2Prosim.Tests
             Make();
             Assert.Equal(1, _input.InputValue);
             Assert.Equal(0, _input.OffInputValue);
+        }
+
+        [Fact]
+        [Trait("Category", "Regression")]
+        public void An_input_that_is_being_closed_sends_nothing_any_more()
+        {
+            // Closing waits for a channel that is still attaching: what it reports then belongs to the replaced mapping
+            string v = Sim.UniqueVar();
+            Make("test", on: 5, off: 6, variable: v);
+            Toggle(true);
+            Assert.Equal(5, VariableManager.Get(v));
+            Sim.Detached(() => _input.Close());
+            Toggle(false);
+            Assert.Equal(5, VariableManager.Get(v));
         }
 
         [Fact]

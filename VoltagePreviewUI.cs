@@ -1,7 +1,7 @@
 using System;
-using System.Collections.Generic;
 using System.Drawing;
 using System.Linq;
+using System.Threading.Tasks;
 using System.Windows.Forms;
 
 namespace Phidgets2Prosim
@@ -14,37 +14,26 @@ namespace Phidgets2Prosim
         private ModernButton btnVoltagePreview;
         private Label lblVoltagePreviewStatus;
         private Control sectionVoltagePreview;
-        private Phidget22.VoltageRatioInput _previewRatio;
-        private Phidget22.VoltageInput _previewRange;
-        private bool _previewStarting;
+        private LiveTest _voltagePreview;
         private double? _previewRaw;
-        private readonly List<PhidgetsVoltageInput> _previewReleased = new List<PhidgetsVoltageInput>();
 
         private void InitializeVoltagePreviewControls()
         {
-            btnVoltagePreview = new ModernButton { Size = new Size(116, 28) };
-            SetPreviewButton(false);
+            btnVoltagePreview = new ModernButton();
             lblVoltagePreviewStatus = new Label { Text = "Shows the live reading on the curve.", ForeColor = Theme.Muted, Font = Theme.Small, UseMnemonic = false };
             sectionVoltagePreview = gridVoltage.Section("Preview (not saved)");
             gridVoltage.AddTestRow(btnVoltagePreview, lblVoltagePreviewStatus, "Opens the input and moves a marker along the curve. Nothing is sent to ProSim or saved.");
 
-            btnVoltagePreview.Click += async (s, e) => { if (PreviewRunning) StopVoltagePreview(); else await StartVoltagePreview(); };
-            pnlAdvancedProperties_Voltages.VisibleChanged += (s, e) => { if (!pnlAdvancedProperties_Voltages.Visible) StopVoltagePreview(); };
-            chkVoltageUseRange.CheckedChanged += (s, e) => StopVoltagePreview();
-            FormClosing += (s, e) => StopVoltagePreview();
+            _voltagePreview = new LiveTest(btnVoltagePreview, lblVoltagePreviewStatus, startText: "Preview");
+            btnVoltagePreview.Size = new Size(116, 28);
+            _voltagePreview.Refresh += RefreshVoltagePreview;
+            _voltagePreview.StopWhenHidden(this, pnlAdvancedProperties_Voltages, pnlPageDevices);
+            chkVoltageUseRange.CheckedChanged += (s, e) => _voltagePreview.Stop();
+            btnVoltagePreview.Click += async (s, e) => { if (_voltagePreview.Running) _voltagePreview.Stop(); else await StartVoltagePreview(); };
         }
 
-        private bool PreviewRunning => _previewRatio != null || _previewRange != null;
-
-        private void SetPreviewButton(bool running)
+        private async Task StartVoltagePreview()
         {
-            btnVoltagePreview.Text = running ? "■  Stop" : "▶  Preview";
-            btnVoltagePreview.Kind = running ? ButtonKind.DangerSolid : ButtonKind.Success;
-        }
-
-        private async System.Threading.Tasks.Task StartVoltagePreview()
-        {
-            if (_previewStarting || PreviewRunning) return;
             var hub = SelectedHub();
             if (hub == null)
             {
@@ -58,84 +47,44 @@ namespace Phidgets2Prosim
             int interval = (int)txtVoltageInterval.Value;
             double trigger = (double)txtVoltageMinChange.Value;
 
-            _previewStarting = true;
-            btnVoltagePreview.Enabled = false;
-            btnVoltagePreview.Text = "Connecting…";
-            _previewRaw = null;
-
-            Phidget22.Phidget opened = null;
-            try
+            await _voltagePreview.StartAsync(async undo =>
             {
-                // A channel already opened by the running config can't be opened twice, so release it for the preview.
-                var live = _devices.VoltageInputs
-                    .Where(v => v != null && v.Serial == hub.Serial && v.HubPort == port && v.Channel == channel).ToList();
-                await System.Threading.Tasks.Task.Run(() =>
+                _previewRaw = null;
+                undo(() => curveEditor?.SetLive(null));
+                // The running input on this channel (or the link that reads it) lends it to the preview
+                var live = _devices.VoltageInputs.Concat<PhidgetDevice>(_devices.Links);
+                var lent = await Task.Run(() => _devices.Lend(live, LinkNames.KeyOf(hub.Serial, port, channel)));
+                undo(() => GiveBack(lent));
+
+                if (range)
                 {
-                    foreach (var v in live) { v.Close(); _previewReleased.Add(v); }
-                    ReleaseLinksOn(LinkNames.KeyOf(hub.Serial, port, channel));   // a link may hold this input
-                    if (range)
+                    var vi = new Phidget22.VoltageInput { DeviceSerialNumber = hub.Serial };
+                    if (port >= 0) { vi.HubPort = port; vi.IsRemote = true; }
+                    if (channel > 0) vi.Channel = channel;
+                    vi.VoltageChange += (s, e) => OnPreviewValue(e.Voltage);
+                    undo(vi.Close);
+                    await Task.Run(() =>
                     {
-                        var vi = new Phidget22.VoltageInput();
-                        opened = vi;
-                        vi.DeviceSerialNumber = hub.Serial;
-                        if (port >= 0) { vi.HubPort = port; vi.IsRemote = true; }
-                        if (channel > 0) vi.Channel = channel;
-                        vi.VoltageChange += (s, e) => OnPreviewValue(e.Voltage);
                         vi.Open(5000);
                         try { vi.DataInterval = interval; vi.VoltageChangeTrigger = trigger; } catch { }
-                        _previewRange = vi;
                         try { OnPreviewValue(vi.Voltage); } catch { }
-                    }
-                    else
+                    });
+                }
+                else
+                {
+                    var vr = new Phidget22.VoltageRatioInput { DeviceSerialNumber = hub.Serial, Channel = channel };
+                    if (port >= 0) { vr.HubPort = port; vr.IsRemote = true; }
+                    vr.VoltageRatioChange += (s, e) => OnPreviewValue(e.VoltageRatio);
+                    undo(vr.Close);
+                    await Task.Run(() =>
                     {
-                        var vr = new Phidget22.VoltageRatioInput();
-                        opened = vr;
-                        vr.DeviceSerialNumber = hub.Serial;
-                        if (port >= 0) { vr.HubPort = port; vr.IsRemote = true; }
-                        vr.Channel = channel;
-                        vr.VoltageRatioChange += (s, e) => OnPreviewValue(e.VoltageRatio);
                         vr.Open(5000);
                         try { vr.DataInterval = interval; vr.VoltageRatioChangeTrigger = trigger; } catch { }
-                        _previewRatio = vr;
                         try { OnPreviewValue(vr.VoltageRatio); } catch { }
-                    }
-                });
-                SetPreviewButton(true);
-            }
-            catch (Exception ex)
-            {
-                try { opened?.Close(); } catch { }
-                _previewRatio = null; _previewRange = null;
-                ReconnectVoltageInputsLive();
-                SetPreviewButton(false);
-                MessageBox.Show("Could not open input: " + ex.Message, "Preview", MessageBoxButtons.OK, MessageBoxIcon.Warning);
-            }
-            finally
-            {
-                _previewStarting = false;
-                btnVoltagePreview.Enabled = true;
-            }
-        }
-
-        private void StopVoltagePreview()
-        {
-            var vr = _previewRatio; var vi = _previewRange;
-            _previewRatio = null; _previewRange = null;
-            try { vr?.Close(); } catch { }
-            try { vi?.Close(); } catch { }
-            ReconnectVoltageInputsLive();
-            curveEditor?.SetLive(null);
-            if (btnVoltagePreview != null && !btnVoltagePreview.IsDisposed && !_previewStarting)
-                SetPreviewButton(false);
-        }
-
-        // Hand the channel back to the running inputs once the preview is done
-        private void ReconnectVoltageInputsLive()
-        {
-            var released = _previewReleased.ToList();
-            _previewReleased.Clear();
-            foreach (var v in released) v.Reconnect();
-            ReconnectLinksLive();
+                    });
+                }
+            }, "Could not open input");
+            if (_voltagePreview.Running) _voltagePreview.SetStatus("Showing the live reading on the curve.", Theme.Success);
         }
 
         // Called from Phidget threads
@@ -147,7 +96,7 @@ namespace Phidgets2Prosim
 
         private void RefreshVoltagePreview()
         {
-            if (!PreviewRunning || _previewRaw == null) return;
+            if (!_voltagePreview.Running || _previewRaw == null) return;
             curveEditor?.SetLive(_previewRaw.Value);
         }
     }

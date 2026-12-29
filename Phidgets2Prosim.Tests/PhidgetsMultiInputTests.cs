@@ -10,7 +10,7 @@ namespace Phidgets2Prosim.Tests
     /// PhidgetsMultiInputInst at runtime: several digital inputs read together as a binary string and looked up in a
     /// truth table (e.g. a 3-position rotary switch wired to two channels).
     /// </summary>
-    public class PhidgetsMultiInputTests : IDisposable
+    public class PhidgetsMultiInputTests
     {
         private PhidgetsMultiInput _multi;
         private LogCapture _log;
@@ -23,9 +23,6 @@ namespace Phidgets2Prosim.Tests
             _multi = Sim.Detached(() => new PhidgetsMultiInput(Sim.NextSerial(), -1, channels, Sim.Connection, "system.switches.S_MULTI", mappings));
             _log = new LogCapture(_multi);
         }
-
-        // Channels are deliberately not closed here: each item is still inside a blocking Open(2000) and Close() would wait for it.
-        public void Dispose() => PhidgetDevice.CancelPendingOpens();
 
         /// <summary>Simulates the input at position <paramref name="index"/> changing state.</summary>
         private void Flip(int index, bool on, int channel = 0)

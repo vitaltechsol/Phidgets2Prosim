@@ -293,6 +293,14 @@ namespace Phidgets2Prosim
             try { _motor.Close(); } catch { }
         }
 
+        public override void StopForExit()
+        {
+            _released = true;   // the control loop holds still from here on
+            StopMotor();
+        }
+
+        public override void CloseForExit() => CloseSettled(_motor);
+
         /// <summary>Opens the channel again after <see cref="Release"/>. Never throws.</summary>
         public void Reacquire()
         {

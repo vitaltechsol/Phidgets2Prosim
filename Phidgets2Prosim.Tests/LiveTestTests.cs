@@ -41,6 +41,26 @@ namespace Phidgets2Prosim.Tests
         }
 
         [Fact]
+        [Trait("Category", "Regression")]
+        public async Task Hiding_the_page_around_the_editor_stops_the_test()
+        {
+            // WinForms does not raise VisibleChanged on a control when one of its parents is hidden
+            var (t, _, _) = Make();
+            using (var form = new Form())
+            using (var page = new Panel())
+            using (var editor = new Panel())
+            {
+                page.Controls.Add(editor);
+                t.StopWhenHidden(form, editor, page);
+                await t.StartAsync(undo => Task.CompletedTask);
+                Assert.True(t.Running);
+
+                page.Visible = false;
+                Assert.False(t.Running);
+            }
+        }
+
+        [Fact]
         public async Task A_failed_opening_undoes_what_it_did_and_says_why()
         {
             var (t, status, button) = Make();
@@ -70,7 +90,9 @@ namespace Phidgets2Prosim.Tests
             Assert.True(t.Busy);
             Assert.Equal("Connecting…", status.Text);
 
+            Assert.False(t.Cancelled);
             t.Stop();                    // switched to another page
+            Assert.True(t.Cancelled);    // the opening step can see it
             opening.SetResult(true);     // the motor answers afterwards
             await start;
 

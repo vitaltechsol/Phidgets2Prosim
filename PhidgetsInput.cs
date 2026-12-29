@@ -28,6 +28,7 @@ namespace Phidgets2Prosim
 		// (Optional) URLs called with an HTTP GET when the input sends their value (see InputApiCalls)
 		public System.Collections.Generic.List<ApiCallInst> ApiCalls { get => _api.Calls; set => _api.Calls = value; }
 		private readonly InputApiCalls _api;
+		private readonly ChannelOpener _opener;
 
 		public PhidgetsInput(int serial, int hubPort, int channel, ProSimConnect connection, string prosimDataRef, int inputValue = 1, int offInputValue = 0)
 		{
@@ -41,6 +42,7 @@ namespace Phidgets2Prosim
 			OffInputValue = offInputValue;
 			InputValue = inputValue;
 			_api = new InputApiCalls($"Input [{hubPort}] Ch {channel}", SendInfoLog, SendErrorLog);
+			_opener = new ChannelOpener(digitalInput);
 
 			Open();
 		}
@@ -71,6 +73,7 @@ namespace Phidgets2Prosim
 
 			for (int attempt = 1; attempt <= maxAttempts; attempt++)
 			{
+				if (_opener.Closed) return;   // closed meanwhile (its mapping was saved again or deleted): nothing to send
 				try
 				{
 					bool currentState = digitalInput.State;
@@ -92,11 +95,13 @@ namespace Phidgets2Prosim
 				}
 			}
 
+			if (_opener.Closed) return;
 			SendErrorLog($"[Input] Gave up reading state after attach for {ProsimDataRef} - value never became available after {maxAttempts} attempts.");
 		}
 
 		private void StateChange(object sender, Phidget22.Events.DigitalInputStateChangeEventArgs e)
 		{
+			if (_opener.Closed) return;   // being closed: its mapping no longer applies
 			SendInfoLog($"--> [{HubPort}] Ch {Channel}: {e.State} | Ref: {ProsimDataRef} - inputValue: {InputValue} - offInputValue {OffInputValue}");
 			WriteState(e.State);
 			_api.OnState(e.State ? InputValue : OffInputValue);   // not on the first report after (re)attach; after the hold time
@@ -137,16 +142,11 @@ namespace Phidgets2Prosim
 
 		public void Close()
 		{
-			ForgetGaveUp();   // closed on purpose: not re-opened when the hub comes back
 			_api.OnClose();     // a call still waiting for its hold time is dropped
 			ReleaseRefs();    // (made again on the next write if it is re-opened, e.g. after an editor test)
 			try
 			{
-				if (digitalInput != null && digitalInput.IsOpen)
-				{
-
-					digitalInput.Close();
-				}
+				_opener.Close();   // on purpose: not re-opened when the hub comes back
 				SendInfoLog($"-> Detached/Closed {ProsimDataRef} to  [{HubPort}] Ch:{Channel}");
 			}
 			catch (System.Exception ex)
@@ -158,12 +158,10 @@ namespace Phidgets2Prosim
 
 		public async void Open()
 		{
-
 			try
 			{
-				if (digitalInput.IsOpen == false)
+				bool attached = await _opener.Open(() =>
 				{
-
 					if (HubPort >= 0)
 					{
 						digitalInput.HubPort = HubPort;
@@ -181,13 +179,12 @@ namespace Phidgets2Prosim
 					digitalInput.Attach += DigitalInput_Attach;
 					digitalInput.Detach += DigitalInput_Detach;
 					digitalInput.DeviceSerialNumber = Serial;
-					await OpenWithRetry(digitalInput, 5000);
-					SendInfoLog($"-> Attached {ProsimDataRef} to  [{HubPort}] Ch:{Channel}");
-				}
-				else
-				{
-					SendErrorLog("Error: --> Channel (ALREADY OPEN)" + Channel + " Input " + ProsimDataRef + " - Value:" + InputValue);
-				}
+				}, OpenTimeoutMs, stayOpen: true);
+				if (attached) SendInfoLog($"-> Attached {ProsimDataRef} to  [{HubPort}] Ch:{Channel}");
+			}
+			catch (System.TimeoutException)
+			{
+				LogNotDetected($"Input {ProsimDataRef}");
 			}
 			catch (System.Exception ex)
 			{

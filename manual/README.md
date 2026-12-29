@@ -306,7 +306,13 @@ Sends the count of a rotary encoder to a ProSim encoder DataRef.
 
 | Field | Default | Description |
 |---|---|---|
-| Scale factor | 1 | Multiplies the encoder count before it is sent to ProSim. Use a negative value to reverse the direction. |
+| Speed | 1 | How fast ProSim follows the encoder: the steps sent per encoder count. 1 = one step per count, 0.25 = one step every 4 counts, 5 = five steps per count. Drag the slider (0.05 to 10) or type an exact value. Saved as `ScaleFactor` in `config.yaml`. |
+| Update rate (/s) | 20 | How many times per second the encoder reports while it turns. Higher = smoother. An encoder that can't go that fast uses its own maximum; **Test** shows the rate in use. |
+| Reverse direction | Off | Turning the encoder one way moves ProSim the other way. A negative `ScaleFactor` from an older `config.yaml` still works and shows as reversed. |
+
+**ProSim DataRef** only suggests encoder refs, without their `system.encoders.` prefix (for example `E_MCP_HEADING`). The prefix is added for you.
+
+**Test** reads the encoder live: turn it to see its position, the last turn, and how many steps your turns would have sent at the current speed. You can change every setting while the test runs; the count starts again when you change the speed or direction. Nothing is sent to ProSim. If the encoder can't be opened, the line next to the button says why, for example that nothing is detected on that port.
 
 ---
 
@@ -556,8 +562,8 @@ Defaults for dimmable and blinking outputs. Changes are saved automatically.
 
 | Change | Takes effect |
 |---|---|
-| Inputs, Multi-Input, Voltage In, Links, Buttons | Immediately after **Save** (a Link also picks up changes to the Outputs and Voltage Outs it uses right away) |
-| Outputs, Gates, Audio, Encoders, Voltage Out, DC Motors, BL DC Motors, Special Drives, hubs | After restarting the application |
+| Inputs, Multi-Input, Encoders, Voltage In, Links, Buttons | Immediately after **Save** (a Link also picks up changes to the Outputs and Voltage Outs it uses right away) |
+| Outputs, Gates, Audio, Voltage Out, DC Motors, BL DC Motors, Special Drives, hubs | After restarting the application |
 
 The editor and the console log tell you when a restart is needed ("Saved (restart to apply)").
 

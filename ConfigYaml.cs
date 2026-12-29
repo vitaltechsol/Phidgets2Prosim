@@ -79,6 +79,9 @@ namespace Phidgets2Prosim
             return result;
         }
 
+        /// <summary>A config entry as text: the same text means the same settings.</summary>
+        public static string TextOf(object item) => item == null ? "" : SerializeItem(item);
+
         private static string SerializeItem(object item) => Plain.Serialize(ToTree(item, true));
 
         // ── Whole document (fallback when an in-place edit is not possible) ───────

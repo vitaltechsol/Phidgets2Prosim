@@ -31,6 +31,21 @@ namespace Phidgets2Prosim
         public const string Audio      = "system.audio.";        // Audio
         public const string Analog     = "system.analog.";       // Voltage In
         public const string Gauges     = "system.gauge.";        // Voltage Out, motor targets
+        public const string Encoders   = "system.encoders.";     // Encoders
+
+        /// <summary>The full name of a ref saved without its prefix ("E_MCP_HEADING"); a full name ("system.…") is kept as is.</summary>
+        public static string WithPrefix(string name, string prefix)
+        {
+            name = (name ?? "").Trim();
+            return name.Length == 0 || name.StartsWith("system.", StringComparison.OrdinalIgnoreCase) ? name : prefix + name;
+        }
+
+        /// <summary>The name without <paramref name="prefix"/> (how mappings are saved and shown); other names are kept as is.</summary>
+        public static string WithoutPrefix(string name, string prefix)
+        {
+            name = (name ?? "").Trim();
+            return name.StartsWith(prefix, StringComparison.OrdinalIgnoreCase) ? name.Substring(prefix.Length) : name;
+        }
 
         private static readonly string CachePath =
             Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "prosim_refs.cache");
@@ -112,7 +127,7 @@ namespace Phidgets2Prosim
             name = (name ?? "").Trim();
             if (name.Length == 0) return null;
             var all = _all;
-            foreach (var cand in new[] { name, Switches + name, Gates + name, Indicators + name, Analog + name, Gauges + name })
+            foreach (var cand in new[] { name, Switches + name, Gates + name, Indicators + name, Analog + name, Gauges + name, Encoders + name })
                 foreach (var r in all)
                     if (string.Equals(r.Name, cand, StringComparison.OrdinalIgnoreCase)) return r;
             return null;

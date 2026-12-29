@@ -66,6 +66,7 @@ namespace Phidgets2Prosim
         private double _scaledValue = 0.0;
         private bool _loggedBadPoints;
         private readonly DataRef _dataRef;
+        private readonly ChannelOpener _ratioOpener, _rangeOpener;   // only the one UseRange picks is opened
 
         /// <summary>True once a reading came in (<see cref="ScaledValue"/> starts at 0 before that).</summary>
         public bool HasValue { get; private set; }
@@ -110,6 +111,9 @@ namespace Phidgets2Prosim
             UseRange = useRange;
             _dataRef = SharedRef(ProsimDataRef, 200, Connection);   // never disposed: see PhidgetDevice.SharedRef
 
+            _ratioOpener = new ChannelOpener(voltageRatioInput);
+            _rangeOpener = new ChannelOpener(voltageInput);
+
             // A device that comes back after losing power reports at its default rate and sensitivity
             if (UseRange)
                 RestoreOnAttach(voltageInput, $"Voltage input {ProsimDataRef} [{HubPort}] Ch:{Channel}", () =>
@@ -151,12 +155,12 @@ namespace Phidgets2Prosim
 
         private void StateRangeChange(object sender, Phidget22.Events.VoltageInputVoltageChangeEventArgs e)
         {
-            UpdateValue(e.Voltage);
+            if (!_rangeOpener.Closed) UpdateValue(e.Voltage);   // (being closed: its mapping no longer applies)
         }
 
         private void StateChange(object sender, Phidget22.Events.VoltageRatioInputVoltageRatioChangeEventArgs e)
         {
-            UpdateValue(e.VoltageRatio);
+            if (!_ratioOpener.Closed) UpdateValue(e.VoltageRatio);
         }
 
         private void UpdateValue(double value)
@@ -256,23 +260,25 @@ namespace Phidgets2Prosim
 
         public void Close()
         {
-            ForgetGaveUp();   // closed on purpose (unload, editor preview): not re-opened when the hub comes back
-            if (voltageRatioInput.IsOpen)
+            // On purpose (unload, editor preview): not re-opened when the hub comes back
+            try
             {
-                voltageRatioInput.Close();
+                _ratioOpener.Close();
+                _rangeOpener.Close();
+                SendInfoLog($"-> Detached/Closed {ProsimDataRef} to  [{HubPort}] Ch:{Channel}");
             }
-            if (voltageInput.IsOpen)
+            catch (Exception ex)
             {
-                voltageInput.Close();
+                SendErrorLog($"Voltage input Close failed - {ProsimDataRef} [{HubPort}] Ch:{Channel}: {ex.Message}");
             }
-            SendInfoLog($"-> Detached/Closed {ProsimDataRef} to  [{HubPort}] Ch:{Channel}");
         }
 
         public async void Open()
         {
             try
             {
-                if (!voltageRatioInput.IsOpen)
+                SendInfoLog($"-> Attaching {ProsimDataRef} to  [{HubPort}] Ch:{Channel}");
+                bool attached = await _ratioOpener.Open(() =>
                 {
                     if (HubPort >= 0)
                     {
@@ -283,22 +289,13 @@ namespace Phidgets2Prosim
                     voltageRatioInput.Channel = Channel;
                     voltageRatioInput.VoltageRatioChange -= StateChange;   // avoid double subscription on reopen
                     voltageRatioInput.VoltageRatioChange += StateChange;
-
                     voltageRatioInput.DeviceSerialNumber = Serial;
-                    SendInfoLog($"-> Attaching {ProsimDataRef} to  [{HubPort}] Ch:{Channel}");
-
-                    await OpenWithRetry(voltageRatioInput, 5000);
-                    voltageRatioInput.VoltageRatioChangeTrigger = MinChangeTriggerValue;
-                    voltageRatioInput.DataInterval = DataInterval;
-
-
-
-                    SendInfoLog($"-> Attached {ProsimDataRef} to  [{HubPort}] Ch:{Channel}");
-                }
-                else
-                {
-                    SendErrorLog("Error: --> Channel (ALREADY OPEN) " + Channel + " Input " + ProsimDataRef);
-                }
+                }, OpenTimeoutMs, stayOpen: true);   // (its trigger and rate are applied on attach)
+                if (attached) SendInfoLog($"-> Attached {ProsimDataRef} to  [{HubPort}] Ch:{Channel}");
+            }
+            catch (TimeoutException)
+            {
+                LogNotDetected($"Voltage input {ProsimDataRef}");
             }
             catch (Exception ex)
             {
@@ -311,7 +308,8 @@ namespace Phidgets2Prosim
         {
             try
             {
-                if (!voltageInput.IsOpen)
+                SendInfoLog($"-> Attaching {ProsimDataRef} to  [{HubPort}] Ch:{Channel}");
+                bool attached = await _rangeOpener.Open(() =>
                 {
                     if (HubPort >= 0)
                     {
@@ -326,18 +324,12 @@ namespace Phidgets2Prosim
                     voltageInput.VoltageChange -= StateRangeChange;   // avoid double subscription on reopen
                     voltageInput.VoltageChange += StateRangeChange;
                     voltageInput.DeviceSerialNumber = Serial;
-                    SendInfoLog($"-> Attaching {ProsimDataRef} to  [{HubPort}] Ch:{Channel}");
-
-                    await OpenWithRetry(voltageInput, 5000);
-                    voltageInput.VoltageChangeTrigger = MinChangeTriggerValue;
-                    voltageInput.DataInterval = DataInterval;
-
-                    SendInfoLog($"-> Attached {ProsimDataRef} to  [{HubPort}] Ch:{Channel}");
-                }
-                else
-                {
-                    SendErrorLog("Error: --> Channel (ALREADY OPEN) " + Channel + " Input " + ProsimDataRef);
-                }
+                }, OpenTimeoutMs, stayOpen: true);   // (its trigger and rate are applied on attach)
+                if (attached) SendInfoLog($"-> Attached {ProsimDataRef} to  [{HubPort}] Ch:{Channel}");
+            }
+            catch (TimeoutException)
+            {
+                LogNotDetected($"Voltage input {ProsimDataRef}");
             }
             catch (Exception ex)
             {

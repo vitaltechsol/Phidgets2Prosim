@@ -103,7 +103,7 @@ namespace Phidgets2Prosim
             };
             this.lblSidebarVersion = new Label
             {
-                Dock = DockStyle.Bottom, Height = 24, Text = "v2.0.0", Font = Theme.Small, ForeColor = Hex(0x475569),
+                Dock = DockStyle.Bottom, Height = 24, Text = "v2.0.1", Font = Theme.Small, ForeColor = Hex(0x475569),
                 TextAlign = ContentAlignment.MiddleLeft, Padding = new Padding(18, 0, 0, 0), BackColor = Color.Transparent,
             };
 
@@ -610,11 +610,17 @@ namespace Phidgets2Prosim
 
         private void InitializeSimpleFields_Custom()
         {
-            // Encoders (scale factor) and Buttons (name) extras
+            // Encoders (speed) and Buttons (name) extras
             this.gridSimple = new FormGrid(_tips);
-            this.txtEncoderScale = new ModernNumeric { DecimalPlaces = 4, Minimum = -100000, Maximum = 100000, Value = 1, Increment = 0.1M };
+            this.sldEncoderSpeed = new SettingSlider(0.05, 10, 0.0001, 1, hardMin: 0.0001, hardMax: 100000, logarithmic: true, boxIncrement: 0.1);   // saved as ScaleFactor
+            this.sldEncoderRate = new SettingSlider(1, 20, 1, PhidgetsEncoder.DefaultUpdateRate, hardMin: 1, hardMax: 100);
+            this.chkEncoderReversed = new CheckBox { Text = "Reverse direction" };
             this.txtButtonName = new ModernTextBox();
-            this.gridSimple.Add("Scale factor", this.txtEncoderScale, "Multiplies the encoder count before it is sent to ProSim.");
+            SliderRow(this.gridSimple, "Speed", this.sldEncoderSpeed, "How fast ProSim follows the encoder: steps sent per encoder count. 1 = one step per count, " +
+                "0.25 = one step every 4 counts. Applies live during the test.");
+            SliderRow(this.gridSimple, "Update rate (/s)", this.sldEncoderRate, "How many times per second the encoder reports while it turns. Higher = smoother. " +
+                "An encoder that can't go that fast uses its maximum; the test shows the rate in use.");
+            this.gridSimple.AddCheck(this.chkEncoderReversed, "Turning the encoder one way moves ProSim the other way. Applies live during the test.", full: true);
             this.gridSimple.Add("Button name", this.txtButtonName, "A label for this button, shown in the list and on its ProSim Shortcuts button.", full: true);
             this.cboButtonSwitch = new ModernComboBox { DropDownStyle = ComboBoxStyle.DropDownList };
             this.gridSimple.Add("Switch", this.cboButtonSwitch, "A switch Input that a Link reads, by its variable name. Holding the shortcut button is the same as that switch being on.", full: true);
@@ -624,6 +630,7 @@ namespace Phidgets2Prosim
             this.txtButtonOffValue = new ModernNumeric { Minimum = -2147483648, Maximum = 2147483647, Value = 0 };
             this.gridSimple.Add("On value", this.txtButtonOnValue, "Value sent to ProSim while the shortcut button is held down.");
             this.gridSimple.Add("Off value", this.txtButtonOffValue, "Value sent to ProSim when the shortcut button is released.");
+            InitializeEncoderTestControls(this.gridSimple);
             this.pnlAdvancedProperties_Simple.Controls.Add(this.gridSimple);
         }
 
@@ -1011,7 +1018,9 @@ namespace Phidgets2Prosim
         private CheckBox chkVoltageWrap360;
 
         // Specific editor fields (Encoders & Buttons)
-        private NumericUpDown txtEncoderScale;
+        private SettingSlider sldEncoderSpeed;
+        private SettingSlider sldEncoderRate;
+        private CheckBox chkEncoderReversed;
         private TextBox txtButtonName;
         private ComboBox cboButtonSwitch;
         private Label lblButtonSwitchInfo;

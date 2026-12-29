@@ -350,7 +350,8 @@ PhidgetsOutputInstances:
             var link = new PhidgetsLink(new PhidgetsLinkInst { Name = "Test", Input = "Sw", Outputs = new List<string> { "Lamp" } }, input, output);
             var log = new LogCapture(link);
 
-            bool started = await link.Start();
+            bool started;
+            using (Sim.RealOpens()) started = await link.Start();
 
             Assert.False(started);
             Assert.False(link.IsRunning);

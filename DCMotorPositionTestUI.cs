@@ -34,7 +34,7 @@ namespace Phidgets2Prosim
                 "direction apply live. It also stops when you switch motor or page, or change the sensor's points.");
             _dcPosTest = new LiveTest(btnDcPosTest, lblDcPosTestStatus);
             _dcPosTest.Refresh += ShowDcPositionTestState;
-            _dcPosTest.StopWhenHidden(grid, this);
+            _dcPosTest.StopWhenHidden(this, grid, pnlPageDevices);
 
             sldDcTestPosition.ValueChanged += (s, e) =>
             {
@@ -112,14 +112,15 @@ namespace Phidgets2Prosim
             _dcPosTest.StillValid = () => cboDeviceHub.Text == hubText && DcHubPort == port;   // else: another motor
             await _dcPosTest.StartAsync(async undo =>
             {
-                // Free the channels: the running motor on this port (if any) lends its motor and its sensor. They are handed
-                // back in the background (opening waits up to 5 s for a motor that does not answer).
+                await _dcTestCleanup;
+                // Free the channels: the running motor on this port (if any) lends its motor and its sensor
                 var live = _devices?.DCMotors.FirstOrDefault(m => m != null && m.Serial == hub.Serial && m.HubPort == port);
                 if (live != null)
                 {
                     await System.Threading.Tasks.Task.Run(() => { live.Disconnect(); live.VoltageInput?.Close(); });
-                    undo(() => System.Threading.Tasks.Task.Run(() =>
+                    undo(() => QueueDcCleanup(() =>
                     {
+                        if (_closing) return;
                         try { live.VoltageInput?.Reconnect(); } catch { }
                         live.Reconnect();
                     }));
@@ -139,13 +140,7 @@ namespace Phidgets2Prosim
                     dataInterval: saved?.DataInterval ?? 50, minChangeDetection: minChange, useRange: saved?.UseRange ?? false);
                 sensor.ErrorLog += DisplayErrorLog;
                 motor.VoltageInput = sensor;
-                undo(() =>
-                {
-                    _dcPosTestMotor = null;
-                    try { motor.Dispose(); } catch { }      // stops the chase loop (and closes the sensor)
-                    try { motor.Disconnect(); } catch { }   // stops and closes the motor
-                    sensor.Dispose();                       // and closes the sensor (its ProSim ref is shared and stays)
-                });
+                undo(() => EndDcPositionTest(motor, sensor));
 
                 await motor.InitializeAsync();   // opens the motor (up to 5 s); the sensor opens on its own
                 if (!motor.MotorAttached) throw new Exception("the motor did not answer");
@@ -154,6 +149,33 @@ namespace Phidgets2Prosim
                 _dcPosTestMoved = false;
                 ShowDcLimitsFor(hub.Serial, port, motor.ReadLimits());
             });
+        }
+
+        // Stops the motor at once. Closing the sensor can take seconds when it does not answer: that goes on in the background.
+        private void EndDcPositionTest(PhidgetsDCMotor motor, PhidgetsVoltageInput sensor)
+        {
+            _dcPosTestMotor = null;
+            motor.StopMoving();
+            motor.Disconnect();
+            QueueDcCleanup(() =>
+            {
+                motor.Dispose();
+                sensor.Dispose();   // (its ProSim ref is shared and stays)
+            });
+        }
+
+        // What the DC motor tests still have to do after they stopped: close the sensor, then hand the running motor its channels
+        // back (opening waits up to 5 s for a motor that does not answer). One after the other, off the UI thread; the next test
+        // and the app's exit wait for it. Call it on the UI thread.
+        private System.Threading.Tasks.Task _dcTestCleanup = System.Threading.Tasks.Task.CompletedTask;
+
+        private void QueueDcCleanup(Action work)
+        {
+            _dcTestCleanup = _dcTestCleanup.ContinueWith(_ =>
+            {
+                try { work(); }
+                catch (Exception ex) { DisplayErrorLog("DC motor test: " + ex.Message); }
+            }, System.Threading.Tasks.TaskScheduler.Default);
         }
 
         // Several times a second while the test runs: where the motor is and what it is doing

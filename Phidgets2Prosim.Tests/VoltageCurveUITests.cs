@@ -29,7 +29,7 @@ namespace Phidgets2Prosim.Tests
         private static void WithForm(Action<ComboBox, VoltageCurveEditor> test) => WithForm(form =>
             test(R.Get<ComboBox>(form, "cboVoltageInterpolation"), R.Get<VoltageCurveEditor>(form, "curveEditor")));
 
-        private static void WithForm(Action<Form1> test)
+        internal static void WithForm(Action<Form1> test)
         {
             Exception error = null;
             var thread = new Thread(() =>

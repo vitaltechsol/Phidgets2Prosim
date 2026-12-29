@@ -94,7 +94,6 @@ namespace Phidgets2Prosim
             grid.AddFull(this.dgvMultiMappings, 4, false);
 
             this.btnMultiTest = new ModernButton();
-            TestButtonStyle.Apply(this.btnMultiTest);
             this.lblMultiTestSummary = new Label { Font = Theme.Small, ForeColor = Theme.Text, Height = 70, Visible = false, UseMnemonic = false };
             grid.Section("Test (not saved)");
             grid.AddTestRow(this.btnMultiTest, this.lblMultiTestSummary, "Reads the ticked channels live and highlights the matching row.");
@@ -348,30 +347,22 @@ namespace Phidgets2Prosim
 
         // ── Live test ────────────────────────────────────────────────────────────
 
-        private readonly List<DigitalInput> _testInputs = new List<DigitalInput>();
+        private LiveTest _multiTest;
         private readonly Dictionary<int, bool> _testStates = new Dictionary<int, bool>();
         private List<int> _testChannels = new List<int>();
         private DataRef _testDataRef;
         private string _testRefName;
-        private Timer _testTimer;
-        private bool _testRunning;
         private string _testError;
-        private bool _testPausedInputs; // running input devices were released so the test can open the same channels
-        private string _testOpenError;
-        private int _testSession;
-        private bool _testStarting;
-        private bool _testRestoreRequested = true;
 
         private void InitMultiInputTest()
         {
-            btnMultiTest.Click += async (s, e) => { if (_testRunning) StopMultiTest(); else await StartMultiTest(); };
-            pnlAdvancedProperties_MultiInputs.VisibleChanged += (s, e) => { if (!pnlAdvancedProperties_MultiInputs.Visible) StopMultiTest(); };
+            _multiTest = new LiveTest(btnMultiTest, lblMultiTestSummary);
+            _multiTest.Refresh += UpdateMultiTestDisplay;
+            _multiTest.StopWhenHidden(this, pnlAdvancedProperties_MultiInputs, pnlPageDevices);
+            btnMultiTest.Click += async (s, e) => { if (_multiTest.Running) StopMultiTest(); else await StartMultiTest(); };
             clbMultiChannels.Toggled += (s, e) => StopMultiTest();
             cboDeviceHub.SelectedIndexChanged += (s, e) => StopMultiTest();
             nudDeviceHubPort.SelectedIndexChanged += (s, e) => StopMultiTest();
-            FormClosing += (s, e) => StopMultiTest(restoreInputs: false); // app is exiting: nothing to restore
-            _testTimer = new Timer { Interval = 300 };
-            _testTimer.Tick += (s, e) => UpdateMultiTestDisplay();
         }
 
         private async Task StartMultiTest()
@@ -389,131 +380,68 @@ namespace Phidgets2Prosim
                 return;
             }
 
-            int session = ++_testSession;
-            _testStarting = true;
-            _testRestoreRequested = true;
             int serial = hub.Serial;
             int hubPort = (int)nudDeviceHubPort.Value;
-            btnMultiTest.Enabled = false;
-            btnMultiTest.Text = "Connecting...";
-
-            // A channel can only be opened once: release the running input devices (from the saved config) while testing.
-            // They are re-created from the config when the test stops.
-            await PauseInputDevicesForTestAsync(nameof(StartMultiTest));
-            if (session != _testSession) { _testStarting = false; CleanupMultiTest(_testRestoreRequested); return; }
-            _testError = null; _testOpenError = null;
-            _testChannels = channels;
-            _testStates.Clear();
-
-            var failed = new List<int>();
-            foreach (int ch in channels)
+            lblMultiTestSummary.Visible = true;
+            await _multiTest.StartAsync(async undo =>
             {
-                int channel = ch;
-                try
+                await PauseInputDevicesForTestAsync(undo);
+                undo(() => HighlightMultiRow(null));
+                _testError = null;
+                _testChannels = channels;
+                _testStates.Clear();
+
+                var failed = new List<int>();
+                string openError = null;
+                foreach (int channel in channels)
                 {
+                    if (_multiTest.Cancelled) return;
                     var di = new DigitalInput { DeviceSerialNumber = serial, Channel = channel };
                     if (hubPort >= 0) { di.HubPort = hubPort; di.IsRemote = true; } // same as the running mapping; -1 = USB
                     di.StateChange += (s, e) =>
                     {
                         _testStates[channel] = e.State;
-                        if (IsHandleCreated) BeginInvoke(new Action(UpdateMultiTestDisplay));
+                        if (IsHandleCreated && !IsDisposed) BeginInvoke(new Action(UpdateMultiTestDisplay));
                     };
-                    await Task.Run(() => di.Open(3000));
-                    if (session != _testSession) { try { di.Close(); } catch { } break; }
-                    _testStates[channel] = di.State;
-                    _testInputs.Add(di);
+                    undo(di.Close);
+                    try
+                    {
+                        await Task.Run(() => di.Open(3000));
+                        _testStates[channel] = di.State;
+                    }
+                    catch (Exception ex) { failed.Add(channel); openError = ex.Message; }
                 }
-                catch (Exception ex) { failed.Add(channel); _testOpenError = ex.Message; }
-            }
-            if (failed.Count > 0) _testError = "Could not open channel(s): " + string.Join(", ", failed) + " (check hub and port"+ (string.IsNullOrEmpty(_testOpenError) ? "" : "; " + _testOpenError) + ").";
+                if (failed.Count > 0) _testError = "Could not open channel(s): " + string.Join(", ", failed) + " (check hub and port; " + openError + ").";
 
-            _testRefName = null; _testDataRef = null;
-            string refText = txtDeviceProsimRef.Text.Trim();
-            if (refText.Length > 0 && _prosim.IsConnected)
-            {
-                _testRefName = refText.StartsWith("system.", StringComparison.OrdinalIgnoreCase) ? refText : ProsimRefCatalog.Switches + refText;
-                try { _testDataRef = new DataRef(_testRefName, 100, _prosim.Connection); } catch { _testDataRef = null; }
-            }
-
-            _testStarting = false;
-            if (session != _testSession) { CleanupMultiTest(_testRestoreRequested); return; }
-            _testRunning = true;
-            btnMultiTest.Enabled = true;
-            TestButtonStyle.SetRunning(btnMultiTest, true);
-            lblMultiTestSummary.Visible = true;
-            _testTimer.Start();
-            UpdateMultiTestDisplay();
-        }
-
-        private void StopMultiTest(bool restoreInputs = true)
-        {
-            _testSession++; // cancels a test that is still connecting
-            _testRestoreRequested = restoreInputs;
-            if (_testStarting) return; // StartMultiTest sees the new session and cleans up itself
-            CleanupMultiTest(restoreInputs);
-        }
-
-        // The saved config is about to (re)load input devices and must win: stop the test and do not restore anything.
-        // Returns true when the test had released the running input devices (the caller then loads them all fresh).
-        // Safe to call from any thread.
-        internal bool StopMultiTestForConfig()
-        {
-            if (!IsHandleCreated || IsDisposed) return false;
-            bool wasPaused = false;
-            Action stop = () => { wasPaused = _testPausedInputs; StopMultiTest(restoreInputs: false); StopInputTest(restoreInputs: false); };
-            if (InvokeRequired) Invoke(stop); else stop();
-            return wasPaused;
-        }
-
-        private void CleanupMultiTest(bool restoreInputs)
-        {
-            // nothing of this test to clean up (a pause started by the Input test is that test's to restore)
-            if (!_testRunning && _testInputs.Count == 0 && _testPauseOwner != nameof(StartMultiTest)) return;
-            _testRunning = false;
-            _testTimer?.Stop();
-            foreach (var di in _testInputs) { try { di.Close(); } catch { } }
-            _testInputs.Clear();
-            _testDataRef = null;
-            if (btnMultiTest != null)
-            {
-                btnMultiTest.Enabled = true;
-                TestButtonStyle.SetRunning(btnMultiTest, false);
-                lblMultiTestSummary.Visible = false;
-            }
-            HighlightMultiRow(null);
-
-            RestoreInputDevicesAfterTest(nameof(StartMultiTest), restoreInputs);
-        }
-
-        // Shared by the Multi-Input and Input tests: a channel can only be opened once, so the running input
-        // devices (from the saved config) are released while a test runs and re-created from the config afterwards.
-        // Only the test that released them (the owner) gives them back.
-        private string _testPauseOwner;
-        private async Task PauseInputDevicesForTestAsync(string owner)
-        {
-            if (!_configsInsLoaded) return;
-            await Task.Run(() => _devices.UnloadInputDevices());
-            _configsInsLoaded = false;
-            _testPausedInputs = true;
-            _testPauseOwner = owner;
-        }
-
-        private void RestoreInputDevicesAfterTest(string owner, bool restoreInputs)
-        {
-            if (!_testPausedInputs || _testPauseOwner != owner) return;
-            _testPausedInputs = false;
-            _testPauseOwner = null;
-            if (!restoreInputs || !_prosim.IsConnected) return;
-            Task.Run(() =>
-            {
-                try
+                _testRefName = null; _testDataRef = null;
+                string refText = txtDeviceProsimRef.Text.Trim();
+                if (refText.Length > 0 && _prosim.IsConnected)
                 {
-                    _devices.LoadInputDevices(_config.Load());
-                    _configsInsLoaded = true;
-                    if (!IsDisposed) BeginInvoke(new Action(RefreshStatusBoard));
+                    _testRefName = refText.StartsWith("system.", StringComparison.OrdinalIgnoreCase) ? refText : ProsimRefCatalog.Switches + refText;
+                    try { _testDataRef = new DataRef(_testRefName, 100, _prosim.Connection); } catch { _testDataRef = null; }
                 }
-                catch (Exception ex) { DisplayErrorLog("Error restoring inputs after test: " + ex.Message); }
-            });
+            }, "Could not run the test");
+        }
+
+        private void StopMultiTest()
+        {
+            _multiTest.Stop();
+            lblMultiTestSummary.Visible = false;
+        }
+
+        // The saved config is about to (re)load input devices and must win
+        private void StopInputTests()
+        {
+            StopMultiTest();
+            StopInputTest();
+        }
+
+        // Shared by the Multi-Input and Input tests: a channel can only be opened once, so the running input devices are
+        // released while a test runs and loaded from the saved config again when it stops (if ProSim is still connected).
+        private Task PauseInputDevicesForTestAsync(Action<Action> undo)
+        {
+            undo(() => QueueDeviceWork("restoring inputs after a test", LoadInputs));
+            return QueueDeviceWork("releasing the inputs for a test", UnloadInputs);
         }
 
         private void HighlightMultiRow(string key)
@@ -525,7 +453,7 @@ namespace Phidgets2Prosim
 
         private void UpdateMultiTestDisplay()
         {
-            if (!_testRunning) return;
+            if (!_multiTest.Running) return;
 
             var key = new StringBuilder();
             var inputs = new List<string>();
@@ -562,7 +490,7 @@ namespace Phidgets2Prosim
                 sb.Append("ProSim live value (" + _testRefName + "):  " + live);
             }
             else sb.Append(_prosim.IsConnected ? "ProSim live value:  pick a ProSim ref to see it" : "ProSim live value:  not connected");
-            lblMultiTestSummary.Text = sb.ToString();
+            _multiTest.SetStatus(sb.ToString(), Theme.Text);
         }
     }
 }

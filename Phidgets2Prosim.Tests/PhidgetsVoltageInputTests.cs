@@ -10,7 +10,7 @@ namespace Phidgets2Prosim.Tests
     /// sent to a ProSim analog dataref, with an optional on/off switch dataref that follows "value == 0".
     /// Voltage readings are delivered by calling the same private handler the Phidget event calls.
     /// </summary>
-    public class PhidgetsVoltageInputTests : IDisposable
+    public class PhidgetsVoltageInputTests
     {
         private PhidgetsVoltageInput _vi;
         private LogCapture _log;
@@ -23,11 +23,6 @@ namespace Phidgets2Prosim.Tests
                 inPts ?? new[] { 0.0, 1.0 }, outPts ?? new[] { 0.0, 255.0 },
                 mode, power, 50, 0.002, useRange));
             _log = new LogCapture(_vi);
-        }
-
-        public void Dispose()
-        {
-            PhidgetDevice.CancelPendingOpens();     // Channels are not closed here: Close() issued right after Open() started can block inside Phidget22.
         }
 
         private void Reading(double x) => R.Call(_vi, "UpdateValue", x);

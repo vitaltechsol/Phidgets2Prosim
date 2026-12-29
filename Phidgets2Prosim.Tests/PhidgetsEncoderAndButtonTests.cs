@@ -1,13 +1,12 @@
 using System;
 using System.Reflection;
-using System.Text.RegularExpressions;
 using Phidget22.Events;
 using Xunit;
 
 namespace Phidgets2Prosim.Tests
 {
     /// <summary>PhidgetsEncoderInst (rotary encoder -> ProSim increment) at runtime.</summary>
-    public class PhidgetsEncoderTests : IDisposable
+    public class PhidgetsEncoderTests
     {
         private PhidgetsEncoder _enc;
         private LogCapture _log;
@@ -20,26 +19,43 @@ namespace Phidgets2Prosim.Tests
             _log = new LogCapture(_enc);
         }
 
-        public void Dispose() => PhidgetDevice.CancelPendingOpens();
-
-        private static EncoderPositionChangeEventArgs Change(int positionChange)
+        private static EncoderPositionChangeEventArgs Change(int positionChange, double timeChange = 250)
             => (EncoderPositionChangeEventArgs)Activator.CreateInstance(typeof(EncoderPositionChangeEventArgs),
                 BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic, null,
-                new object[] { positionChange, 0.01, false }, null);
-
-        private static readonly Regex SentRx = new Regex(@"Encoder > \S+ to (-?\d+) \((-?\d+)\)");
+                new object[] { positionChange, timeChange, false }, null);
 
         /// <summary>Feeds a position change to the encoder; returns the value it sent to ProSim, or null if it sent nothing.</summary>
-        private int? Turn(int positionChange)
+        private int? Turn(int positionChange, double timeChange = 250)
         {
-            _log.Clear();
-            R.Call(_enc, "Encoder_PositionChange", new object(), Change(positionChange));
-            foreach (var l in _log.Info)
+            int? sent = null;
+            Action<int> onSent = v => sent = v;
+            _enc.ValueSent += onSent;
+            R.Call(_enc, "Encoder_PositionChange", new object(), Change(positionChange, timeChange));
+            _enc.ValueSent -= onSent;
+            return sent;
+        }
+
+        [Fact]
+        [Trait("Category", "Regression")]
+        public void A_turning_encoder_logs_a_total_now_and_then_not_every_report()
+        {
+            // 20 reports a second were 20 lines, each one written to disk on the Phidget22 event thread
+            int was = PhidgetsEncoder.LogEveryMs;
+            PhidgetsEncoder.LogEveryMs = 60000;
+            try
             {
-                var m = SentRx.Match(l);
-                if (m.Success) return int.Parse(m.Groups[2].Value);
+                Make(2);
+                Turn(1);                                      // the first turn shows at once
+                Assert.Contains(_log.Info, l => l.Contains("turned 1, sent 2"));
+                for (int i = 0; i < 40; i++) Turn(1);
+                Assert.Equal(1, _log.Count("Encoder >"));
+
+                PhidgetsEncoder.LogEveryMs = 0;               // the time is up
+                Turn(-1);
+                Assert.Contains(_log.Info, l => l.Contains("turned 39, sent 78"));
+                Assert.Equal(2, _log.Count("Encoder >"));
             }
-            return null;
+            finally { PhidgetsEncoder.LogEveryMs = was; }
         }
 
         [Fact]
@@ -104,6 +120,106 @@ namespace Phidgets2Prosim.Tests
             Assert.Null(Turn(2));
             allowed = true;
             Assert.Equal(2, Turn(2));
+        }
+
+        [Fact]
+        public void Without_a_DataRef_turning_is_not_an_error()
+        {
+            _enc = new PhidgetsEncoder(Sim.NextSerial(), -1, 0, "test", Sim.Connection);
+            _log = new LogCapture(_enc);
+            Assert.Equal(2, Turn(2));
+            Assert.Empty(_log.Errors);
+        }
+
+        [Fact]
+        public void Closing_while_it_is_still_opening_is_not_an_error()
+        {
+            Make();
+            Sim.Detached(() => _enc.Close());
+            Assert.Empty(_log.Errors);
+        }
+
+        [Theory]
+        [InlineData("E_MCP_HEADING", "system.encoders.E_MCP_HEADING")]
+        [InlineData(" E_MCP_HEADING ", "system.encoders.E_MCP_HEADING")]
+        [InlineData("system.encoders.E_MCP_HEADING", "system.encoders.E_MCP_HEADING")]   // saved by an older version
+        [InlineData(null, "")]
+        public void The_encoder_prefix_is_added_once(string configured, string expected)
+            => Assert.Equal(expected, ProsimRefCatalog.WithPrefix(configured, ProsimRefCatalog.Encoders));
+
+        [Theory]
+        [InlineData("system.encoders.E_MCP_HEADING", "E_MCP_HEADING")]
+        [InlineData("E_MCP_HEADING", "E_MCP_HEADING")]
+        [InlineData(null, "")]
+        public void The_editor_shows_and_saves_the_short_name(string configured, string expected)
+            => Assert.Equal(expected, ProsimRefCatalog.WithoutPrefix(configured, ProsimRefCatalog.Encoders));
+
+        [Theory]
+        [InlineData(0, 0, 0, 1.0, "Connected: turn the encoder \u00B7 20 updates/s")]
+        [InlineData(24, 4, 6, 0.25, "Position 24 \u00B7 last turn +4 \u00B7 at speed 0.25 would have sent +6 \u00B7 20 updates/s")]
+        [InlineData(1, 1, 0, 0.3, "Position 1 \u00B7 last turn +1 \u00B7 at speed 0.3 would have sent 0 \u00B7 20 updates/s")]
+        public void The_test_shows_what_the_turns_would_send(long position, int lastTurn, long sent, double speed, string expected)
+            => Assert.Equal(expected, Form1.EncoderTestText(position, lastTurn, sent, speed, 20));
+
+        [Theory]
+        [InlineData(0.3, 1, 10, 3)]
+        [InlineData(0.1, 1, 10, 1)]       // ten times 0.1 is a hair below 1
+        [InlineData(0.3, -1, 10, -3)]
+        [InlineData(2.5, 1, 2, 5)]
+        [InlineData(-1, 1, 4, -4)]        // reversed
+        [Trait("Category", "Regression")]
+        public void A_mapped_encoder_adds_up_fractions_so_slow_turns_follow_the_speed_too(double speed, int counts, int turns, int expected)
+        {
+            // Each turn used to be rounded up by itself: at 0.3 a slow turn (1 count at a time) still sent 1 per count
+            Make(speed);
+            _enc.CarryFractions = true;
+            int sent = 0;
+            for (int i = 0; i < turns; i++) sent += Turn(counts) ?? 0;
+            Assert.Equal(expected, sent);
+        }
+
+        [Fact]
+        [Trait("Category", "Regression")]
+        public void The_position_reported_on_open_is_not_a_turn()
+        {
+            // Seen on a HUB5000: every open starts with one event holding the hub's whole count (e.g. 19) and a time of 0
+            Make();
+            Assert.Null(Turn(19, timeChange: 0));
+            Assert.Equal(2, Turn(2));
+        }
+
+        [Fact]
+        public void Changing_the_speed_while_the_test_runs_applies_to_the_next_turn() => VoltageCurveUITests.WithForm(form =>
+        {
+            var speed = R.Get<SettingSlider>(form, "sldEncoderSpeed");
+            speed.Value = 1;
+            R.Call(form, "RestartEncoderTestCount");
+            R.Call(form, "OnEncoderTestTurn", 10);
+            Assert.Equal(10, R.Get<long>(form, "_encoderTestSent"));
+
+            speed.Value = 0.3;
+            R.Call(form, "OnEncoderTestTurn", 10);
+            Assert.Equal(3, R.Get<long>(form, "_encoderTestSent"));
+
+            R.Get<System.Windows.Forms.CheckBox>(form, "chkEncoderReversed").Checked = true;
+            R.Call(form, "OnEncoderTestTurn", 10);
+            Assert.Equal(-3, R.Get<long>(form, "_encoderTestSent"));
+        });
+
+        [Theory]
+        [InlineData(0.3, false, 0.3)]
+        [InlineData(0.3, true, -0.3)]
+        [InlineData(-0.3, false, -0.3)]   // how the direction was reversed before there was a toggle
+        [InlineData(0, false, 1)]         // not in the config
+        [InlineData(0, true, -1)]
+        public void The_direction_comes_from_the_toggle_or_a_negative_scale(double scale, bool reversed, double expected)
+            => Assert.Equal(expected, PhidgetsEncoder.SpeedOf(new PhidgetsEncoderInst { ScaleFactor = scale, Reversed = reversed }));
+
+        [Fact]
+        public void The_test_says_when_nothing_is_on_the_port()
+        {
+            Assert.Equal("nothing is detected on port 0 of this hub", Form1.EncoderMissingReason(true, false, 0, 0));
+            Assert.Equal("the hub is not reachable", Form1.EncoderMissingReason(false, false, 0, 0));
         }
 
         [Fact]
