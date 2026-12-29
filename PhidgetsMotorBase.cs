@@ -206,6 +206,7 @@ namespace Phidgets2Prosim
         {
             _integral = 0.0;
             _prevErr = 0.0;
+            bool holding = true;
 
             var sw = Stopwatch.StartNew();
             long lastTs = sw.ElapsedMilliseconds;
@@ -234,9 +235,15 @@ namespace Phidgets2Prosim
                     double dt = Math.Max(1e-3, (ts - lastTs) / 1000.0); // seconds
                     lastTs = ts;
 
-                    // No reading from the position sensor yet: hold still (it would chase from 0)
-                    if (!HasPosition)
+                    // No reading from the position sensor yet: hold still (it would chase from 0). The same while the motor is
+                    // not attached (the target comes before the motors open; an editor test borrows it): a velocity is only sent
+                    // when it changes, so one that never reached the motor would not be sent again once it is there.
+                    // (Without a sensor nothing would stop it: that one waits for a command that differs, as before.)
+                    if (!HasPosition || (VoltageInput != null && !CanDrive))
                     {
+                        holding = true;
+                        _currentVelCmd = 0;
+                        _integral = 0.0;
                         await Task.Delay(Math.Max(1, Math.Min(tickMs, TickMsSafety)), ct);
                         continue;
                     }
@@ -246,6 +253,12 @@ namespace Phidgets2Prosim
                     {
                         target = _latestMappedTarget;
                         pos = _smoothedRatio;
+                    }
+
+                    if (holding)
+                    {
+                        holding = false;
+                        SendInfoLog($"DC motor {Serial} port {HubPort}: following its target (target {target:0.###}, position {pos:0.###})");
                     }
 
                     // Optional setpoint slew (smooth target steps)
@@ -355,11 +368,15 @@ namespace Phidgets2Prosim
             {
                 // stop motor on exit
                 try { ApplyVelocity(0); } catch { /* ignore */ }
+                _currentVelCmd = 0;   // (else the next loop would take the motor to be running already)
                 lock (_lock) { _loopRunning = false; }
             }
         }
 
         // ---- Abstract for concrete motors ----------------------------------
+
+        /// <summary>False while a velocity would not reach the motor (it is not attached).</summary>
+        protected virtual bool CanDrive => true;
 
         /// <summary>Send a velocity command in [-1..1] to the hardware.</summary>
         public abstract void ApplyVelocity(double velocity);

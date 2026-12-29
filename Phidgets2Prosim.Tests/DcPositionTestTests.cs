@@ -101,6 +101,70 @@ namespace Phidgets2Prosim.Tests
             });
         }
 
+        // The settings of a real elevator trim indicator
+        private static RecordingMotor TrimIndicator()
+        {
+            var m = new RecordingMotor(new MotorTuningOptions
+            {
+                MaxVelocity = 0.45, MinVelocity = 0.12, VelocityBand = 0.6, CurveGamma = 0.2, DeadbandEnter = 0.1, DeadbandExit = 0.08,
+                MaxVelStepPerTick = 0.1, Kp = 0.6, Ki = 0.12, IOnBand = 0.5, IntegralLimit = 0.04, PositionFilterAlpha = 0.85, TickMs = 15,
+                SetpointSlewPerTick = 0.012,
+            });
+            m.VoltageInput = Sim.Detached(() => new PhidgetsVoltageInput(Sim.NextSerial(), -1, 0, Sim.Connection, "", "",
+                new[] { 0.164, 0.292, 0.411, 0.55, 0.616 }, new[] { 0.0, 5, 10, 15, 17 }, InterpolationMode.Linear));
+            return m;
+        }
+
+        [Fact]
+        [Trait("Category", "Regression")]
+        public async Task A_target_that_came_before_the_motor_was_attached_is_followed_once_it_is()
+        {
+            // ProSim sends the target when it connects; the motors open last, seconds later. The loop took the velocity it had
+            // "sent" meanwhile for the motor's, and never sent it again.
+            var m = TrimIndicator();
+            m.Attached = false;
+            await m.InitializeAsync();
+            try
+            {
+                R.Call(m.VoltageInput, "UpdateValue", 0.411);   // position 10
+                await m.OnTargetMoving(5);
+                await Task.Delay(400);
+                Assert.Empty(m.Commands);
+
+                m.Attached = true;
+                Assert.True(m.WaitFor(c => c.Any(v => v < 0)), "never moved towards the target");
+                Assert.True(m.Commands.First(v => v != 0) > -0.2, "it should start gently: " + m.Commands.First(v => v != 0));
+
+                m.Attached = false;                             // power lost, or borrowed by an editor test
+                await Task.Delay(100);
+                m.ClearCommands();
+                m.Attached = true;
+                Assert.True(m.WaitFor(c => c.Any(v => v < 0)), "did not move again after it came back");
+            }
+            finally { m.Dispose(); }
+        }
+
+        [Fact]
+        [Trait("Category", "Regression")]
+        public async Task A_loop_that_ended_does_not_leave_its_velocity_to_the_next()
+        {
+            var m = TrimIndicator();
+            await m.InitializeAsync();
+            try
+            {
+                R.Call(m.VoltageInput, "UpdateValue", 0.411);
+                await m.OnTargetMoving(5);
+                Assert.True(m.WaitFor(c => c.Any(v => v <= -0.44)), "never got to full speed");
+                m.StopMoving();
+                Assert.True(m.WaitFor(c => c.Last() == 0));
+                Assert.True(System.Threading.SpinWait.SpinUntil(() => !R.Get<bool>(m, "_loopRunning"), 2000));
+                m.ClearCommands();
+                await m.OnTargetMoving(4);
+                Assert.True(m.WaitFor(c => c.Any(v => v < 0)), "the new target was not followed");
+            }
+            finally { m.Dispose(); }
+        }
+
         [Fact]
         public async Task A_first_reading_equal_to_the_start_value_still_counts()
         {

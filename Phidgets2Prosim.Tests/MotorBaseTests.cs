@@ -15,8 +15,13 @@ namespace Phidgets2Prosim.Tests
 
         public RecordingMotor(MotorTuningOptions options = null) : base(options) { }
 
+        /// <summary>False: like a real motor that is not attached, it gets nothing.</summary>
+        public volatile bool Attached = true;
+        protected override bool CanDrive => Attached;
+
         public override void ApplyVelocity(double velocity)
         {
+            if (!Attached) return;
             lock (_commands) _commands.Add((velocity, _clock.ElapsedMilliseconds));
         }
 
