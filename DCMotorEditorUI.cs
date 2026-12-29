@@ -186,7 +186,7 @@ namespace Phidgets2Prosim
                 "apply live. It also stops when you switch motor or page.");
             _dcTest = new LiveTest(btnDcTest, lblDcTestStatus);
             _dcTest.Refresh += ShowDcTestState;
-            _dcTest.StopWhenHidden(grid, this);
+            _dcTest.StopWhenHidden(this, grid, pnlPageDevices);
 
             sldDcTestSpeed.ValueChanged += (s, e) => ApplyDcTestVelocity();
             chkDcReversed.CheckedChanged += (s, e) => ApplyDcTestVelocity();
@@ -288,13 +288,13 @@ namespace Phidgets2Prosim
             _dcTest.StillValid = () => cboDeviceHub.Text == hubText && DcHubPort == port;   // else: another motor
             await _dcTest.StartAsync(async undo =>
             {
-                // Free the channel: the running motor on this port (if any) lends it until the test stops. It is handed back
-                // in the background (opening waits up to 5 s for a motor that does not answer).
+                await _dcTestCleanup;
+                // Free the channel: the running motor on this port (if any) lends it until the test stops
                 var live = _devices?.DCMotors.FirstOrDefault(m => m != null && m.Serial == hub.Serial && m.HubPort == port);
                 if (live != null)
                 {
                     await System.Threading.Tasks.Task.Run(() => live.Disconnect());
-                    undo(() => System.Threading.Tasks.Task.Run(() => live.Reconnect()));
+                    undo(() => QueueDcCleanup(() => { if (!_closing) live.Reconnect(); }));
                 }
 
                 var motor = new Phidget22.DCMotor();

@@ -145,14 +145,17 @@ namespace Phidgets2Prosim
         /// <summary>The velocity the chase loop is commanding (-1..1).</summary>
         public double Velocity => _currentVelCmd;
 
+        /// <summary>Ends the chase loop, which stops the motor; the next target starts it again. Returns at once.</summary>
+        public void StopMoving()
+        {
+            try { _cts?.Cancel(); } catch (ObjectDisposedException) { }
+        }
+
         public virtual void Dispose()
         {
-            if (VoltageInput != null)
-            {
-                VoltageInput.Close();
-            }
-            _cts?.Cancel();
+            StopMoving();   // first: closing the sensor can take seconds
             _cts?.Dispose();
+            VoltageInput?.Close();
         }
 
         // ---- Target API -----------------------------------------------------

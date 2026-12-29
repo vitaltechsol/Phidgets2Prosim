@@ -1,6 +1,5 @@
 using System;
 using System.Reflection;
-using System.Text.RegularExpressions;
 using Phidget22.Events;
 using Xunit;
 
@@ -25,19 +24,38 @@ namespace Phidgets2Prosim.Tests
                 BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic, null,
                 new object[] { positionChange, timeChange, false }, null);
 
-        private static readonly Regex SentRx = new Regex(@"Encoder > \S+ to (-?\d+) \((-?\d+)\)");
-
         /// <summary>Feeds a position change to the encoder; returns the value it sent to ProSim, or null if it sent nothing.</summary>
-        private int? Turn(int positionChange)
+        private int? Turn(int positionChange, double timeChange = 250)
         {
-            _log.Clear();
-            R.Call(_enc, "Encoder_PositionChange", new object(), Change(positionChange));
-            foreach (var l in _log.Info)
+            int? sent = null;
+            Action<int> onSent = v => sent = v;
+            _enc.ValueSent += onSent;
+            R.Call(_enc, "Encoder_PositionChange", new object(), Change(positionChange, timeChange));
+            _enc.ValueSent -= onSent;
+            return sent;
+        }
+
+        [Fact]
+        [Trait("Category", "Regression")]
+        public void A_turning_encoder_logs_a_total_now_and_then_not_every_report()
+        {
+            // 20 reports a second were 20 lines, each one written to disk on the Phidget22 event thread
+            int was = PhidgetsEncoder.LogEveryMs;
+            PhidgetsEncoder.LogEveryMs = 60000;
+            try
             {
-                var m = SentRx.Match(l);
-                if (m.Success) return int.Parse(m.Groups[2].Value);
+                Make(2);
+                Turn(1);                                      // the first turn shows at once
+                Assert.Contains(_log.Info, l => l.Contains("turned 1, sent 2"));
+                for (int i = 0; i < 40; i++) Turn(1);
+                Assert.Equal(1, _log.Count("Encoder >"));
+
+                PhidgetsEncoder.LogEveryMs = 0;               // the time is up
+                Turn(-1);
+                Assert.Contains(_log.Info, l => l.Contains("turned 39, sent 78"));
+                Assert.Equal(2, _log.Count("Encoder >"));
             }
-            return null;
+            finally { PhidgetsEncoder.LogEveryMs = was; }
         }
 
         [Fact]
@@ -166,8 +184,7 @@ namespace Phidgets2Prosim.Tests
         {
             // Seen on a HUB5000: every open starts with one event holding the hub's whole count (e.g. 19) and a time of 0
             Make();
-            R.Call(_enc, "Encoder_PositionChange", new object(), Change(19, timeChange: 0));
-            Assert.DoesNotContain(_log.Info, l => SentRx.IsMatch(l));
+            Assert.Null(Turn(19, timeChange: 0));
             Assert.Equal(2, Turn(2));
         }
 

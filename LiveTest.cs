@@ -19,27 +19,29 @@ namespace Phidgets2Prosim
         private readonly Label _status;
         private readonly Timer _timer;
         private Stack<Action> _undo;
-        private bool _starting, _cancelled;
-        private Control _area;   // see StopWhenHidden
+        private readonly string _startText;
+        private bool _starting;
+        private volatile bool _cancelled;
 
-        public LiveTest(ModernButton button, Label status, int refreshMs = 200)
+        public LiveTest(ModernButton button, Label status, int refreshMs = 200, string startText = "Test")
         {
             _button = button;
             _status = status;
-            TestButtonStyle.Apply(button);
+            _startText = startText;
+            TestButtonStyle.Apply(button, startText);
             _timer = new Timer { Interval = refreshMs };
-            _timer.Tick += (s, e) => OnTick();
-        }
-
-        private void OnTick()
-        {
-            if (!Running) return;
-            if ((_area != null && !_area.Visible) || (StillValid != null && !StillValid())) { Stop(); return; }
-            Refresh?.Invoke();
+            _timer.Tick += (s, e) =>
+            {
+                if (!Running) return;
+                if (StillValid != null && !StillValid()) { Stop(); return; }
+                Refresh?.Invoke();
+            };
         }
 
         public bool Running { get; private set; }
         public bool Busy => _starting || Running;
+        /// <summary>Stopped while still connecting: the opening step can skip what is left to do.</summary>
+        public bool Cancelled => _cancelled;
 
         /// <summary>Raised a few times a second while running (and once when it starts).</summary>
         public event Action Refresh;
@@ -47,12 +49,13 @@ namespace Phidgets2Prosim
         /// <summary>Checked before each refresh; false stops the test.</summary>
         public Func<bool> StillValid { get; set; }
 
-        /// <summary>Stops the test when <paramref name="area"/> is hidden (another page or editor) or the form closes.</summary>
-        public void StopWhenHidden(Control area, Form form)
+        /// <summary>
+        /// Stops the test when one of <paramref name="areas"/> is hidden or the form closes. Pass the editor and the page around it:
+        /// WinForms does not raise VisibleChanged on a control when only a parent is hidden.
+        /// </summary>
+        public void StopWhenHidden(Form form, params Control[] areas)
         {
-            // The event is raised when the area itself is hidden, but not when a parent is (another page): the timer sees that
-            _area = area;
-            area.VisibleChanged += (s, e) => { if (!area.Visible) Stop(); };
+            foreach (var area in areas) area.VisibleChanged += (s, e) => { if (!area.Visible) Stop(); };
             form.FormClosing += (s, e) => Stop();
         }
 
@@ -75,7 +78,7 @@ namespace Phidgets2Prosim
 
                 _undo = undo;
                 Running = true;
-                TestButtonStyle.SetRunning(_button, true);
+                TestButtonStyle.SetRunning(_button, true, _startText);
                 _timer.Start();
                 Refresh?.Invoke();
             }
@@ -103,7 +106,7 @@ namespace Phidgets2Prosim
             _undo = null;
             RunUndo(undo);
             if (_button.IsDisposed) return;
-            TestButtonStyle.SetRunning(_button, false);
+            TestButtonStyle.SetRunning(_button, false, _startText);
             if (was) SetStatus("Stopped", Theme.Muted);
         }
 

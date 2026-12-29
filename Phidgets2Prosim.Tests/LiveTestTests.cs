@@ -51,13 +51,11 @@ namespace Phidgets2Prosim.Tests
             using (var editor = new Panel())
             {
                 page.Controls.Add(editor);
-                t.StopWhenHidden(editor, form);
+                t.StopWhenHidden(form, editor, page);
                 await t.StartAsync(undo => Task.CompletedTask);
-                R.Call(t, "OnTick");
                 Assert.True(t.Running);
 
                 page.Visible = false;
-                R.Call(t, "OnTick");
                 Assert.False(t.Running);
             }
         }
@@ -92,7 +90,9 @@ namespace Phidgets2Prosim.Tests
             Assert.True(t.Busy);
             Assert.Equal("Connecting…", status.Text);
 
+            Assert.False(t.Cancelled);
             t.Stop();                    // switched to another page
+            Assert.True(t.Cancelled);    // the opening step can see it
             opening.SetResult(true);     // the motor answers afterwards
             await start;
 

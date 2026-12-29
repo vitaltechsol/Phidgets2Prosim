@@ -73,6 +73,7 @@ namespace Phidgets2Prosim
 
 			for (int attempt = 1; attempt <= maxAttempts; attempt++)
 			{
+				if (_opener.Closed) return;   // closed meanwhile (its mapping was saved again or deleted): nothing to send
 				try
 				{
 					bool currentState = digitalInput.State;
@@ -94,12 +95,13 @@ namespace Phidgets2Prosim
 				}
 			}
 
-			if (_opener.Closed) return;   // closed meanwhile (its mapping was saved again): there is nothing to read
+			if (_opener.Closed) return;
 			SendErrorLog($"[Input] Gave up reading state after attach for {ProsimDataRef} - value never became available after {maxAttempts} attempts.");
 		}
 
 		private void StateChange(object sender, Phidget22.Events.DigitalInputStateChangeEventArgs e)
 		{
+			if (_opener.Closed) return;   // being closed: its mapping no longer applies
 			SendInfoLog($"--> [{HubPort}] Ch {Channel}: {e.State} | Ref: {ProsimDataRef} - inputValue: {InputValue} - offInputValue {OffInputValue}");
 			WriteState(e.State);
 			_api.OnState(e.State ? InputValue : OffInputValue);   // not on the first report after (re)attach; after the hold time
@@ -156,37 +158,33 @@ namespace Phidgets2Prosim
 
 		public async void Open()
 		{
-
 			try
 			{
-				if (digitalInput.IsOpen == false)
+				bool attached = await _opener.Open(() =>
 				{
-					bool attached = await _opener.Open(() =>
+					if (HubPort >= 0)
 					{
-						if (HubPort >= 0)
-						{
-							digitalInput.HubPort = HubPort;
-							digitalInput.IsRemote = true;
-							// use -1 for channel when is a IsHubPortDevice
-							digitalInput.IsHubPortDevice = Channel == -1;
-						}
+						digitalInput.HubPort = HubPort;
+						digitalInput.IsRemote = true;
+						// use -1 for channel when is a IsHubPortDevice
+						digitalInput.IsHubPortDevice = Channel == -1;
+					}
 
-						digitalInput.Channel = Channel;
-						// -= first: Open runs again when the hub comes back (ReopenMissing); never subscribe twice
-						digitalInput.StateChange -= StateChange;
-						digitalInput.Attach -= DigitalInput_Attach;
-						digitalInput.Detach -= DigitalInput_Detach;
-						digitalInput.StateChange += StateChange;
-						digitalInput.Attach += DigitalInput_Attach;
-						digitalInput.Detach += DigitalInput_Detach;
-						digitalInput.DeviceSerialNumber = Serial;
-					}, OpenTimeoutMs);
-					if (attached) SendInfoLog($"-> Attached {ProsimDataRef} to  [{HubPort}] Ch:{Channel}");
-				}
-				else
-				{
-					SendErrorLog("Error: --> Channel (ALREADY OPEN)" + Channel + " Input " + ProsimDataRef + " - Value:" + InputValue);
-				}
+					digitalInput.Channel = Channel;
+					// -= first: Open runs again when the hub comes back (ReopenMissing); never subscribe twice
+					digitalInput.StateChange -= StateChange;
+					digitalInput.Attach -= DigitalInput_Attach;
+					digitalInput.Detach -= DigitalInput_Detach;
+					digitalInput.StateChange += StateChange;
+					digitalInput.Attach += DigitalInput_Attach;
+					digitalInput.Detach += DigitalInput_Detach;
+					digitalInput.DeviceSerialNumber = Serial;
+				}, OpenTimeoutMs, stayOpen: true);
+				if (attached) SendInfoLog($"-> Attached {ProsimDataRef} to  [{HubPort}] Ch:{Channel}");
+			}
+			catch (System.TimeoutException)
+			{
+				LogNotDetected($"Input {ProsimDataRef}");
 			}
 			catch (System.Exception ex)
 			{

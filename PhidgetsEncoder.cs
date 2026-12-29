@@ -90,7 +90,7 @@ internal class PhidgetsEncoder : PhidgetDevice
         }
         catch (TimeoutException)
         {
-            SendErrorLog($"Encoder {ProsimDataRef} was not detected on {Serial} [{HubPort}] Ch:{Channel}. It starts working as soon as it is found.");
+            LogNotDetected($"Encoder {ProsimDataRef}");
         }
         catch (Exception ex)
         {
@@ -140,9 +140,28 @@ internal class PhidgetsEncoder : PhidgetDevice
         return (int)(Math.Sign(scaled) * Math.Ceiling(Math.Abs(scaled)));
     }
 
+    /// <summary>Raised with each value about to be sent to <see cref="PhidgetDevice.ProsimDataRef"/> (for tests).</summary>
+    internal event Action<int> ValueSent;
+
+    // A turning encoder reports 20 times a second or more, and every log line is written to disk on the Phidget22 event thread:
+    // at most one line per LogEveryMs, with the total since the line before (what came after the last line is in the next one)
+    internal static int LogEveryMs = 1000;
+    private Stopwatch _sinceLog;     // null: nothing logged yet
+    private long _countsToLog, _stepsToLog;
+
+    private void LogTurn(int counts, int steps)
+    {
+        _countsToLog += counts;
+        _stepsToLog += steps;
+        if (_sinceLog != null && _sinceLog.ElapsedMilliseconds < LogEveryMs) return;
+        SendInfoLog($"Encoder > {ProsimDataRef} turned {_countsToLog}, sent {_stepsToLog} - [{HubPort}] Ch {Channel}");
+        _countsToLog = _stepsToLog = 0;
+        _sinceLog = Stopwatch.StartNew();
+    }
+
     private void Encoder_PositionChange(object sender, Phidget22.Events.EncoderPositionChangeEventArgs e)
     {
-        if (!Enabled) return;
+        if (!Enabled || _opener.Closed) return;
         if (IsPositionReport(e)) return;
         if (!_shouldUpdate()) return;
 
@@ -150,8 +169,9 @@ internal class PhidgetsEncoder : PhidgetDevice
         {
             int value = CarryFractions ? _steps.Next(e.PositionChange, ScaleFactor) : ScaledValue(e.PositionChange, ScaleFactor);
             if (CarryFractions && value == 0) return;   // not a whole step yet
-            SendInfoLog($"Encoder > {ProsimDataRef} to {e.PositionChange} ({value}) - [{HubPort}] Ch {Channel}");
+            ValueSent?.Invoke(value);
             if (_dataRef != null) _dataRef.value = value;
+            LogTurn(e.PositionChange, value);
         }
         catch (Exception ex)
         {

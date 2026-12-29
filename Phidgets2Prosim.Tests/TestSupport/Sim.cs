@@ -15,19 +15,20 @@ namespace Phidgets2Prosim.Tests
 
         static Sim()
         {
-            DisablePhysicalOpens();
+            // The opens wait forever without touching Phidget22; the logic that runs after them (event handlers) is driven
+            // directly by the tests
+            PhidgetDevice.ChannelOpener.HoldOpens = new System.Threading.Tasks.TaskCompletionSource<bool>().Task;
             PhidgetDevice.ChannelOpener.AttachMs = 0;   // nothing ever attaches: do not wait for it before closing
         }
 
-        /// <summary>
-        /// Devices open their channels through PhidgetDevice.ChannelOpener, which passes a private concurrency gate first. Tests
-        /// never have hardware, so swap that gate for one with no permits: the opens wait forever without touching Phidget22,
-        /// and the logic that runs after them (event handlers) is driven directly by the tests.
-        /// </summary>
-        private static void DisablePhysicalOpens()
+        /// <summary>Lets opens reach Phidget22 until disposed, for tests about opening itself (no device ever answers).</summary>
+        public static IDisposable RealOpens() => new Unheld();
+
+        private sealed class Unheld : IDisposable
         {
-            var gate = typeof(PhidgetDevice).GetField("OpenGate", BindingFlags.Static | BindingFlags.NonPublic);
-            gate.SetValue(null, new System.Threading.SemaphoreSlim(0));
+            private readonly System.Threading.Tasks.Task _was = PhidgetDevice.ChannelOpener.HoldOpens;
+            public Unheld() { PhidgetDevice.ChannelOpener.HoldOpens = null; }
+            public void Dispose() { PhidgetDevice.ChannelOpener.HoldOpens = _was; }
         }
 
         private static int _serial = 900000000;

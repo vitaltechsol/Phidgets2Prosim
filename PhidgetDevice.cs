@@ -320,9 +320,6 @@ namespace Phidgets2Prosim
             InfoLog?.Invoke(logMessage);
         }
 
-        // Limits how many opens run at once (tests swap it for one that lets none through: see Sim.DisablePhysicalOpens)
-        private static readonly System.Threading.SemaphoreSlim OpenGate = new System.Threading.SemaphoreSlim(8);
-
         // Channels that were opened but have not attached yet (see TrackAttach / WaitForPendingAttach).
         private static int _pendingAttach;
         public static int PendingAttachCount => System.Threading.Volatile.Read(ref _pendingAttach);
@@ -358,8 +355,15 @@ namespace Phidgets2Prosim
         /// </summary>
         public static void KeepNativeHandle(Phidget22.Phidget channel) => GC.SuppressFinalize(channel);
 
-        /// <summary>How long an input waits for its device: right after startup a remote hub may still be being discovered.</summary>
-        protected const int OpenTimeoutMs = 20000;
+        /// <summary>
+        /// How long an input waits for its device before that is reported (right after startup a remote hub may still be being
+        /// discovered). Its channel stays open, so a slow device still attaches later. Tests shorten it.
+        /// </summary>
+        internal static int OpenTimeoutMs = 20000;
+
+        /// <summary>Logs that no device answered yet for a channel that stays open (see <see cref="ChannelOpener.Open"/>).</summary>
+        protected void LogNotDetected(string what)
+            => SendErrorLog($"{what} was not detected on {Serial} [{HubPort}] Ch:{Channel}. It starts working as soon as it is found.");
 
         /// <summary>
         /// Opens and closes one channel that can be closed at any time (its mapping is saved or deleted, an editor test borrows
@@ -372,16 +376,19 @@ namespace Phidgets2Prosim
             private readonly object _sync = new object();   // held to open or close the channel
             private volatile int _generation;               // bumped by Open and Close: whatever ran before is cancelled
 
-            private readonly bool _limited;
+            /// <summary>For tests, which have no devices: when set, every open waits for it instead of reaching Phidget22.</summary>
+            internal static System.Threading.Tasks.Task HoldOpens;
 
-            /// <summary>True after <see cref="Close"/>, until it is opened again.</summary>
-            public bool Closed { get; private set; }
+            /// <summary>
+            /// True from the start of <see cref="Close"/> until it is opened again. Close may wait for the channel to attach first:
+            /// what it reports then must no longer be sent.
+            /// </summary>
+            public bool Closed => _closed;
+            private volatile bool _closed;
 
-            /// <param name="limited">False: not counted by <see cref="OpenGate"/> (links open one channel at a time).</param>
-            public ChannelOpener(Phidget22.Phidget channel, bool limited = true)
+            public ChannelOpener(Phidget22.Phidget channel)
             {
                 _channel = channel;
-                _limited = limited;
                 KeepNativeHandle(channel);
             }
 
@@ -397,30 +404,24 @@ namespace Phidgets2Prosim
                 lock (_sync)
                 {
                     mine = ++_generation;
-                    Closed = false;
+                    _closed = false;
                     SetOpening(_channel, true);
                 }
                 bool Cancelled() => mine != _generation;
                 try
                 {
-                    if (_limited) await OpenGate.WaitAsync();
-                    try
+                    var hold = HoldOpens;
+                    if (hold != null) await hold;
+                    await System.Threading.Tasks.Task.Run(() =>
                     {
-                        await System.Threading.Tasks.Task.Run(() =>
+                        lock (_sync)
                         {
-                            lock (_sync)
-                            {
-                                if (Cancelled() || _channel.IsOpen) return;
-                                prepare?.Invoke();
-                                _sinceOpen.Restart();
-                                _channel.Open();
-                            }
-                        });
-                    }
-                    finally
-                    {
-                        if (_limited) OpenGate.Release();
-                    }
+                            if (Cancelled() || _channel.IsOpen) return;
+                            prepare?.Invoke();
+                            _sinceOpen.Restart();
+                            _channel.Open();
+                        }
+                    });
 
                     var sw = System.Diagnostics.Stopwatch.StartNew();
                     while (!Cancelled() && !IsAttached(_channel) && sw.ElapsedMilliseconds < maxMs)
@@ -466,7 +467,7 @@ namespace Phidgets2Prosim
                 lock (_sync)
                 {
                     _generation++;
-                    Closed = true;
+                    _closed = true;
                     SetOpening(_channel, false);
                     ForgetGaveUp(_channel);
                     if (!_channel.IsOpen) return;

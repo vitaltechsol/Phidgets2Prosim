@@ -153,6 +153,7 @@ namespace Phidgets2Prosim
         {
             lock (_reloadLock)
             {
+                if (_shutDown) return;
                 LoadInputs(config);
                 LoadMultiInputs(config);
                 LoadVoltageInputs(config);
@@ -174,9 +175,29 @@ namespace Phidgets2Prosim
         // Links do not use ProSim, so they are loaded at startup and released on exit
         public void UnloadLinks()
         {
-            foreach (var l in Links) l.Stop();
-            Links.Clear();
-            EndStatus(DeviceCategories.Links);
+            lock (_reloadLock)   // not while a save is replacing them
+            {
+                foreach (var l in Links) l.Stop();
+                Links.Clear();
+                EndStatus(DeviceCategories.Links);
+            }
+        }
+
+        private volatile bool _shutDown;   // the app is closing: nothing is opened any more
+
+        /// <summary>
+        /// Closes the links, inputs and encoders when the app exits: leaving while one of them is attaching can hang the server on
+        /// the hub until the hub is restarted. Waits for a save that is being applied; one that comes later does nothing.
+        /// </summary>
+        public void ShutDown()
+        {
+            _shutDown = true;
+            lock (_reloadLock)
+            {
+                UnloadLinks();   // first: they switch their outputs off
+                UnloadInputDevices();
+                foreach (var e in RunningEncoders()) e.Close();
+            }
         }
 
         private void UnloadInputs()        { CloseAll(Inputs, d => d.Close());          EndStatus(DeviceCategories.Inputs); }
@@ -188,31 +209,59 @@ namespace Phidgets2Prosim
             for (int i = 0; i < devices.Length; i++) { if (devices[i] != null) close(devices[i]); devices[i] = null; }
         }
 
-        private IEnumerable<PhidgetsEncoder> RunningEncoders()
+        /// <summary>The encoders in use: the mapped ones and the trim wheel's.</summary>
+        public IEnumerable<PhidgetsEncoder> RunningEncoders()
             => Encoders.Concat(new[] { TrimWheel?.Encoder }).Where(e => e != null);
 
+        // ── Lending channels to the editor tests ─────────────────────────────────
+
         /// <summary>
-        /// Closes the running encoders on a channel (the trim wheel's too) so an editor test can open it. Hand the result to
-        /// <see cref="ResumeEncoders"/> when the test is done.
+        /// Closes those of <paramref name="devices"/> that use one of <paramref name="channels"/> (see <see cref="LinkNames.KeyOf(int, int, int)"/>)
+        /// so an editor test can open it: a channel can only be opened once. Hand the result to <see cref="Resume"/> when the
+        /// test is done. Can take seconds (see <see cref="PhidgetDevice.ChannelOpener.Close"/>): not for the UI thread.
         /// </summary>
-        public List<PhidgetsEncoder> ReleaseEncodersOn(int serial, int hubPort, int channel)
+        public List<PhidgetDevice> Lend(IEnumerable<PhidgetDevice> devices, params string[] channels)
         {
+            bool Uses(PhidgetDevice d) => d is PhidgetsLink l
+                ? l.IsRunning && (channels.Contains(l.InputKey) || l.OutputKeys.Any(channels.Contains))
+                : channels.Contains(LinkNames.KeyOf(d.Serial, d.HubPort, d.Channel));
             lock (_reloadLock)
             {
-                var released = RunningEncoders().Where(e => e.Serial == serial && e.HubPort == hubPort && e.Channel == channel).ToList();
-                foreach (var e in released) e.Close();
-                return released;
+                var lent = devices.Where(d => d != null && Uses(d)).ToList();
+                foreach (var d in lent)
+                {
+                    switch (d)
+                    {
+                        case PhidgetsLink l:         l.Disconnect(); break;
+                        case PhidgetsOutput o:       o.Disconnect(); break;
+                        case PhidgetsInput i:        i.Close();      break;
+                        case PhidgetsVoltageInput v: v.Close();      break;
+                        case PhidgetsEncoder e:      e.Close();      break;
+                    }
+                }
+                return lent;
             }
         }
 
-        /// <summary>Re-opens encoders closed by <see cref="ReleaseEncodersOn"/>, except those a reload has replaced meanwhile.</summary>
-        public void ResumeEncoders(IEnumerable<PhidgetsEncoder> released)
+        /// <summary>Opens the devices from <see cref="Lend"/> again, except those a save has replaced meanwhile.</summary>
+        public void Resume(IEnumerable<PhidgetDevice> lent)
         {
             lock (_reloadLock)
             {
-                var running = RunningEncoders().ToList();
-                foreach (var e in released)
-                    if (running.Contains(e)) _ = e.Open();
+                if (_shutDown) return;
+                var running = new HashSet<PhidgetDevice>(Outputs.Concat<PhidgetDevice>(Gates).Concat(AudioOutputs)
+                    .Concat(Inputs).Concat(VoltageInputs).Concat(RunningEncoders()).Concat(Links));
+                foreach (var d in lent.Where(running.Contains))
+                {
+                    switch (d)
+                    {
+                        case PhidgetsLink l:         l.Reconnect();  break;
+                        case PhidgetsOutput o:       o.Reconnect();  break;
+                        case PhidgetsInput i:        i.Open();       break;
+                        case PhidgetsVoltageInput v: v.Reconnect();  break;
+                        case PhidgetsEncoder e:      _ = e.Open();   break;
+                    }
+                }
             }
         }
 
@@ -229,6 +278,7 @@ namespace Phidgets2Prosim
         {
             lock (_reloadLock)
             {
+                if (_shutDown) return false;
                 // Links own the entries they name, so a change to a link, or to an entry a link may name, reloads the links
                 switch (category)
                 {
@@ -707,6 +757,7 @@ namespace Phidgets2Prosim
         /// </summary>
         public int StartMotors()
         {
+            if (_shutDown) return 0;
             Func<System.Threading.Tasks.Task>[] queued;
             lock (_motorOpens)
             {
@@ -756,6 +807,7 @@ namespace Phidgets2Prosim
             int n = 0;
             lock (_reloadLock)   // not while a category is being reloaded / unloaded
             {
+                if (_shutDown) return 0;
                 foreach (var d in devices)
                 {
                     try { if (d != null && d.ReopenMissing(isBack)) n++; }

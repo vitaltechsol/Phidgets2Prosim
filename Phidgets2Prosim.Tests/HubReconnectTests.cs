@@ -177,11 +177,14 @@ namespace Phidgets2Prosim.Tests
             public bool Needs => NeedsReopen(Ch);
             public void ClosedOnPurpose() => ForgetGaveUp();
 
-            // Not limited: really opens in Phidget22 (tests let nothing through the gate). The serial matches no device.
+            // Really opens in Phidget22 (other tests hold their opens). The serial matches no device.
             public readonly ChannelOpener Opener;
-            public Probe() { Opener = new ChannelOpener(Ch, limited: false); }
+            public Probe() { Opener = new ChannelOpener(Ch); }
             public System.Threading.Tasks.Task<bool> Open(int maxMs, bool stayOpen = false)
-                => Opener.Open(() => { Ch.DeviceSerialNumber = Sim.NextSerial(); Ch.Channel = 0; }, maxMs, stayOpen);
+            {
+                using (Sim.RealOpens())   // (looked at when the open starts)
+                    return Opener.Open(() => { Ch.DeviceSerialNumber = Sim.NextSerial(); Ch.Channel = 0; }, maxMs, stayOpen);
+            }
         }
 
         // ── Opening and closing (closing during a blocking Open(timeout) crashed the whole process) ──────────
@@ -248,6 +251,46 @@ namespace Phidgets2Prosim.Tests
             Assert.False(PhidgetDevice.IsOpening(p));
             p.Opener.Close();
             Assert.False(p.Needs);
+        }
+
+        [Theory]
+        [Trait("Category", "Regression")]
+        [InlineData("input")]
+        [InlineData("multi")]
+        [InlineData("voltage")]
+        [InlineData("range")]
+        public void An_input_whose_device_is_slow_stays_open_and_attaches_later(string kind)
+        {
+            // It used to be closed after 20 s and stayed dead while its hub was there all along
+            int was = PhidgetDevice.OpenTimeoutMs, serial = Sim.NextSerial();
+            PhidgetDevice.OpenTimeoutMs = 300;
+            PhidgetDevice d;
+            try
+            {
+                using (Sim.RealOpens())
+                    d = Sim.Detached<PhidgetDevice>(() =>
+                    {
+                        if (kind == "input") return new PhidgetsInput(serial, -1, 0, Sim.Connection, "test");
+                        if (kind == "multi") return new PhidgetsMultiInput(serial, -1, new[] { 0, 1 }, Sim.Connection, "test", new Dictionary<string, int>());
+                        return new PhidgetsVoltageInput(serial, -1, 0, Sim.Connection, "test", "", new[] { 0.0, 1.0 }, new[] { 0.0, 1.0 },
+                            useRange: kind == "range");
+                    });
+            }
+            finally { PhidgetDevice.OpenTimeoutMs = was; }
+            var log = new LogCapture(d);
+
+            Assert.True(System.Threading.SpinWait.SpinUntil(() => log.Any("was not detected"), 5000), log.ToString());
+            Assert.True(System.Threading.SpinWait.SpinUntil(() => !PhidgetDevice.IsOpening(d), 2000));   // the dashboard shows it as missing
+            Assert.True(PhidgetDevice.IsInUse(d));                          // still open: a save leaves it alone
+            Assert.False(d.ReopenMissing((s, p) => true));                  // Phidget22 attaches it by itself
+
+            Sim.Detached(() =>
+            {
+                if (d is PhidgetsInput i) i.Close();
+                else if (d is PhidgetsMultiInput m) m.Close();
+                else ((PhidgetsVoltageInput)d).Close();
+            });
+            Assert.False(PhidgetDevice.IsInUse(d));
         }
 
         [Fact]

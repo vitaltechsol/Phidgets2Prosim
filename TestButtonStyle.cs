@@ -8,15 +8,15 @@ namespace Phidgets2Prosim
     {
         public static readonly Size ButtonSize = new Size(100, 28);
 
-        public static void Apply(ModernButton b)
+        public static void Apply(ModernButton b, string startText = "Test")
         {
             b.Size = ButtonSize;
-            SetRunning(b, false);
+            SetRunning(b, false, startText);
         }
 
-        public static void SetRunning(ModernButton b, bool running)
+        public static void SetRunning(ModernButton b, bool running, string startText = "Test")
         {
-            b.Text = running ? "■  Stop" : "▶  Test";
+            b.Text = running ? "■  Stop" : "▶  " + startText;
             b.Kind = running ? ButtonKind.DangerSolid : ButtonKind.Success;
         }
     }

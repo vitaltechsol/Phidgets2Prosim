@@ -612,7 +612,7 @@ namespace Phidgets2Prosim
         {
             // Encoders (speed) and Buttons (name) extras
             this.gridSimple = new FormGrid(_tips);
-            this.sldEncoderSpeed = new SettingSlider(0.05, 10, 0.001, 1, hardMin: 0.001, hardMax: 100000, logarithmic: true, boxIncrement: 0.1);   // saved as ScaleFactor
+            this.sldEncoderSpeed = new SettingSlider(0.05, 10, 0.0001, 1, hardMin: 0.0001, hardMax: 100000, logarithmic: true, boxIncrement: 0.1);   // saved as ScaleFactor
             this.sldEncoderRate = new SettingSlider(1, 20, 1, PhidgetsEncoder.DefaultUpdateRate, hardMin: 1, hardMax: 100);
             this.chkEncoderReversed = new CheckBox { Text = "Reverse direction" };
             this.txtButtonName = new ModernTextBox();

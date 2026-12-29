@@ -141,8 +141,8 @@ namespace Phidgets2Prosim
         /// </summary>
         public Task OpenAsync()
         {
-            // The encoder retries on its own (up to 4 attempts) and reports its own errors; only the motor open is awaited,
-            // so waiting for the motors never depends on how long an encoder keeps retrying.
+            // The encoder reports its own errors, and stays open to attach by itself when it is found later. Only the motor open
+            // is awaited, so waiting for the motors never depends on the encoder.
             _ = Encoder?.Open();
             return dcm.InitializeAsync();
         }

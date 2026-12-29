@@ -963,7 +963,7 @@ PhidgetsEncoderInstances:
             Reload("Encoders", Cfg(OneEncoder), inputsLoaded: true);
             Assert.Same(first, _s.Encoders[0]);
 
-            Sim.Detached(() => _s.ReleaseEncodersOn(2101, 0, 0));
+            Sim.Detached(() => _s.Lend(_s.RunningEncoders(), "2101:0:0"));
             Reload("Encoders", Cfg(OneEncoder), inputsLoaded: true);
             Assert.NotSame(first, _s.Encoders[0]);
             Assert.True(PhidgetDevice.IsInUse(_s.Encoders[0]));
@@ -973,10 +973,111 @@ PhidgetsEncoderInstances:
         public void An_encoder_test_releases_only_the_encoder_on_its_channel()
         {
             LoadOut(Cfg(OneEncoder));
-            Assert.Empty(Sim.Detached(() => _s.ReleaseEncodersOn(2101, 1, 0)));
-            var released = Sim.Detached(() => _s.ReleaseEncodersOn(2101, 0, 0));
-            Assert.Same(_s.Encoders[0], Assert.Single(released));
-            Sim.Detached(() => _s.ResumeEncoders(released));
+            Assert.Empty(Sim.Detached(() => _s.Lend(_s.RunningEncoders(), "2101:1:0")));
+            var lent = Sim.Detached(() => _s.Lend(_s.RunningEncoders(), "2101:0:0"));
+            Assert.Same(_s.Encoders[0], Assert.Single(lent));
+            Assert.False(PhidgetDevice.IsInUse(_s.Encoders[0]));
+            Sim.Detached(() => _s.Resume(lent));
+            Assert.True(PhidgetDevice.IsInUse(_s.Encoders[0]));
+        }
+
+        [Fact]
+        [Trait("Category", "Regression")]
+        public void The_trim_wheels_encoder_comes_back_after_a_save_during_its_test()
+        {
+            // A save re-creates the mapped encoders only: the wheel's has to be resumed after it
+            var cfg = Cfg(OneEncoder + @"
+CustomTrimWheelInstance:
+  Serial: 2102
+  HubPort: 1
+  Channel: 0
+  Encoder:
+    Serial: 2102
+    HubPort: 2
+    Channel: 0
+    ScaleFactor: 1
+");
+            LoadOut(cfg);
+            var wheel = _s.TrimWheel.Encoder;
+            Assert.NotNull(wheel);
+            var lent = Sim.Detached(() => _s.Lend(_s.RunningEncoders(), "2102:2:0"));
+            Assert.Same(wheel, Assert.Single(lent));
+
+            Reload("Encoders", cfg, inputsLoaded: true);
+            Assert.False(PhidgetDevice.IsInUse(wheel));
+            Sim.Detached(() => _s.Resume(lent));
+            Assert.True(PhidgetDevice.IsInUse(wheel));
+        }
+
+        [Fact]
+        [Trait("Category", "Regression")]
+        public void A_device_a_save_replaced_during_a_test_is_not_opened_again()
+        {
+            LoadIn(Cfg(OneInput));
+            var old = _s.Inputs[0];
+            var lent = Sim.Detached(() => _s.Lend(_s.Inputs, LinkNames.KeyOf(old.Serial, old.HubPort, old.Channel)));
+            Assert.Same(old, Assert.Single(lent));
+            Reload("Inputs", Cfg(OneInput.Replace("S_ONE", "S_TWO")), inputsLoaded: true);
+
+            Sim.Detached(() => _s.Resume(lent));
+            Assert.False(PhidgetDevice.IsInUse(old));       // it would compete with the new one for the channel
+            Assert.True(PhidgetDevice.IsInUse(_s.Inputs[0]));
+        }
+
+        [Fact]
+        public void A_link_lends_its_channels_and_starts_again()
+        {
+            LoadOut(Cfg(LinkedPair));
+            var link = _s.Links.Single();
+            Assert.Empty(Sim.Detached(() => _s.Lend(_s.Links, "2004:0:9")));
+            var lent = Sim.Detached(() => _s.Lend(_s.Links, "2004:0:2"));     // its output
+            Assert.Same(link, Assert.Single(lent));
+            Assert.False(link.IsRunning);
+            Sim.Detached(() => _s.Resume(lent));
+            Assert.True(link.IsRunning);
+        }
+
+        [Fact]
+        [Trait("Category", "Regression")]
+        public void ShutDown_closes_links_inputs_and_encoders_and_nothing_opens_afterwards()
+        {
+            var cfg = Cfg(OneEncoder + LinkedPair);
+            LoadOut(cfg);
+            LoadIn(Cfg(OneInput));
+            var link = _s.Links.Single();
+            var encoder = _s.Encoders[0];
+            Assert.NotNull(_s.Inputs[0]);
+
+            Sim.Detached(() => _s.ShutDown());
+            Assert.False(link.IsRunning);
+            Assert.False(PhidgetDevice.IsInUse(encoder));
+            Assert.All(_s.Inputs, i => Assert.Null(i));
+
+            Reload("Links", cfg, inputsLoaded: true);       // a save that was still waiting
+            LoadIn(Cfg(OneInput));
+            Sim.Detached(() => _s.Resume(new PhidgetDevice[] { encoder }));
+            Assert.Empty(_s.Links);
+            Assert.All(_s.Inputs, i => Assert.Null(i));
+            Assert.False(PhidgetDevice.IsInUse(encoder));
+        }
+
+        [Fact]
+        [Trait("Category", "Regression")]
+        public void ShutDown_waits_for_a_save_that_is_being_applied()
+        {
+            // UnloadLinks went through the list of links while the save was changing it
+            LoadOut(Cfg(LinkedPair));
+            var held = new System.Threading.ManualResetEventSlim();
+            var release = new System.Threading.ManualResetEventSlim();
+            var gate = R.Get<object>(_s, "_reloadLock");
+            var save = System.Threading.Tasks.Task.Run(() => { lock (gate) { held.Set(); release.Wait(5000); } });
+            Assert.True(held.Wait(5000));
+            var shutDown = System.Threading.Tasks.Task.Run(() => _s.ShutDown());
+            Assert.False(shutDown.Wait(200));
+            Assert.Single(_s.Links);
+            release.Set();
+            Assert.True(shutDown.Wait(5000));
+            Assert.Empty(_s.Links);
         }
 
         [Fact]

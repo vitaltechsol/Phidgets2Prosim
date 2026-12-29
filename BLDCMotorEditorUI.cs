@@ -88,7 +88,7 @@ namespace Phidgets2Prosim
                 "Acceleration, offset, direction and tuning apply live. It also stops when you switch motor or page.");
             _bldcTest = new LiveTest(btnBldcTest, lblBldcTestStatus);
             _bldcTest.Refresh += ShowBldcTestState;
-            _bldcTest.StopWhenHidden(grid, this);
+            _bldcTest.StopWhenHidden(this, grid, pnlPageDevices);
 
             sldBldcTestTarget.ValueChanged += (s, e) =>
             {

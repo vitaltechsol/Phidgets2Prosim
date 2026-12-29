@@ -38,6 +38,69 @@ namespace Phidgets2Prosim.Tests
             finally { m.Dispose(); }
         }
 
+        // A sensor whose device never answers, so that closing it takes `attachMs`
+        private static PhidgetsVoltageInput DeadSensor()
+        {
+            using (Sim.RealOpens())
+            {
+                var s = Sim.Detached(() => new PhidgetsVoltageInput(Sim.NextSerial(), -1, 0, Sim.Connection, "", "",
+                    new[] { 0.0, 1.0 }, new[] { 0.0, 17.0 }, InterpolationMode.Linear));
+                Assert.True(System.Threading.SpinWait.SpinUntil(() => ((Phidget22.Phidget)s.GetChannels().Single()).IsOpen, 3000));
+                return s;
+            }
+        }
+
+        [Fact]
+        [Trait("Category", "Regression")]
+        public async Task The_motor_stops_before_its_sensor_is_closed()
+        {
+            // The loop kept driving the motor while Dispose waited for the sensor to close
+            int was = PhidgetDevice.ChannelOpener.AttachMs;
+            var m = new RecordingMotor(new MotorTuningOptions { TickMs = 5, Kp = 2.0 }) { VoltageInput = DeadSensor() };
+            PhidgetDevice.ChannelOpener.AttachMs = 6000;
+            try
+            {
+                await m.InitializeAsync();
+                R.Call(m.VoltageInput, "UpdateValue", 0.0);
+                await m.OnTargetMoving(17);
+                Assert.True(m.WaitFor(c => c.Any(v => v > 0)), "never moved");
+
+                var closing = Task.Run(() => m.Dispose());
+                Assert.True(m.WaitFor(c => c.Last() == 0, 1000), "still driving: " + m.Last);
+                Assert.False(closing.IsCompleted);           // the sensor is still being closed
+                PhidgetDevice.ChannelOpener.AttachMs = 0;
+                Assert.Same(closing, await Task.WhenAny(closing, Task.Delay(8000)));
+            }
+            finally { PhidgetDevice.ChannelOpener.AttachMs = was; }
+        }
+
+        [Fact]
+        [Trait("Category", "Regression")]
+        public void Stopping_the_test_does_not_wait_for_a_sensor_that_does_not_answer()
+        {
+            int was = PhidgetDevice.ChannelOpener.AttachMs;
+            var sensor = DeadSensor();
+            VoltageCurveUITests.WithForm(form =>
+            {
+                PhidgetDevice.ChannelOpener.AttachMs = 6000;
+                try
+                {
+                    var motor = new PhidgetsDCMotor(Sim.NextSerial(), 0, Sim.Connection) { VoltageInput = sensor };
+                    var order = new System.Collections.Generic.List<string>();
+                    var sw = System.Diagnostics.Stopwatch.StartNew();
+                    R.Call(form, "EndDcPositionTest", motor, sensor);
+                    R.Call(form, "QueueDcCleanup", new Action(() => order.Add(PhidgetDevice.IsInUse(sensor) ? "too early" : "sensor closed")));
+                    Assert.InRange(sw.ElapsedMilliseconds, 0, 1000);
+                    Assert.True(PhidgetDevice.IsInUse(sensor));
+
+                    PhidgetDevice.ChannelOpener.AttachMs = 0;
+                    Assert.True(R.Get<Task>(form, "_dcTestCleanup").Wait(8000));
+                    Assert.Equal(new[] { "sensor closed" }, order);   // only then the running motor gets its channels back
+                }
+                finally { PhidgetDevice.ChannelOpener.AttachMs = was; }
+            });
+        }
+
         [Fact]
         public async Task A_first_reading_equal_to_the_start_value_still_counts()
         {

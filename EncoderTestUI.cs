@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.Threading.Tasks;
 using System.Windows.Forms;
 using Phidget22;
@@ -32,7 +33,7 @@ namespace Phidgets2Prosim
                 "Reads the encoder live and shows the steps your turns would send with the settings above, which you can change while it runs. Nothing is sent to ProSim. Stops when you switch mapping or page.");
             _encoderTest = new LiveTest(btnEncoderTest, lblEncoderTestStatus);
             _encoderTest.Refresh += ShowEncoderTestState;
-            _encoderTest.StopWhenHidden(pnlAdvancedProperties_Simple, this);
+            _encoderTest.StopWhenHidden(this, pnlAdvancedProperties_Simple, pnlPageDevices);
             // Live: every setting above goes to the running test straight away
             EventHandler speedChanged = (s, e) => { RestartEncoderTestCount(); if (_encoderTest.Running) ShowEncoderTestState(); };
             sldEncoderSpeed.ValueChanged += speedChanged;
@@ -47,15 +48,17 @@ namespace Phidgets2Prosim
             btnEncoderTest.Click += async (s, e) => { if (_encoderTest.Running) _encoderTest.Stop(); else await StartEncoderTest(); };
         }
 
-        private bool _encoderTestReloading;
+        private List<PhidgetDevice> _encoderTestLent;   // the running encoders the test closed
 
-        // The encoders are about to be re-created from the config: stop the test without re-opening the encoder it borrowed
-        // (closing that one again while it is still opening would hold up the new one for several seconds)
-        private void StopEncoderTestForReload()
+        // The encoders are about to be re-created from the config: stops the test without re-opening the encoders it borrowed
+        // (closing one again while it is still opening would hold up the new one for several seconds). Returns them, to be
+        // resumed after the reload: it does not re-create the trim wheel's.
+        private List<PhidgetDevice> StopEncoderTestForReload()
         {
-            _encoderTestReloading = true;
-            try { _encoderTest.Stop(); }
-            finally { _encoderTestReloading = false; }
+            List<PhidgetDevice> lent = null;
+            if (_encoderTest.Running) { lent = _encoderTestLent; _encoderTestLent = null; }
+            _encoderTest.Stop();
+            return lent;
         }
 
         // Counts the steps from here, at the speed now on screen
@@ -94,8 +97,8 @@ namespace Phidgets2Prosim
             await _encoderTest.StartAsync(async undo =>
             {
                 // A channel can only be opened once: the running encoder on it (if any) lends it until the test stops
-                var released = await Task.Run(() => _devices.ReleaseEncodersOn(serial, port, channel));
-                undo(() => { if (!_encoderTestReloading) Task.Run(() => _devices.ResumeEncoders(released)); });
+                _encoderTestLent = await Task.Run(() => _devices.Lend(_devices.RunningEncoders(), LinkNames.KeyOf(serial, port, channel)));
+                undo(() => { var lent = _encoderTestLent; _encoderTestLent = null; GiveBack(lent); });
 
                 var enc = new Encoder { DeviceSerialNumber = serial, Channel = channel };
                 PhidgetsEncoder.KeepNativeHandle(enc);
@@ -148,7 +151,7 @@ namespace Phidgets2Prosim
         internal static string EncoderTestText(long position, int lastTurn, long sent, double speed, double rate)
         {
             if (lastTurn == 0) return $"Connected: turn the encoder · {rate:0.#} updates/s";
-            return $"Position {position} · last turn {lastTurn:+0;-0} · at speed {speed:0.###} would have sent {sent:+0;-0;0} · {rate:0.#} updates/s";
+            return $"Position {position} · last turn {lastTurn:+0;-0} · at speed {speed:0.####} would have sent {sent:+0;-0;0} · {rate:0.#} updates/s";
         }
     }
 }

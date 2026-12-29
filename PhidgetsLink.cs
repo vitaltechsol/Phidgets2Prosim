@@ -319,7 +319,7 @@ namespace Phidgets2Prosim
                     if (start != _starts) return false;
                     _digital = input as DigitalInput; _volts = input as VoltageInput; _ratio = input as VoltageRatioInput;
                     _api = api;
-                    opener = _inputOpener = new ChannelOpener(input, limited: false);
+                    opener = _inputOpener = new ChannelOpener(input);
                 }
                 if (!await opener.Open(null, 5000)) return false;   // stopped meanwhile
                 TryInitial(() => Update(ReadInput()));
@@ -369,7 +369,7 @@ namespace Phidgets2Prosim
                 o.LastOut = double.NaN;
                 o.Vout = ch as VoltageOutput;
                 o.Pwm = ch as DigitalOutput;
-                opener = o.Opener = new ChannelOpener(ch, limited: false);
+                opener = o.Opener = new ChannelOpener(ch);
             }
             try
             {

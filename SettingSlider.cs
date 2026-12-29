@@ -87,6 +87,14 @@ namespace Phidgets2Prosim
         /// <summary>The value, or null when it is the default (so a saved config only lists what was changed).</summary>
         public double? ValueIfChanged => IsDefault ? (double?)null : _value;
 
+        /// <summary>
+        /// The value, or <paramref name="saved"/> itself while the slider still shows it: a config value with more digits than the
+        /// box has (or beyond the limits) is not changed by saving something else.
+        /// </summary>
+        public double ValueOr(double saved) => Shown(saved) == _value ? saved : _value;
+
+        private double Shown(double v) => Math.Round(Math.Max(_hardMin, Math.Min(_hardMax, v)), _box.DecimalPlaces);
+
         /// <summary>The span of the slider itself.</summary>
         public void SetRange(double min, double max)
         {
@@ -121,7 +129,7 @@ namespace Phidgets2Prosim
         private void Set(double v, bool raise)
         {
             if (double.IsNaN(v)) return;
-            v = Math.Round(Math.Max(_hardMin, Math.Min(_hardMax, v)), _box.DecimalPlaces);
+            v = Shown(v);
             bool changed = v != _value;
             _value = v;
             _sync = true;

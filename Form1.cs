@@ -23,7 +23,7 @@
         private Custom_ParkingBrake customParkingBrake => _devices?.ParkingBrake;
 
         // ── UI state ──────────────────────────────────────────────────────────────
-        private bool   _configsInsLoaded      = false;
+        private volatile bool _configsInsLoaded = false;   // changed in QueueDeviceWork only
         private string _activeDeviceCategory  = "Outputs";
         private readonly HubWorkflowService _hubWorkflow = new HubWorkflowService();
         private List<DiscoveredHubInfo> _discoveredHubs = new List<DiscoveredHubInfo>();
@@ -154,14 +154,6 @@
             });
         }
 
-        // Runs `stop` when an editor of the I/O Mappings page is hidden: another mapping or category is opened, or another page.
-        // (WinForms does not raise VisibleChanged on a control when only a parent is hidden, so the page is watched too.)
-        private void WhenEditorHidden(Control editor, Action stop)
-        {
-            editor.VisibleChanged += (s, e) => { if (!editor.Visible) stop(); };
-            pnlPageDevices.VisibleChanged += (s, e) => { if (!pnlPageDevices.Visible) stop(); };
-        }
-
         private void ShowPage(Panel page, ModernButton navBtn)
         {
             // Hide all pages
@@ -222,10 +214,12 @@
 
         private void DisconnectProsim()
         {
-            _devices.UnloadInputDevices();
-            _configsInsLoaded = false;
+            QueueDeviceWork("unloading inputs", () =>
+            {
+                UnloadInputs();
+                DisplayInfoLog("ProSim input devices unloaded (disconnect requested).");
+            });
             _prosim.Disconnect();
-            DisplayInfoLog("ProSim input devices unloaded (disconnect requested).");
             UpdateStatusLabel();   // logs "ProSim DISCONNECTED" and switches the button to Connect
         }
 
@@ -241,19 +235,45 @@
                 }
                 catch (Exception ex) { DisplayErrorLog("Could not load ProSim DataRef list: " + ex.Message); }
             });
-            Task.Run(async () =>
+            BeginInvoke(new MethodInvoker(() =>
             {
-                try
-                {
-                    var cfg = _config.Load();
-                    StopMultiTestForConfig(); // the saved config takes priority over a running Multi-Input test
-                    _devices.LoadInputDevices(cfg);
-                    _configsInsLoaded = true;
-                    BeginInvoke(new Action(RefreshStatusBoard));
-                }
-                catch (Exception ex) { DisplayErrorLog("Error loading inputs: " + ex.Message); }
-                await StartMotorsWhenDevicesSettle();
-            });
+                StopInputTests();   // the saved config takes priority over a running test
+                QueueDeviceWork("loading inputs", LoadInputs)
+                    .ContinueWith(_ => StartMotorsWhenDevicesSettle(), TaskScheduler.Default);
+            }));
+        }
+
+        // ── Device work ───────────────────────────────────────────────────────────
+        // Opening and closing devices can take seconds: it runs off the UI thread, one piece after the other, in the order it was
+        // asked for (so the last save wins, and a disconnect is never overtaken by a load). Call it on the UI thread.
+        private Task _deviceWork = Task.CompletedTask;
+        private volatile bool _closing;   // the app is closing: nothing is opened any more, only ShutDown runs
+
+        private Task QueueDeviceWork(string what, Action work)
+        {
+            return _deviceWork = _deviceWork.ContinueWith(_ =>
+            {
+                if (_closing) return;
+                try { work(); }
+                catch (Exception ex) { DisplayErrorLog("Error " + what + ": " + ex.Message); }
+            }, TaskScheduler.Default);
+        }
+
+        // Opens the inputs of the saved config, unless they are open or ProSim is not connected (any more). In QueueDeviceWork only.
+        private void LoadInputs()
+        {
+            if (_configsInsLoaded || !_prosim.IsConnected) return;
+            _devices.LoadInputDevices(_config.Load());
+            _configsInsLoaded = true;
+            if (!IsDisposed) BeginInvoke(new Action(RefreshStatusBoard));
+        }
+
+        // In QueueDeviceWork only
+        private void UnloadInputs()
+        {
+            if (!_configsInsLoaded) return;
+            _devices.UnloadInputDevices();
+            _configsInsLoaded = false;
         }
 
         // Motors open last: one that does not answer holds up the Phidget library for ~10 s per attempt, and every other
@@ -286,12 +306,7 @@
         private void OnProSimDisconnected()
         {
             BeginInvoke(new MethodInvoker(UpdateStatusLabel));
-            if (_configsInsLoaded)
-                BeginInvoke(new MethodInvoker(() =>
-                {
-                    _devices.UnloadInputDevices();
-                    _configsInsLoaded = false;
-                }));
+            BeginInvoke(new MethodInvoker(() => QueueDeviceWork("unloading inputs", UnloadInputs)));
         }
 
         private void OnSimPauseChanged(bool paused)
@@ -516,16 +531,28 @@
             return total;
         }
 
+        // Before the FormClosing handlers: they stop the running test, which must not re-open what it borrowed
+        protected override void OnFormClosing(FormClosingEventArgs e)
+        {
+            _closing = true;
+            base.OnFormClosing(e);
+            if (e.Cancel) _closing = false;
+        }
+
         private void Form1_Closed(object sender, EventArgs e)
         {
             _statusTimer.Stop();
             _statusTimer.Dispose();
             _hubMonitor.Dispose();
             _badge?.Dispose();
-            // Links first: they switch their outputs off. Let the channels close properly (a few seconds, more when they are still
-            // attaching): leaving in the middle of that can hang the server on the hub until the hub is restarted.
+            // Let the channels close properly (a few seconds, more when they are still attaching)
             Hide();
-            Task.Run(() => { _devices.UnloadLinks(); _devices.UnloadInputDevices(); }).Wait(20000);
+            try
+            {
+                // (after a DC motor test has closed its sensor: closing channels in parallel is harder on the hubs)
+                if (!_dcTestCleanup.ContinueWith(_ => _devices.ShutDown(), TaskScheduler.Default).Wait(20000)) DisplayErrorLog("Closing: some devices did not close in time.");
+            }
+            catch (AggregateException ex) { DisplayErrorLog("Error closing the devices: " + ex.GetBaseException().Message); }
             _log.Dispose();
             Debug.WriteLine("closed");
         }
@@ -1454,8 +1481,6 @@
             return false;
         }
 
-        // Changes are applied one after the other, in the order they were saved: the last save wins
-        private Task _applying = Task.CompletedTask;
         // The latest change per category: an older one still waiting is skipped, since the newer config has it too
         private readonly System.Collections.Concurrent.ConcurrentDictionary<string, int> _latestApply = new System.Collections.Concurrent.ConcurrentDictionary<string, int>();
 
@@ -1468,30 +1493,20 @@
                 DisplayInfoLog("Buttons applied.");
                 return;
             }
-            var cfg = _config.Load();
-            if (cfg == null) return;
-            if (category == "Encoders") StopEncoderTestForReload();   // the saved mapping needs the channel
-            // a running Multi-Input test yields to the config; if it had released the input devices, load them all fresh
-            bool testHadReleasedInputs = StopMultiTestForConfig();
-            bool inputsLoaded = _configsInsLoaded;
+            // A running test yields to the saved mapping, which needs its channel (the input tests give back all the inputs)
+            var lentEncoders = category == "Encoders" ? StopEncoderTestForReload() : null;
+            StopInputTests();
             int apply = _latestApply.AddOrUpdate(category, 1, (k, n) => n + 1);
-            _applying = _applying.ContinueWith(_ =>
+            QueueDeviceWork("applying " + category, () =>
             {
-                try
-                {
-                    if (_latestApply[category] != apply && !testHadReleasedInputs) return;
-                    if (testHadReleasedInputs && _prosim.IsConnected)
-                    {
-                        _devices.LoadInputDevices(cfg);
-                        _configsInsLoaded = true;
-                        inputsLoaded = false; // already loaded fresh above
-                    }
-                    bool applied = _devices.ReloadCategory(category, cfg, inputsLoaded);
-                    DisplayInfoLog(applied ? category + " applied." : category + " saved. Restart the app to apply it.");
-                    if (applied && !IsDisposed) BeginInvoke(new Action(RefreshStatusBoard));
-                }
-                catch (Exception ex) { DisplayErrorLog("Error applying " + category + ": " + ex.Message); }
-            }, TaskScheduler.Default);
+                if (_latestApply[category] != apply) return;
+                var cfg = _config.Load();
+                if (cfg == null) return;
+                bool applied = _devices.ReloadCategory(category, cfg, _configsInsLoaded);
+                DisplayInfoLog(applied ? category + " applied." : category + " saved. Restart the app to apply it.");
+                if (applied && !IsDisposed) BeginInvoke(new Action(RefreshStatusBoard));
+            });
+            GiveBack(lentEncoders);
         }
 
         // Returns the entry being edited (index into the config list) or appends a new one. Editing in place keeps
@@ -1547,7 +1562,7 @@
                         var enc = EditTarget(cfg.PhidgetsEncoderInstances, idx, out at, out isNew);
                         enc.Serial = serial; enc.HubPort = hubPort; enc.Channel = channel;
                         enc.ProsimDataRef = ProsimRefCatalog.WithoutPrefix(prosimRef, ProsimRefCatalog.Encoders);   // the prefix is added when it is loaded
-                        enc.ScaleFactor = sldEncoderSpeed.Value;
+                        enc.ScaleFactor = sldEncoderSpeed.ValueOr(Math.Abs(PhidgetsEncoder.SpeedOf(enc)));
                         enc.Reversed = chkEncoderReversed.Checked;
                         enc.UpdateRate = sldEncoderRate.ValueIfChanged;
                         break;

@@ -49,6 +49,20 @@ namespace Phidgets2Prosim.Tests
         }
 
         [Fact]
+        [Trait("Category", "Regression")]
+        public void An_input_that_is_being_closed_sends_nothing_any_more()
+        {
+            // Closing waits for a channel that is still attaching: what it reports then belongs to the replaced mapping
+            string v = Sim.UniqueVar();
+            Make("test", on: 5, off: 6, variable: v);
+            Toggle(true);
+            Assert.Equal(5, VariableManager.Get(v));
+            Sim.Detached(() => _input.Close());
+            Toggle(false);
+            Assert.Equal(5, VariableManager.Get(v));
+        }
+
+        [Fact]
         public void A_state_change_is_logged_with_the_value_that_will_be_sent()
         {
             Make(on: 2, off: 1);

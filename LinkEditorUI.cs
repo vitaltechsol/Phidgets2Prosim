@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Drawing;
 using System.Linq;
+using System.Threading.Tasks;
 using System.Windows.Forms;
 
 namespace Phidgets2Prosim
@@ -31,10 +32,7 @@ namespace Phidgets2Prosim
         private List<LinkChoice> _linkOutputChoices = new List<LinkChoice>();   // every named output, with who uses it
         private bool _fillingLinkOutputs;
 
-        private ModernButton btnLinkTest;
-        private Label lblLinkTestStatus;
-        private PhidgetsLink _linkTest;
-        private bool _linkTestStarting;
+        private LiveTest _linkTest;
 
         // One entry in the Input dropdown / Outputs list
         private sealed class LinkChoice
@@ -91,14 +89,14 @@ namespace Phidgets2Prosim
 
             // ── Test ──
             DcSection(grid, "Test (not saved)", "Run this link live with the picked input and outputs");
-            btnLinkTest = new ModernButton(); TestButtonStyle.Apply(btnLinkTest);
-            lblLinkTestStatus = new Label { Text = "Stopped", ForeColor = Theme.Muted, Font = Theme.Small, UseMnemonic = false };
+            var btnLinkTest = new ModernButton();
+            var lblLinkTestStatus = new Label { Text = "Stopped", ForeColor = Theme.Muted, Font = Theme.Small, UseMnemonic = false };
             grid.AddTestRow(btnLinkTest, lblLinkTestStatus, "Turn the potentiometer (or flip the switch) and watch the outputs follow. Stops when you switch item or page.");
 
             cboLinkInput.SelectedIndexChanged += (s, e) => UpdateLinkInfo();
-            btnLinkTest.Click += async (s, e) => { if (_linkTest == null) await StartLinkTest(); else StopLinkTest(); };
-            WhenEditorHidden(grid, StopLinkTest);
-            FormClosing += (s, e) => StopLinkTest();
+            _linkTest = new LiveTest(btnLinkTest, lblLinkTestStatus);
+            _linkTest.StopWhenHidden(this, grid, pnlPageDevices);
+            btnLinkTest.Click += async (s, e) => { if (_linkTest.Running) _linkTest.Stop(); else await StartLinkTest(); };
 
             host.Controls.Add(grid);
             grid.Visible = false;
@@ -319,7 +317,7 @@ namespace Phidgets2Prosim
         private void ResetLinkEditor()
         {
             if (pnlAdvancedProperties_Links == null) return;
-            StopLinkTest();
+            _linkTest.Stop();
             txtLinkName.Text = "";
             cboLinkInput.Items.Clear();
             _linkOutputChoices = new List<LinkChoice>();
@@ -392,7 +390,7 @@ namespace Phidgets2Prosim
                 {
                     return; // nothing is written; the unsaved target is discarded with this config copy
                 }
-                StopLinkTest(); // release the test's channels before the link is (re)started
+                _linkTest.Stop(); // release the test's channels before the link is (re)started
                 WriteConfig(cfg);
                 DisplayInfoLog("Link saved.");
                 ShowEditorStatus("✓ Saved");
@@ -408,121 +406,55 @@ namespace Phidgets2Prosim
         }
 
         // ── Live test ─────────────────────────────────────────────────────────────
-        // What a test closed to free its channels, and how to open each again (ReconnectLinksLive runs them)
-        private readonly List<Action> _linkTestReconnect = new List<Action>();
-
-        private void Released(Action reopen) { lock (_linkTestReconnect) _linkTestReconnect.Add(reopen); }
-
-        // Frees a channel a running link holds, for an editor test
-        private void ReleaseLinksOn(string key)
+        private async Task StartLinkTest()
         {
-            if (_devices == null) return;
-            foreach (var l in _devices.Links.ToArray())
-                if (l.IsRunning && (l.InputKey == key || l.OutputKeys.Contains(key))) { l.Disconnect(); Released(l.Reconnect); }
-        }
-
-        private async System.Threading.Tasks.Task StartLinkTest()
-        {
-            if (_linkTestStarting || _linkTest != null) return;
+            if (_linkTest.Busy) return;
             var inst = new PhidgetsLinkInst();
             if (!TryReadLinkEditor(inst, forTest: true)) return;
             var cfg = _config.Load();
             var input = LinkNames.FindInput(cfg, inst.Input);
-
-            _linkTestStarting = true;
-            _linkTestCancelled = false;
-            btnLinkTest.Enabled = false;
-            SetLinkTestStatus("Connecting…", Theme.Warning);
             var test = PhidgetsLink.For(inst, cfg);
             var outputs = test.Outputs;
-            try
-            {
-                // Free the channels: running links that hold them, and the entries themselves when they run on their own
-                await System.Threading.Tasks.Task.Run(() =>
-                {
-                    foreach (var key in new[] { test.InputKey }.Concat(test.OutputKeys)) ReleaseLinksOn(key);
-                    ReleaseRunningDevicesOn(input);
-                    foreach (var o in outputs) ReleaseRunningDevicesOn(o.Entry);
-                });
 
-                test.Changed += (x, results) =>
+            test.Changed += (x, results) =>
+            {
+                if (IsDisposed || !IsHandleCreated) return;
+                string reading = input is PhidgetsInputInst
+                    ? (x >= 0.5 ? "ON" : "OFF")
+                    : x.ToString("0.000") + ((input as PhidgetsVoltageInputInst)?.UseRange == true ? " V" : "");
+                var shown = new List<string>();
+                for (int i = 0; i < results.Length && i < outputs.Count; i++)
                 {
-                    if (IsDisposed || !IsHandleCreated) return;
-                    string reading = input is PhidgetsInputInst
-                        ? (x >= 0.5 ? "ON" : "OFF")
-                        : x.ToString("0.000") + ((input as PhidgetsVoltageInputInst)?.UseRange == true ? " V" : "");
-                    var shown = new List<string>();
-                    for (int i = 0; i < results.Length && i < outputs.Count; i++)
-                    {
-                        if (outputs[i].Entry == null || outputs[i].Error != null) continue;   // not found / did not open
-                        string v = outputs[i].IsVoltage ? $"{results[i]:0.00} V" : $"{results[i] * 100:0.#}%";
-                        shown.Add(outputs.Count == 1 ? $"Output {v}" : $"{outputs[i].Name} {v}");
-                    }
-                    BeginInvoke(new Action(() => SetLinkTestStatus($"Input {reading}  →  {string.Join(", ", shown)}", Theme.Success)));
-                };
-                if (await test.Start())
-                {
-                    _linkTest = test;
-                    TestButtonStyle.SetRunning(btnLinkTest, true);
-                    if (test.LastError != null) SetLinkTestStatus("Running, but not every output: " + test.LastError, Theme.Warning);
-                    else SetLinkTestStatus("Running — waiting for input…", Theme.Success);
+                    if (outputs[i].Entry == null || outputs[i].Error != null) continue;   // not found / did not open
+                    string v = outputs[i].IsVoltage ? $"{results[i]:0.00} V" : $"{results[i] * 100:0.#}%";
+                    shown.Add(outputs.Count == 1 ? $"Output {v}" : $"{outputs[i].Name} {v}");
                 }
-                else
+                BeginInvoke(new Action(() =>
                 {
-                    ReconnectLinksLive();
-                    SetLinkTestStatus("Could not open: " + test.LastError, Theme.Danger);
-                }
-            }
-            catch (Exception ex)
+                    if (_linkTest.Running) _linkTest.SetStatus($"Input {reading}  →  {string.Join(", ", shown)}", Theme.Success);
+                }));
+            };
+
+            await _linkTest.StartAsync(async undo =>
             {
-                test.Stop();
-                ReconnectLinksLive();
-                SetLinkTestStatus("Test error: " + ex.Message, Theme.Danger);
-            }
-            finally
-            {
-                _linkTestStarting = false;
-                btnLinkTest.Enabled = true;
-            }
-            if (_linkTestCancelled) StopLinkTest();
+                var lent = await Task.Run(() => LendForLinkTest(test, input));
+                undo(() => GiveBack(lent));
+                undo(test.Stop);
+                if (!await test.Start()) throw new Exception(test.LastError ?? "stopped");
+            }, "Could not open");
+            if (!_linkTest.Running) return;
+            if (test.LastError != null) _linkTest.SetStatus("Running, but not every output: " + test.LastError, Theme.Warning);
+            else _linkTest.SetStatus("Running — waiting for input…", Theme.Success);
         }
 
-        // A named Input or Output that no link owns runs on its own (following / setting its variable): close it for the test
-        private void ReleaseRunningDevicesOn(PhidgetDevice entry)
+        // Frees the channels: running links that hold them, and the entries themselves when they run on their own (a named Input
+        // or Output that no link owns follows / sets its variable)
+        private List<PhidgetDevice> LendForLinkTest(PhidgetsLink test, PhidgetDevice input)
         {
-            if (_devices == null || entry == null) return;
-            string key = LinkNames.KeyOf(entry);
-            bool Same(PhidgetDevice d) => d != null && LinkNames.KeyOf(d.Serial, d.HubPort, d.Channel) == key;
-            if (entry is PhidgetsOutputInst)
-                foreach (var o in _devices.Outputs.Where(Same).ToList()) { o.Disconnect(); Released(o.Reconnect); }
-            if (entry is PhidgetsInputInst)
-                foreach (var i in _devices.Inputs.Where(Same).ToList()) { i.Close(); Released(i.Open); }
+            var lent = _devices.Lend(_devices.Links, test.OutputKeys.Concat(new[] { test.InputKey }).ToArray());
+            if (input is PhidgetsInputInst) lent.AddRange(_devices.Lend(_devices.Inputs, test.InputKey));
+            lent.AddRange(_devices.Lend(_devices.Outputs, test.Outputs.Where(o => o.Entry is PhidgetsOutputInst).Select(o => o.Key).ToArray()));
+            return lent;
         }
-
-        private bool _linkTestCancelled;   // stopped while still connecting
-
-        private void StopLinkTest()
-        {
-            if (_linkTestStarting) { _linkTestCancelled = true; return; }   // StartLinkTest stops it once it has opened
-            var t = _linkTest;
-            _linkTest = null;
-            t?.Stop();
-            ReconnectLinksLive();
-            if (btnLinkTest != null && !btnLinkTest.IsDisposed)
-            {
-                TestButtonStyle.SetRunning(btnLinkTest, false);
-                if (t != null) SetLinkTestStatus("Stopped", Theme.Muted);
-            }
-        }
-
-        // Hand the channels back to the running links (and devices) once a test is done
-        private void ReconnectLinksLive()
-        {
-            List<Action> reopen;
-            lock (_linkTestReconnect) { reopen = _linkTestReconnect.ToList(); _linkTestReconnect.Clear(); }
-            foreach (var r in reopen) { try { r(); } catch { } }
-        }
-
-        private void SetLinkTestStatus(string text, Color color) => LiveTest.SetStatus(lblLinkTestStatus, text, color);
     }
 }

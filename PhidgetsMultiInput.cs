@@ -193,6 +193,7 @@ namespace Phidgets2Prosim
         {
             for (int attempt = 1; attempt <= 5; attempt++)
             {
+                if (_opener.Closed) return;   // being closed: its mapping no longer applies
                 try
                 {
                     bool state = digitalInput.State;
@@ -226,7 +227,11 @@ namespace Phidgets2Prosim
                     digitalInput.Detach -= DigitalInput_Detach;
                     digitalInput.Detach += DigitalInput_Detach;
                     digitalInput.DeviceSerialNumber = serial;
-                }, OpenTimeoutMs);
+                }, OpenTimeoutMs, stayOpen: true);
+            }
+            catch (TimeoutException)
+            {
+                LogNotDetected($"Multi input {ProsimDataRef}");
             }
             catch (Exception ex)
             {
@@ -253,6 +258,7 @@ namespace Phidgets2Prosim
 
         private void StateChange(object sender, Phidget22.Events.DigitalInputStateChangeEventArgs e)
         {
+            if (_opener.Closed) return;
             SendInfoLog($"--> Multi [{HubPort}] Ch {Channel}: {e.State} | Ref: {ProsimDataRef}");
             State = e.State;
             // Phidget22 reports the current state each time the channel (re)attaches (at every start, after a hub comes

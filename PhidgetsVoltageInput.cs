@@ -155,12 +155,12 @@ namespace Phidgets2Prosim
 
         private void StateRangeChange(object sender, Phidget22.Events.VoltageInputVoltageChangeEventArgs e)
         {
-            UpdateValue(e.Voltage);
+            if (!_rangeOpener.Closed) UpdateValue(e.Voltage);   // (being closed: its mapping no longer applies)
         }
 
         private void StateChange(object sender, Phidget22.Events.VoltageRatioInputVoltageRatioChangeEventArgs e)
         {
-            UpdateValue(e.VoltageRatio);
+            if (!_ratioOpener.Closed) UpdateValue(e.VoltageRatio);
         }
 
         private void UpdateValue(double value)
@@ -261,37 +261,41 @@ namespace Phidgets2Prosim
         public void Close()
         {
             // On purpose (unload, editor preview): not re-opened when the hub comes back
-            _ratioOpener.Close();
-            _rangeOpener.Close();
-            SendInfoLog($"-> Detached/Closed {ProsimDataRef} to  [{HubPort}] Ch:{Channel}");
+            try
+            {
+                _ratioOpener.Close();
+                _rangeOpener.Close();
+                SendInfoLog($"-> Detached/Closed {ProsimDataRef} to  [{HubPort}] Ch:{Channel}");
+            }
+            catch (Exception ex)
+            {
+                SendErrorLog($"Voltage input Close failed - {ProsimDataRef} [{HubPort}] Ch:{Channel}: {ex.Message}");
+            }
         }
 
         public async void Open()
         {
             try
             {
-                if (!voltageRatioInput.IsOpen)
+                SendInfoLog($"-> Attaching {ProsimDataRef} to  [{HubPort}] Ch:{Channel}");
+                bool attached = await _ratioOpener.Open(() =>
                 {
-                    SendInfoLog($"-> Attaching {ProsimDataRef} to  [{HubPort}] Ch:{Channel}");
-                    bool attached = await _ratioOpener.Open(() =>
+                    if (HubPort >= 0)
                     {
-                        if (HubPort >= 0)
-                        {
-                            voltageRatioInput.HubPort = HubPort;
-                            voltageRatioInput.IsRemote = true;
-                            voltageRatioInput.IsHubPortDevice = Channel == -1;
-                        }
-                        voltageRatioInput.Channel = Channel;
-                        voltageRatioInput.VoltageRatioChange -= StateChange;   // avoid double subscription on reopen
-                        voltageRatioInput.VoltageRatioChange += StateChange;
-                        voltageRatioInput.DeviceSerialNumber = Serial;
-                    }, OpenTimeoutMs);   // (its trigger and rate are applied on attach)
-                    if (attached) SendInfoLog($"-> Attached {ProsimDataRef} to  [{HubPort}] Ch:{Channel}");
-                }
-                else
-                {
-                    SendErrorLog("Error: --> Channel (ALREADY OPEN) " + Channel + " Input " + ProsimDataRef);
-                }
+                        voltageRatioInput.HubPort = HubPort;
+                        voltageRatioInput.IsRemote = true;
+                        voltageRatioInput.IsHubPortDevice = Channel == -1;
+                    }
+                    voltageRatioInput.Channel = Channel;
+                    voltageRatioInput.VoltageRatioChange -= StateChange;   // avoid double subscription on reopen
+                    voltageRatioInput.VoltageRatioChange += StateChange;
+                    voltageRatioInput.DeviceSerialNumber = Serial;
+                }, OpenTimeoutMs, stayOpen: true);   // (its trigger and rate are applied on attach)
+                if (attached) SendInfoLog($"-> Attached {ProsimDataRef} to  [{HubPort}] Ch:{Channel}");
+            }
+            catch (TimeoutException)
+            {
+                LogNotDetected($"Voltage input {ProsimDataRef}");
             }
             catch (Exception ex)
             {
@@ -304,31 +308,28 @@ namespace Phidgets2Prosim
         {
             try
             {
-                if (!voltageInput.IsOpen)
+                SendInfoLog($"-> Attaching {ProsimDataRef} to  [{HubPort}] Ch:{Channel}");
+                bool attached = await _rangeOpener.Open(() =>
                 {
-                    SendInfoLog($"-> Attaching {ProsimDataRef} to  [{HubPort}] Ch:{Channel}");
-                    bool attached = await _rangeOpener.Open(() =>
+                    if (HubPort >= 0)
                     {
-                        if (HubPort >= 0)
-                        {
-                            voltageInput.HubPort = HubPort;
-                            voltageInput.IsRemote = true;
-                            voltageInput.IsHubPortDevice = Channel == -1;
-                        }
-                        if (Channel > 0)
-                        {
-                            voltageInput.Channel = Channel;
-                        }
-                        voltageInput.VoltageChange -= StateRangeChange;   // avoid double subscription on reopen
-                        voltageInput.VoltageChange += StateRangeChange;
-                        voltageInput.DeviceSerialNumber = Serial;
-                    }, OpenTimeoutMs);   // (its trigger and rate are applied on attach)
-                    if (attached) SendInfoLog($"-> Attached {ProsimDataRef} to  [{HubPort}] Ch:{Channel}");
-                }
-                else
-                {
-                    SendErrorLog("Error: --> Channel (ALREADY OPEN) " + Channel + " Input " + ProsimDataRef);
-                }
+                        voltageInput.HubPort = HubPort;
+                        voltageInput.IsRemote = true;
+                        voltageInput.IsHubPortDevice = Channel == -1;
+                    }
+                    if (Channel > 0)
+                    {
+                        voltageInput.Channel = Channel;
+                    }
+                    voltageInput.VoltageChange -= StateRangeChange;   // avoid double subscription on reopen
+                    voltageInput.VoltageChange += StateRangeChange;
+                    voltageInput.DeviceSerialNumber = Serial;
+                }, OpenTimeoutMs, stayOpen: true);   // (its trigger and rate are applied on attach)
+                if (attached) SendInfoLog($"-> Attached {ProsimDataRef} to  [{HubPort}] Ch:{Channel}");
+            }
+            catch (TimeoutException)
+            {
+                LogNotDetected($"Voltage input {ProsimDataRef}");
             }
             catch (Exception ex)
             {
