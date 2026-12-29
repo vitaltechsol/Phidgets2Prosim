@@ -34,7 +34,7 @@ namespace Phidgets2Prosim.Tests
             foreach (var s in _subs) s.Dispose();
         }
 
-        private DataRef Ref(string field) => R.Get<DataRef>(_pb, field);
+        private SimRef Ref(string field) => R.Get<SimRef>(_pb, field);
         private void Toes(int left, int right) { Sim.Push(Ref("_drToeL"), left); Sim.Push(Ref("_drToeR"), right); }
         private void SMip(int v) => Sim.Push(Ref("_drS"), v);
         private void IMip(int v) => Sim.Push(Ref("_drIMip"), v);

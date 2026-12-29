@@ -14,7 +14,7 @@
     {
         // ── Services ──────────────────────────────────────────────────────────────
         private readonly ConfigRepository     _config  = new ConfigRepository();
-        private readonly ProSimService        _prosim  = new ProSimService();
+        private readonly SimService           _sim  = new SimService();      // ProSim, or an aircraft in Flight Simulator
         private readonly HubManager           _hubs;
         private readonly PhidgetsDeviceService _devices;
 
@@ -45,22 +45,22 @@
             _config.EnsureExists(); // first run: start from a blank config.yaml so saving works
 
             _hubs    = new HubManager(_config);
-            _devices = new PhidgetsDeviceService(_prosim.Connection);
+            _devices = new PhidgetsDeviceService(_sim.Connection);
 
             // Wire service logging to UI
             _config.InfoLog  += DisplayInfoLog;
             _config.ErrorLog += DisplayErrorLog;
-            _prosim.InfoLog  += DisplayInfoLog;
-            _prosim.ErrorLog += DisplayErrorLog;
+            _sim.InfoLog  += DisplayInfoLog;
+            _sim.ErrorLog += DisplayErrorLog;
             _hubs.InfoLog    += DisplayInfoLog;
             _hubs.ErrorLog   += DisplayErrorLog;
             _devices.InfoLog  += DisplayInfoLog;
             _devices.ErrorLog += DisplayErrorLog;
 
-            // Wire ProSim events
-            _prosim.Connected    += OnProSimConnected;
-            _prosim.Disconnected += OnProSimDisconnected;
-            _prosim.SimPauseChanged += OnSimPauseChanged;
+            // Wire simulator events
+            _sim.Connected    += OnSimConnected;
+            _sim.Disconnected += OnSimDisconnected;
+            _sim.SimPauseChanged += OnSimPauseChanged;
 
             ProsimRefCatalog.LoadCache(); // offline suggestions until ProSim connects and refreshes the list
             InitializeComponent();
@@ -70,7 +70,7 @@
             // Voltage In: picking a DataRef whose description ends in "[0 - 1024]" sets the curve's max output to 1024
             txtDeviceProsimRef.RefPicked += (box, r) =>
             {
-                if (_activeDeviceCategory == "Voltage In" && ProsimRefCatalog.TryParseMax(r.Description, out double max))
+                if (!AircraftRefs.Active && _activeDeviceCategory == "Voltage In" && ProsimRefCatalog.TryParseMax(r.Description, out double max))
                     txtVoltageMax.Value = Math.Max(txtVoltageMax.Minimum, Math.Min(txtVoltageMax.Maximum, (decimal)max));
             };
             this.Shown     += new EventHandler(Form1_Shown);
@@ -84,7 +84,7 @@
             WireSpecialPage();
             btnNavSettings.Click  += (s, e) => Navigate(pnlPageSettings,  btnNavSettings);
 
-            // The sidebar shows the ProSim status on every page: mirror the dashboard label
+            // The sidebar shows the simulator status on every page: mirror the dashboard label
             connectionStatusLabel.TextChanged      += (s, e) => lblSidebarStatus.Text = connectionStatusLabel.Text;
             connectionStatusLabel.ForeColorChanged += (s, e) => lblSidebarStatus.ForeColor = connectionStatusLabel.ForeColor;
 
@@ -106,6 +106,7 @@
             // Wire Dashboard – ProSim connection
             btnSaveProsimIP.Click    += BtnSaveProsimIP_Click;
             btnConnectProsim.Click   += BtnConnectProsim_Click;
+            InitAircraft();
 
             // Wire Hubs page
             btnDeleteHub.Click        += BtnDeleteHub_Click;
@@ -161,6 +162,7 @@
             pnlPageHubs.Visible      = false;
             pnlPageDevices.Visible   = false;
             pnlPageSpecial.Visible   = false;
+            pnlPageAircraft.Visible  = false;
             pnlPageSettings.Visible  = false;
 
             // Highlight active nav button
@@ -184,6 +186,7 @@
         // ── ProSim Connection ─────────────────────────────────────────────────────
         private void BtnSaveProsimIP_Click(object sender, EventArgs e)
         {
+            if (!_sim.UsesProSim) { SaveMsfsAddress(); return; }
             string ip = txtProsimIP.Text.Trim();
             if (string.IsNullOrWhiteSpace(ip)) return;
             _config.SaveProSimIP(ip);
@@ -191,17 +194,20 @@
 
         private void BtnConnectProsim_Click(object sender, EventArgs e)
         {
-            if (_prosim.IsConnected)
+            if (!_chosen) { btnNavAircraft.PerformClick(); return; }
+            if (_sim.IsConnected || _waitingForMsfs)
             {
-                DisconnectProsim();
+                DisconnectSim();
                 return;
             }
 
-            ConnectProsim();
+            ConnectSim();
         }
 
-        private void ConnectProsim()
+        private void ConnectSim()
         {
+            if (!_chosen) { ShowNothingChosen(); return; }
+            if (!_sim.UsesProSim) { ConnectMsfs(); return; }
             string ip = txtProsimIP.Text.Trim();
             if (string.IsNullOrWhiteSpace(ip)) ip = "127.0.0.1";
             connectionStatusLabel.Text = "● CONNECTING TO " + ip;
@@ -209,26 +215,28 @@
             btnConnectProsim.Text = "Connecting...";
             btnConnectProsim.Kind = ButtonKind.Primary;
             btnConnectProsim.Enabled = false;
-            _ = _prosim.ConnectAsync(ip);
+            _ = _sim.ConnectAsync(ip);
         }
 
-        private void DisconnectProsim()
+        private void DisconnectSim()
         {
+            _waitingForMsfs = false;
             _devices.UnloadInputDevices();
             _configsInsLoaded = false;
-            _prosim.Disconnect();
-            DisplayInfoLog("ProSim input devices unloaded (disconnect requested).");
-            UpdateStatusLabel();   // logs "ProSim DISCONNECTED" and switches the button to Connect
+            _sim.Disconnect();
+            DisplayInfoLog("Input devices unloaded (disconnect requested).");
+            UpdateStatusLabel();   // logs "… DISCONNECTED" and switches the button to Connect
         }
 
-        private void OnProSimConnected()
+        private void OnSimConnected()
         {
             BeginInvoke(new MethodInvoker(UpdateStatusLabel));
             Task.Run(() =>
             {
+                if (!_sim.UsesProSim) return;   // the names stay the ones ProSim gave last time
                 try
                 {
-                    int n = ProsimRefCatalog.Load(_prosim.Connection);
+                    int n = ProsimRefCatalog.Load(_sim.ProSim.Connection);
                     DisplayInfoLog($"Loaded {n} ProSim DataRefs for auto-complete.");
                 }
                 catch (Exception ex) { DisplayErrorLog("Could not load ProSim DataRef list: " + ex.Message); }
@@ -275,7 +283,7 @@
             catch (Exception ex) { DisplayErrorLog("Re-opening devices after a hub came back failed: " + ex.Message); }
         }
 
-        private void OnProSimDisconnected()
+        private void OnSimDisconnected()
         {
             BeginInvoke(new MethodInvoker(UpdateStatusLabel));
             if (_configsInsLoaded)
@@ -295,7 +303,7 @@
         void UpdateStatusLabel()
         {
             UpdateShortcutsEnabled();
-            if (_prosim.IsConnected)
+            if (_sim.IsConnected)
             {
                 UpdatePauseLabel();
                 btnConnectProsim.Text = "Disconnect";
@@ -304,7 +312,8 @@
             }
             else
             {
-                DisplayInfoLog("ProSim DISCONNECTED");
+                DisplayInfoLog(_sim.Name + " DISCONNECTED");
+                if (_waitingForMsfs) { ShowWaitingForMsfs(); RefreshStatusBoard(); return; }   // connects again by itself
                 connectionStatusLabel.Text      = "● DISCONNECTED";
                 connectionStatusLabel.ForeColor = Color.FromArgb(239, 68, 68);
                 btnConnectProsim.Text = "Connect";
@@ -316,10 +325,10 @@
 
         void UpdatePauseLabel()
         {
-            if (!_prosim.IsConnected) return;
-            if (_prosim.IsPaused)
+            if (!_sim.IsConnected) return;
+            if (_sim.IsPaused)
             {
-                DisplayInfoLog("ProSim Paused");
+                DisplayInfoLog(_sim.Name + " paused");
                 connectionStatusLabel.Text      = "● PAUSED";
                 connectionStatusLabel.ForeColor = Color.OrangeRed;
             }
@@ -384,8 +393,9 @@
                     _statusCfg?.PhidgetsHubsInstances,
                     watching ? (Func<int, bool>)_hubMonitor.IsPresent : null,
                     _hubMonitor.StartedAt,
-                    _prosim.IsConnected,
+                    _sim.IsConnected,
                     DateTime.Now);
+                AddNotMapped(snapshot, _statusCfg);
                 _badge?.Show(_badgeState.OnStatus(snapshot.Overall == Health.Failed));
                 _lastSnapshot = snapshot;
 
@@ -406,6 +416,7 @@
         // Rows whose device is not detected (Failed on the dashboard) show in red on the I/O Mappings grid
         private void ShowFailedRows()
         {
+            lstDevices.ShowUnmapped(NeedsAircraftRef, _sim.Name);
             var health = _lastSnapshot?.HealthByKey;
             lstDevices.ShowFailed(item =>
                 health != null && item.StatusKey != null &&
@@ -441,7 +452,7 @@
                         int totalOuts = CountStartupOutputDevices(cfg);
                         string prosimIp = string.IsNullOrWhiteSpace(cfg?.GeneralConfig?.ProSimIP) ? "127.0.0.1" : cfg.GeneralConfig.ProSimIP;
 
-                        DisplayInfoLog("Prosim IP: " + prosimIp);
+                        if (_chosen && _sim.UsesProSim) DisplayInfoLog("Prosim IP: " + prosimIp);
                         DisplayInfoLog("Opening outputs: " + totalOuts);
 
                         _devices.LoadOutputDevices(cfg);
@@ -454,12 +465,12 @@
                         DisplayInfoLog(allAttached
                             ? $"Outputs loaded successfully ({sw.ElapsedMilliseconds} ms)"
                             : $"Outputs loaded; {PhidgetDevice.PendingAttachCount} not attached yet (will attach when found)");
-                        DisplayInfoLog("Connecting to Prosim");
+                        if (_chosen) DisplayInfoLog("Connecting to " + _sim.Name);
 
                         if (!IsDisposed)
-                            BeginInvoke(new Action(ConnectProsim));
+                            BeginInvoke(new Action(ConnectSim));
 
-                        // Normally the motors open once the inputs have (see OnProSimConnected). If ProSim does not
+                        // Normally the motors open once the inputs have (see OnSimConnected). If the simulator does not
                         // connect, open them anyway after a while.
                         await Task.Delay(30000);
                         if (!_configsInsLoaded && !IsDisposed) await StartMotorsWhenDevicesSettle();
@@ -482,7 +493,8 @@
                 DisplayErrorLog("Config is still schema 1.0 – migration was not completed. Please restart and complete the hub migration before connecting.");
             }
 
-            _prosim.SubscribePause();
+            _sim.SubscribePause();
+            if (!_chosen) btnNavAircraft.PerformClick();   // first of all: what do you fly?
             LoadSettingsPage();
             _statusTimer.Start();
             RefreshStatusBoard();
@@ -512,10 +524,12 @@
         {
             _statusTimer.Stop();
             _statusTimer.Dispose();
+            _liveTimer.Dispose();
             _hubMonitor.Dispose();
             _badge?.Dispose();
             _devices.UnloadInputDevices();
             _devices.UnloadLinks();
+            _sim.Dispose();
             _log.Dispose();
             Debug.WriteLine("closed");
         }
@@ -844,6 +858,7 @@
             if (keyData == (Keys.Control | Keys.S))
             {
                 if (pnlPageDevices.Visible) { btnSaveDevice.Focus(); btnSaveDevice.PerformClick(); return true; } // Focus() commits a half-typed number first
+                if (pnlPageAircraft.Visible) { btnSaveMapping.Focus(); btnSaveMapping.PerformClick(); return true; }
                 if (pnlPageSpecial.Visible) { btnSaveSpecial.Focus(); btnSaveSpecial.PerformClick(); return true; }
             }
             if (keyData == (Keys.Control | Keys.N) && pnlPageDevices.Visible) { btnAddDevice.PerformClick(); return true; }
@@ -856,14 +871,14 @@
         {
             // tab-separated columns for the grid: hub, port, channel, value
             return string.Join("\t", x_Short(serial), PortText(hubPort), channel?.ToString() ?? "",
-                string.IsNullOrWhiteSpace(value) ? "-" : value.Trim());
+                string.IsNullOrWhiteSpace(value) ? "-" : OwnRef.Show(value.Trim()));
         }
 
         private static string PortText(int hubPort) => hubPort < 0 ? "USB" : hubPort.ToString();
 
         // A Button in the list: its name, else its DataRef or the switch it holds
         private static string ButtonLabel(PhidgetsButtonInst b)
-            => !string.IsNullOrWhiteSpace(b.Name) ? b.Name : LinkNames.IsVariableMode(b) ? "switch: " + b.UserVariable.Trim() : b.ProsimDataRef;
+            => !string.IsNullOrWhiteSpace(b.Name) ? b.Name : LinkNames.IsVariableMode(b) ? "switch: " + b.UserVariable.Trim() : OwnRef.Show(b.ProsimDataRef);
 
         // The Button editor's switch picker: the switch Inputs that Links read
         private void FillButtonSwitches(string selected)
@@ -958,14 +973,14 @@
                 case PhidgetsAudioInst a: // must precede PhidgetsOutputInst (base class)
                     lblCardItemTitle.Text = "Edit Audio";
                     SetHubAndPortChannel(a.Serial, a.HubPort, a.Channel, hubs);
-                    txtDeviceProsimRef.Text = a.ProsimDataRef ?? "";
+                    txtDeviceProsimRef.Key = a.ProsimDataRef ?? "";
                     ShowAdvancedPanel(pnlAdvancedProperties_Outputs);
                     LoadAudioFields(a);
                     break;
                 case PhidgetsOutputInst o:
                     lblCardItemTitle.Text = "Edit Output";
                     SetHubAndPortChannel(o.Serial, o.HubPort, o.Channel, hubs);
-                    txtDeviceProsimRef.Text = o.ProsimDataRef ?? "";
+                    txtDeviceProsimRef.Key = o.ProsimDataRef ?? "";
                     SetSource(o.ProsimDataRef, o.UserVariable);
                     ShowAdvancedPanel(pnlAdvancedProperties_Outputs);
                     LoadOutputFields(o);
@@ -974,39 +989,39 @@
                     lblCardItemTitle.Text = "Edit Input";
                     ShowAdvancedPanel(pnlAdvancedProperties_Inputs);
                     SetHubAndPortChannel(i.Serial, i.HubPort, i.Channel, hubs);
-                    txtDeviceProsimRef.Text = i.ProsimDataRef ?? "";
+                    txtDeviceProsimRef.Key = i.ProsimDataRef ?? "";
                     SetSource(i.ProsimDataRef, i.UserVariable);
                     txtInputValue.Value = i.InputValue;
                     txtOffInputValue.Value = i.OffInputValue;
-                    txtInputRef2.Text = i.ProsimDataRef2 ?? "";
-                    txtInputRef3.Text = i.ProsimDataRef3 ?? "";
+                    txtInputRef2.Key = i.ProsimDataRef2 ?? "";
+                    txtInputRef3.Key = i.ProsimDataRef3 ?? "";
                     LoadInputApiCalls(i);
                     break;
                 case PhidgetsMultiInputInst m:
                     lblCardItemTitle.Text = "Edit Multi-Input";
                     ShowAdvancedPanel(pnlAdvancedProperties_MultiInputs);
                     SetHubAndPortChannel(m.Serial, m.HubPort, 0, hubs);
-                    txtDeviceProsimRef.Text = m.ProsimDataRef ?? "";
+                    txtDeviceProsimRef.Key = m.ProsimDataRef ?? "";
                     SetMultiInputEditorValues(m);
                     break;
                 case PhidgetsEncoderInst enc:
                     lblCardItemTitle.Text = "Edit Encoder";
                     SetHubAndPortChannel(enc.Serial, enc.HubPort, enc.Channel, hubs);
-                    txtDeviceProsimRef.Text = enc.ProsimDataRef ?? "";
+                    txtDeviceProsimRef.Key = enc.ProsimDataRef ?? "";
                     ShowAdvancedPanel(pnlAdvancedProperties_Simple);
                     txtEncoderScale.Value   = (decimal)(enc.ScaleFactor != 0 ? enc.ScaleFactor : 1.0);
                     break;
                 case PhidgetsGateInst g:
                     lblCardItemTitle.Text = "Edit Gate";
                     SetHubAndPortChannel(g.Serial, g.HubPort, g.Channel, hubs);
-                    txtDeviceProsimRef.Text = g.ProsimDataRef ?? "";
+                    txtDeviceProsimRef.Key = g.ProsimDataRef ?? "";
                     ShowAdvancedPanel(pnlAdvancedProperties_Outputs);
                     LoadGateFields(g);
                     break;
                 case PhidgetsVoltageOutputInst v:
                     lblCardItemTitle.Text = "Edit Voltage Output";
                     SetHubAndPortChannel(v.Serial, v.HubPort, 0, hubs);
-                    txtDeviceProsimRef.Text = v.ProsimDataRef ?? "";
+                    txtDeviceProsimRef.Key = v.ProsimDataRef ?? "";
                     SetSource(v.ProsimDataRef, v.UserVariable);
                     ShowAdvancedPanel(pnlAdvancedProperties_Voltages);
                     LoadVoltageOutputFields(v);
@@ -1014,7 +1029,7 @@
                 case PhidgetsVoltageInputInst vi:
                     lblCardItemTitle.Text = "Edit Voltage Input";
                     SetHubAndPortChannel(vi.Serial, vi.HubPort, vi.Channel, hubs);
-                    txtDeviceProsimRef.Text = vi.ProsimDataRef ?? "";
+                    txtDeviceProsimRef.Key = vi.ProsimDataRef ?? "";
                     SetSource(vi.ProsimDataRef, vi.UserVariable);
                     ShowAdvancedPanel(pnlAdvancedProperties_Voltages);
                     LoadVoltageInputFields(vi);
@@ -1031,7 +1046,7 @@
                 case PhidgetsButtonInst bt:
                     lblCardItemTitle.Text = "Edit Button";
                     SetHubAndPortChannel(bt.Serial, bt.HubPort, bt.Channel, hubs);
-                    txtDeviceProsimRef.Text = bt.ProsimDataRef ?? "";
+                    txtDeviceProsimRef.Key = bt.ProsimDataRef ?? "";
                     FillButtonSwitches(bt.UserVariable);
                     SetSource(bt.ProsimDataRef, bt.UserVariable);
                     ShowAdvancedPanel(pnlAdvancedProperties_Simple);
@@ -1143,6 +1158,7 @@
             pnlGeneralProperties.SetVisible(cboDeviceSource, HasSourceToggle(_activeDeviceCategory));
             pnlGeneralProperties.SetVisible(txtDeviceProsimRef, !isMotor && !variable);
             pnlGeneralProperties.SetVisible(txtDeviceVariable, variable && !button);   // a Button picks its switch below instead
+            UpdateRefRow();
         }
 
         private void ApplySourceMode()
@@ -1162,13 +1178,13 @@
             SetGeneralPropertiesVisibility(true);
             lblCardItemTitle.Text = _activeDeviceCategory + " — select or add";
             cboDeviceChannel.Items.Clear();
-            txtDeviceProsimRef.Text = "";
+            txtDeviceProsimRef.Key = "";
             nudDeviceHubPort.Value = 0;
 
             txtInputValue.Value = 1;
             txtOffInputValue.Value = 0;
-            txtInputRef2.Text = "";
-            txtInputRef3.Text = "";
+            txtInputRef2.Key = "";
+            txtInputRef3.Key = "";
             txtInputApiCall.Text = "";
             txtInputOffApiCall.Text = "";
             cboDeviceSource.SelectedIndex = 0;
@@ -1233,6 +1249,7 @@
                 case "Voltage In": refPrefixes = new[] { ProsimRefCatalog.Analog };    break;
             }
             txtDeviceProsimRef.Prefixes = refPrefixes;
+            txtDeviceProsimRef.Writes = WritesRef(_activeDeviceCategory);
             if (IsOutputCategory(_activeDeviceCategory))
                 txtOutputRefOff.Prefixes = txtOutputRef2.Prefixes = refPrefixes; // output panel is shared by both
             if (_activeDeviceCategory == LinkCategory) visible = false; // a Link has no hub of its own: its input and output carry the wiring
@@ -1347,7 +1364,7 @@
             int serial  = hub?.Serial ?? 0;
             int hubPort = (int)nudDeviceHubPort.Value;
             int channel = int.TryParse(cboDeviceChannel.Text, out int ch) ? ch : 0;
-            string prosimRef = txtDeviceProsimRef.Text.Trim();
+            string prosimRef = txtDeviceProsimRef.Key.Trim();
             if (VariableSource)
             {
                 // Variable mode: a name instead of the DataRef
@@ -1355,8 +1372,8 @@
                 if (VariableName() == null)
                 {
                     bool button = _activeDeviceCategory == "Buttons";
-                    MessageBox.Show(button ? "Pick the switch, or set Connect to back to ProSim DataRef."
-                                           : "Enter a variable name, or set Connect to back to ProSim DataRef.",
+                    MessageBox.Show(button ? "Pick the switch, or set Connect to back to " + _sim.Name + "."
+                                           : "Enter a variable name, or set Connect to back to " + _sim.Name + ".",
                         CategoryNoun(_activeDeviceCategory), MessageBoxButtons.OK, MessageBoxIcon.Warning);
                     if (button) cboButtonSwitch.Focus(); else txtDeviceVariable.Focus();
                     return;
@@ -1372,8 +1389,17 @@
                 return;
 
             // Route to type-specific save
+            // The reference is what the mapping is about: without one it would do nothing
+            if (!VariableSource && string.IsNullOrEmpty(prosimRef))
+            {
+                MessageBox.Show(AircraftRefs.Active ? "Select the " + _sim.Name + " reference for this mapping." : "Select the ProSim DataRef for this mapping.",
+                    CategoryNoun(_activeDeviceCategory), MessageBoxButtons.OK, MessageBoxIcon.Warning);
+                txtDeviceProsimRef.Focus();
+                return;
+            }
             SaveDeviceToConfig(serial, hubPort, channel, prosimRef);
             if (_lastSavedIndex < 0) return; // validation failed or nothing saved
+            SaveDeviceRefs();
 
             LoadDeviceListForCategory(_activeDeviceCategory);
             DisplayInfoLog("Device mapping saved.");
@@ -1453,7 +1479,7 @@
             {
                 try
                 {
-                    if (testHadReleasedInputs && _prosim.IsConnected)
+                    if (testHadReleasedInputs && _sim.IsConnected)
                     {
                         _devices.LoadInputDevices(cfg);
                         _configsInsLoaded = true;
@@ -1508,8 +1534,8 @@
                         var shownApiCalls = ShownApiCalls(i);   // before the values change
                         i.InputValue = (int)txtInputValue.Value;
                         i.OffInputValue = (int)txtOffInputValue.Value;
-                        i.ProsimDataRef2 = VariableSource ? null : txtInputRef2.Text.NullIfEmpty();
-                        i.ProsimDataRef3 = VariableSource ? null : txtInputRef3.Text.NullIfEmpty();
+                        i.ProsimDataRef2 = VariableSource ? null : txtInputRef2.Key.NullIfEmpty();
+                        i.ProsimDataRef3 = VariableSource ? null : txtInputRef3.Key.NullIfEmpty();
                         i.UserVariable = VariableName();
                         i.ApiCalls = ReadInputApiCalls(i, shownApiCalls);
                         break;

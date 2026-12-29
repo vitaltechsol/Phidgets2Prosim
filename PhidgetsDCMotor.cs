@@ -1,5 +1,4 @@
 ﻿using Phidget22;
-using ProSimSDK;
 using System;
 using System.Diagnostics;
 using System.Runtime.Remoting.Channels;
@@ -36,7 +35,7 @@ namespace Phidgets2Prosim
         public PhidgetsDCMotor(
             int deviceSerialNumber,
             int hubPort,
-            ProSimConnect connection,
+            ISimConnection connection,
             MotorTuningOptions options = null
             ) : base(options)
         {
@@ -187,12 +186,12 @@ namespace Phidgets2Prosim
         {
             if (string.IsNullOrWhiteSpace(refTargetName)) return;
 
-            DataRef dataRef = new DataRef(refTargetName, 100, Connection);
+            SimRef dataRef = Connection.CreateRef(refTargetName, 100);
             dataRef.onDataChange += DataRef_onTargetChange;
             SendInfoLog($"Subscribed to target ref: {refTargetName}");
         }
 
-        private async void DataRef_onTargetChange(DataRef dataRef)
+        private async void DataRef_onTargetChange(SimRef dataRef)
         {
             try
             {

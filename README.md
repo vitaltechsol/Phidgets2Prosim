@@ -1,6 +1,6 @@
 # Phidgets2Prosim
 
-A Windows application that connects [Phidgets](https://www.phidgets.com/) VINT hubs and modules to [ProSim-AR 737](https://prosim-ar.com/), running on Microsoft Flight Simulator or Prepar3D (P3D).
+A Windows application that connects [Phidgets](https://www.phidgets.com/) VINT hubs and modules to [ProSim-AR 737](https://prosim-ar.com/), running on Microsoft Flight Simulator or Prepar3D (P3D), or directly to PMDG and other aircraft in Microsoft Flight Simulator, with no ProSim needed. One hardware setup works for all of them: pick the aircraft in the sidebar.
 
 ProSim supports Phidgets natively; this application adds features it doesn't have, which are especially useful with OEM panels. Everything is set up on screen, with no config file editing.
 
@@ -36,6 +36,7 @@ ProSim supports Phidgets natively; this application adds features it doesn't hav
 
 ## Other features
 
+- Works with ProSim, or without it directly with PMDG and other Flight Simulator aircraft. Switch between them with one click ([how it works](manual/README.md#aircraft))
 - Finds Phidgets hubs on the network and over USB
 - Dashboard with the live status of every hub and device, plus a console log
 - Test most mappings before saving them
@@ -44,3 +45,5 @@ ProSim supports Phidgets natively; this application adds features it doesn't hav
 ## Building from source
 
 Requires Windows and Visual Studio with the .NET Framework 4.7.2 targeting pack. Open `Phidgets2Prosim.sln`, restore the NuGet packages and build. Unit tests are in `Phidgets2Prosim.Tests`.
+
+PMDG and Flight Simulator aircraft need `SimConnect.dll` (64-bit) from the Flight Simulator SDK. If the MSFS 2024 SDK is installed the build copies it next to the application; otherwise put it in a `lib` folder in the project. It is not part of this repository.

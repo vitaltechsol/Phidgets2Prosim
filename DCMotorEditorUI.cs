@@ -23,7 +23,7 @@ namespace Phidgets2Prosim
         private Panel pnlAdvancedProperties_DCMotors;
         private FormGrid pnlDcGrid;
         private int DcHubPort => (int)nudDeviceHubPort.Value;
-        private TextBox txtDcRefTarget, txtDcRefFwd, txtDcRefBwd;
+        private ProsimRefBox txtDcRefTarget, txtDcRefFwd, txtDcRefBwd;
         private SettingSlider sldDcAccel, sldDcCurrentLimit;
         private CheckBox chkDcReversed, chkDcFeedback;
         private HubPortComboBox nudDcViHubPort;
@@ -130,9 +130,9 @@ namespace Phidgets2Prosim
             // Hub and hub port come from the common form above (cboDeviceHub / nudDeviceHubPort)
 
             // ProSim
-            DcSection(grid, "ProSim", "DataRefs that drive the motor");
+            DcSection(grid, "Simulator", "What drives the motor");
             txtDcRefTarget = new ProsimRefBox { Prefixes = new[] { ProsimRefCatalog.Gauges } };
-            DcRow(grid, "Target position", txtDcRefTarget, "ProSim DataRef the motor follows (config key: RefTargetPos), e.g. system.gauge.G_PED_ELEV_TRIM.");
+            DcRow(grid, "Target position", txtDcRefTarget, "Reference the motor follows (config key: RefTargetPos), e.g. system.gauge.G_PED_ELEV_TRIM.");
             txtDcRefFwd = new ProsimRefBox();
             DcRow(grid, "Forward (optional)", txtDcRefFwd, "Optional DataRef that drives the motor forward.");
             txtDcRefBwd = new ProsimRefBox();
@@ -371,7 +371,7 @@ namespace Phidgets2Prosim
         {
             if (pnlAdvancedProperties_DCMotors == null) return;
             StopDcTest();
-            txtDcRefTarget.Text = txtDcRefFwd.Text = txtDcRefBwd.Text = "";
+            txtDcRefTarget.Key = txtDcRefFwd.Key = txtDcRefBwd.Key = "";
             chkDcReversed.Checked = false;
             chkDcFeedback.Checked = false;
             nudDcViHubPort.Value = 0;
@@ -397,9 +397,9 @@ namespace Phidgets2Prosim
         {
             PopulateHubDropdown(cboDeviceHub, hubs);
             SetHubAndPortChannel(m.Serial, m.HubPort, 0, hubs);
-            txtDcRefTarget.Text = m.RefTargetPos ?? "";
-            txtDcRefFwd.Text = m.prosimDataRefFwd ?? "";
-            txtDcRefBwd.Text = m.prosimDataRefBwd ?? "";
+            txtDcRefTarget.Key = m.RefTargetPos ?? "";
+            txtDcRefFwd.Key = m.prosimDataRefFwd ?? "";
+            txtDcRefBwd.Key = m.prosimDataRefBwd ?? "";
             chkDcReversed.Checked = m.Reversed;
 
             var vi = m.VoltageInput;
@@ -497,9 +497,9 @@ namespace Phidgets2Prosim
                 HubPort = DcHubPort,
                 Channel = existing?.Channel ?? 0,
                 ProsimDataRef = existing?.ProsimDataRef,
-                RefTargetPos = txtDcRefTarget.Text.Trim(),
-                prosimDataRefFwd = txtDcRefFwd.Text.Trim(),
-                prosimDataRefBwd = txtDcRefBwd.Text.Trim(),
+                RefTargetPos = txtDcRefTarget.Key.Trim(),
+                prosimDataRefFwd = txtDcRefFwd.Key.Trim(),
+                prosimDataRefBwd = txtDcRefBwd.Key.Trim(),
                 Acceleration = sldDcAccel.Value,
                 CurrentLimit = sldDcCurrentLimit.Value,
                 Reversed = chkDcReversed.Checked,
@@ -530,6 +530,7 @@ namespace Phidgets2Prosim
                     index = cfg.PhidgetsDCMotorInstances.Count - 1;
                 }
                 WriteConfig(cfg);
+                SaveRefs(null, txtDcRefTarget, txtDcRefFwd, txtDcRefBwd);
                 DisplayInfoLog("DC motor saved.");
                 ShowEditorStatus("✓ Saved");
 

@@ -11,7 +11,13 @@ namespace Phidgets2Prosim.Tests
     /// </summary>
     internal static class Sim
     {
-        public static readonly ProSimConnect Connection = new ProSimConnect();
+        public static readonly ProSimConnect ProSim = new ProSimConnect();
+
+        /// <summary>What the devices get, as in the app with ProSim selected.</summary>
+        public static readonly ISimConnection Connection = new SimRouter(ProSim);
+
+        /// <summary>The ProSim DataRef behind a device's ref.</summary>
+        public static DataRef Under(SimRef r) => ((SimRouter.RoutedRef)r).DataRef;
 
         static Sim()
         {
@@ -38,6 +44,9 @@ namespace Phidgets2Prosim.Tests
 
         private const BindingFlags Any = BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic;
 
+        public static void Push(SimRef r, object value) => Push(Under(r), value);
+        public static void Store(SimRef r, object value) => Store(Under(r), value);
+
         /// <summary>Delivers a value to the DataRef as ProSim would (stores it and raises onDataChange).</summary>
         public static void Push(DataRef d, object value)
         {
@@ -58,10 +67,10 @@ namespace Phidgets2Prosim.Tests
             typeof(DataRef).GetField("<DataRefState>k__BackingField", Any).SetValue(d, DataRefStateEnum.Valid);
         }
 
-        /// <summary>Calls a private "DataRef_onXxx(DataRef)" handler with a DataRef that holds the value.</summary>
+        /// <summary>Calls a private "DataRef_onXxx(SimRef)" handler with a ref that holds the value.</summary>
         public static void Deliver(object target, string handler, string refName, object value)
         {
-            var d = new DataRef(refName, 10, Connection);
+            var d = Connection.CreateRef(refName, 10);
             Store(d, value);
             R.Call(target, handler, d);
         }

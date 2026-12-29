@@ -8,6 +8,8 @@ namespace Phidgets2Prosim.Tests
     /// <summary>The dashboard status: per-type counts, hub reachability and the overall banner.</summary>
     public class StatusBuilderTests
     {
+        public StatusBuilderTests() { SimName.Current = "ProSim"; }   // (a test that opens the window may have changed it)
+
         private static readonly DateTime Now = new DateTime(2026, 12, 10, 12, 0, 0);
         private static readonly DateTime LongAgo = Now.AddMinutes(-1);
 

@@ -1,5 +1,4 @@
 ﻿using Phidget22;
-using ProSimSDK;
 using System;
 using System.Diagnostics;
 using System.Runtime.Remoting.Channels;
@@ -187,7 +186,7 @@ namespace Phidgets2Prosim
 			if (duty.HasValue) digitalOutput.DutyCycle = duty.Value;
 		}
 
-		public PhidgetsOutput(int serial, int hubPort, int channel, string prosimDataRef, ProSimConnect connection, bool isGate = false, string prosimDataRefOff = null, string prosimDataRef2 = null, string gateOperator = "OR")
+		public PhidgetsOutput(int serial, int hubPort, int channel, string prosimDataRef, ISimConnection connection, bool isGate = false, string prosimDataRefOff = null, string prosimDataRef2 = null, string gateOperator = "OR")
 		{
             IsGate = isGate;
             Channel = channel;
@@ -216,20 +215,20 @@ namespace Phidgets2Prosim
                 _ = Open();
 
                 // Set ProSim dataref
-                DataRef dataRef = new DataRef(prosimDataRef, 5, connection);
+                SimRef dataRef = connection.CreateRef(prosimDataRef, 5);
                 dataRef.onDataChange += DataRef_onDataChange;
 
 
           
 				if (prosimDataRefOff != null)
                 {
-                    DataRef dataRef2 = new DataRef(prosimDataRefOff, 100, connection);
+                    SimRef dataRef2 = connection.CreateRef(prosimDataRefOff, 100);
                     dataRef2.onDataChange += DataRef_onDataChange;
                 }
 
 				if (prosimDataRef2 != null)
 				{
-					DataRef dataRef3 = new DataRef(prosimDataRef2, 150, connection);
+					SimRef dataRef3 = connection.CreateRef(prosimDataRef2, 150);
 					dataRef3.onDataChange += DataRef_onDataChange;
 				}
 
@@ -374,7 +373,7 @@ namespace Phidgets2Prosim
             }
         }
 
-        private void DataRef_onDataChange(DataRef dataRef)
+        private void DataRef_onDataChange(SimRef dataRef)
         {
             _ = HandleDataChangeAsync(dataRef.name, dataRef.value);
         }

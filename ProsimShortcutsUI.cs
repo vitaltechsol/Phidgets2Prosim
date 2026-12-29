@@ -73,7 +73,7 @@ namespace Phidgets2Prosim
                 if (string.IsNullOrWhiteSpace(inst.ProsimDataRef)) continue;
                 string fullRef = PhidgetsButton.FullRef(inst.ProsimDataRef);
                 string text = string.IsNullOrWhiteSpace(inst.Name) ? inst.ProsimDataRef.Trim() : inst.Name.Trim();
-                var writer = new PhidgetsButton(_shortcutWriters.Count, text, _prosim.Connection, fullRef, inst.InputValue, inst.OffInputValue);
+                var writer = new PhidgetsButton(_shortcutWriters.Count, text, _sim.Connection, fullRef, inst.InputValue, inst.OffInputValue);
                 writer.ErrorLog += DisplayErrorLog;
                 writer.InfoLog  += DisplayInfoLog;
                 _shortcutWriters.Add(writer);
@@ -115,7 +115,7 @@ namespace Phidgets2Prosim
         private void UpdateShortcutsEnabled()
         {
             if (_flowShortcuts == null) return;
-            bool on = _prosim.IsConnected;
+            bool on = _sim.IsConnected;
             foreach (Control c in _flowShortcuts.Controls) c.Enabled = on || !(c.Tag is bool needsProsim && needsProsim);
         }
     }

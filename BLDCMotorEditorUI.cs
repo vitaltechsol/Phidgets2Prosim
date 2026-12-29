@@ -11,7 +11,7 @@ namespace Phidgets2Prosim
         private const string BldcMotorCategory = "BL DC Motors";
 
         private Panel pnlAdvancedProperties_BLDCMotors;
-        private TextBox txtBldcRefTurnOn, txtBldcRefTurnOn2, txtBldcRefCurrentPos, txtBldcRefTargetPos;
+        private ProsimRefBox txtBldcRefTurnOn, txtBldcRefTurnOn2, txtBldcRefCurrentPos, txtBldcRefTargetPos;
         private SettingSlider sldBldcAccel, sldBldcOffset;
         private CheckBox chkBldcReversed;
         private Label lblBldcLimits;
@@ -51,15 +51,15 @@ namespace Phidgets2Prosim
 
             // Hub and hub port come from the common form above (cboDeviceHub / nudDeviceHubPort)
 
-            DcSection(grid, "ProSim", "DataRefs that drive the motor");
+            DcSection(grid, "Simulator", "What drives the motor");
             txtBldcRefTurnOn = new ProsimRefBox { Prefixes = new[] { ProsimRefCatalog.Gates } };
-            DcRow(grid, "Turn-on", txtBldcRefTurnOn, "ProSim ref that activates the motor (RefTurnOn), e.g. system.gates.B_THROTTLE_SERVO_POWER_RIGHT.");
+            DcRow(grid, "Turn-on", txtBldcRefTurnOn, "Reference that activates the motor (RefTurnOn), e.g. system.gates.B_THROTTLE_SERVO_POWER_RIGHT.");
             txtBldcRefTurnOn2 = new ProsimRefBox { Prefixes = new[] { ProsimRefCatalog.Gates } };
             DcRow(grid, "Turn-on 2 (optional)", txtBldcRefTurnOn2, "Second ref that can also activate the motor (RefTurnOn2). The motor moves when either ref is true.");
             txtBldcRefCurrentPos = new ProsimRefBox { Prefixes = new[] { ProsimRefCatalog.Analog } };
-            DcRow(grid, "Current position", txtBldcRefCurrentPos, "ProSim ref holding the current position (RefCurrentPos), e.g. system.analog.A_THROTTLE_RIGHT.");
+            DcRow(grid, "Current position", txtBldcRefCurrentPos, "Reference holding the current position (RefCurrentPos), e.g. system.analog.A_THROTTLE_RIGHT.");
             txtBldcRefTargetPos = new ProsimRefBox { Prefixes = new[] { ProsimRefCatalog.Gauges } };
-            DcRow(grid, "Target position", txtBldcRefTargetPos, "ProSim ref the motor follows (RefTargetPos), e.g. system.gauge.G_THROTTLE_RIGHT.");
+            DcRow(grid, "Target position", txtBldcRefTargetPos, "Reference the motor follows (RefTargetPos), e.g. system.gauge.G_THROTTLE_RIGHT.");
 
             DcSection(grid, "Motor", "Direction, offset and acceleration");
             sldBldcOffset = new SettingSlider(-50, 50, 1, 0, hardMin: -1000, hardMax: 1000);
@@ -97,7 +97,7 @@ namespace Phidgets2Prosim
                 _bldcTestMotor.SetTestTarget(sldBldcTestTarget.Value);
             };
             btnBldcTest.Click += async (s, e) => { if (_bldcTest.Running) StopBldcTest(); else await StartBldcTest(); };
-            _prosim.Disconnected += () => { if (IsHandleCreated && !IsDisposed) BeginInvoke(new Action(StopBldcTest)); };
+            _sim.Disconnected += () => { if (IsHandleCreated && !IsDisposed) BeginInvoke(new Action(StopBldcTest)); };
             // Live tweaking: every setting above goes to the running test straight away
             sldBldcAccel.ValueChanged += (s, e) => _bldcTestMotor?.SetAcceleration(sldBldcAccel.Value);
             sldBldcOffset.ValueChanged += (s, e) => { if (_bldcTestMotor != null) _bldcTestMotor.Offset = (int)sldBldcOffset.Value; };
@@ -141,11 +141,11 @@ namespace Phidgets2Prosim
         private async System.Threading.Tasks.Task StartBldcTest()
         {
             var hub = SelectedHub();
-            string refCurrent = txtBldcRefCurrentPos.Text.Trim();
+            string refCurrent = txtBldcRefCurrentPos.Key.Trim();
             string problem =
                 hub == null ? "Select a Phidgets hub first." :
                 refCurrent == "" ? "Set the Current position ref first: it is how the motor knows where it is." :
-                !_prosim.IsConnected ? "Connect to ProSim first: the motor needs the current position from ProSim to follow the slider." : null;
+                !_sim.IsConnected ? $"Connect to {_sim.Name} first: the motor needs its current position to follow the slider." : null;
             if (problem != null)
             {
                 MessageBox.Show(problem, "Test", MessageBoxButtons.OK, MessageBoxIcon.Warning);
@@ -165,7 +165,7 @@ namespace Phidgets2Prosim
                     undo(live.Reacquire);
                 }
 
-                var motor = new PhidgetsBLDCMotor(hub.Serial, port, _prosim.Connection, chkBldcReversed.Checked, (int)sldBldcOffset.Value,
+                var motor = new PhidgetsBLDCMotor(hub.Serial, port, _sim.Connection, chkBldcReversed.Checked, (int)sldBldcOffset.Value,
                     null, refCurrent, null, sldBldcAccel.Value, _bldcTuning.Read());
                 motor.ErrorLog += DisplayErrorLog;
                 undo(() => { _bldcTestMotor = null; motor.Dispose(); });   // stops the motor, closes the channel, unhooks it from its refs
@@ -189,7 +189,7 @@ namespace Phidgets2Prosim
             if (!m.Attached) { _bldcTest.SetStatus("Motor not attached (check its power supply)", Theme.Danger); return; }
 
             double? pos = m.Position;
-            if (pos == null) { _bldcTest.SetStatus("Waiting for the current position from ProSim…", Theme.Warning); return; }
+            if (pos == null) { _bldcTest.SetStatus("Waiting for the current position from " + _sim.Name + "…", Theme.Warning); return; }
 
             if (!_bldcTestMoved)
             {
@@ -206,7 +206,7 @@ namespace Phidgets2Prosim
         {
             if (pnlAdvancedProperties_BLDCMotors == null) return;
             StopBldcTest();
-            txtBldcRefTurnOn.Text = txtBldcRefTurnOn2.Text = txtBldcRefCurrentPos.Text = txtBldcRefTargetPos.Text = "";
+            txtBldcRefTurnOn.Key = txtBldcRefTurnOn2.Key = txtBldcRefCurrentPos.Key = txtBldcRefTargetPos.Key = "";
             chkBldcReversed.Checked = false;
             ResetBldcSliders();
             pnlAdvancedProperties_BLDCMotors.Visible = false;
@@ -243,10 +243,10 @@ namespace Phidgets2Prosim
             StopBldcTest();   // (another motor: its values are loaded below)
             PopulateHubDropdown(cboDeviceHub, hubs);
             SetHubAndPortChannel(m.Serial, m.HubPort, 0, hubs);
-            txtBldcRefTurnOn.Text = m.RefTurnOn ?? "";
-            txtBldcRefTurnOn2.Text = m.RefTurnOn2 ?? "";
-            txtBldcRefCurrentPos.Text = m.RefCurrentPos ?? "";
-            txtBldcRefTargetPos.Text = m.RefTargetPos ?? "";
+            txtBldcRefTurnOn.Key = m.RefTurnOn ?? "";
+            txtBldcRefTurnOn2.Key = m.RefTurnOn2 ?? "";
+            txtBldcRefCurrentPos.Key = m.RefCurrentPos ?? "";
+            txtBldcRefTargetPos.Key = m.RefTargetPos ?? "";
             chkBldcReversed.Checked = m.Reversed;
 
             ResetBldcSliders();
@@ -268,7 +268,7 @@ namespace Phidgets2Prosim
                 MessageBox.Show("Select a Phidgets hub for this motor.", "BL DC Motor", MessageBoxButtons.OK, MessageBoxIcon.Warning);
                 return;
             }
-            if (string.IsNullOrWhiteSpace(txtBldcRefTurnOn.Text) || string.IsNullOrWhiteSpace(txtBldcRefCurrentPos.Text) || string.IsNullOrWhiteSpace(txtBldcRefTargetPos.Text))
+            if (string.IsNullOrWhiteSpace(txtBldcRefTurnOn.Key) || string.IsNullOrWhiteSpace(txtBldcRefCurrentPos.Key) || string.IsNullOrWhiteSpace(txtBldcRefTargetPos.Key))
             {
                 MessageBox.Show("Turn-on ref, Current position ref and Target position ref are required.", "BL DC Motor", MessageBoxButtons.OK, MessageBoxIcon.Warning);
                 return;
@@ -294,16 +294,17 @@ namespace Phidgets2Prosim
                 inst.HubPort = (int)nudDeviceHubPort.Value;
                 inst.Reversed = chkBldcReversed.Checked;
                 inst.Offset = (int)sldBldcOffset.Value;
-                inst.RefTurnOn = txtBldcRefTurnOn.Text.Trim();
-                inst.RefTurnOn2 = txtBldcRefTurnOn2.Text.NullIfEmpty()?.Trim();
-                inst.RefCurrentPos = txtBldcRefCurrentPos.Text.Trim();
-                inst.RefTargetPos = txtBldcRefTargetPos.Text.Trim();
+                inst.RefTurnOn = txtBldcRefTurnOn.Key.Trim();
+                inst.RefTurnOn2 = txtBldcRefTurnOn2.Key.NullIfEmpty()?.Trim();
+                inst.RefCurrentPos = txtBldcRefCurrentPos.Key.Trim();
+                inst.RefTargetPos = txtBldcRefTargetPos.Key.Trim();
                 inst.Acceleration = sldBldcAccel.Value;
                 inst.Options = opts;
 
                 if (index < 0) { list.Add(inst); index = list.Count - 1; }
 
                 WriteConfig(cfg);
+                SaveRefs(MotorRange, txtBldcRefTurnOn, txtBldcRefTurnOn2, txtBldcRefCurrentPos, txtBldcRefTargetPos);
                 DisplayInfoLog("BL DC motor saved. Restart the app to apply it.");
                 ShowEditorStatus("✓ Saved (restart to apply)");
 

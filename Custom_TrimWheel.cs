@@ -1,5 +1,4 @@
 ﻿using Phidget22;
-using ProSimSDK;
 using System;
 using System.Collections.Generic;
 using System.Data.Common;
@@ -49,7 +48,7 @@ namespace Phidgets2Prosim
         public Custom_TrimWheel(
             int serial,
             int hubPort,
-            ProSimConnect connection,
+            ISimConnection connection,
             bool reversed,
             double dirtyUp, double dirtyDown,
             double cleanUp, double cleanDown,
@@ -94,10 +93,10 @@ namespace Phidgets2Prosim
             // Put the motor in a known neutral state before any events can arrive
             Stop();
 
-            DataRef dataRefSpeed = new DataRef("system.gauge.G_MIP_FLAP", 100, connection);
-            DataRef dataRefAP = new DataRef("system.gates.B_PITCH_CMD", 100, connection);
+            SimRef dataRefSpeed = connection.CreateRef("system.gauge.G_MIP_FLAP", 100);
+            SimRef dataRefAP = connection.CreateRef("system.gates.B_PITCH_CMD", 100);
 
-            var dataRefTrim = new DataRef("system.gauge.G_PED_ELEV_TRIM", 500, connection);
+            var dataRefTrim = connection.CreateRef("system.gauge.G_PED_ELEV_TRIM", 500);
             dataRefTrim.onDataChange += DataRef_trim_onDataChange;
 
             this.dirtyUp = dirtyUp;
@@ -112,9 +111,9 @@ namespace Phidgets2Prosim
             dataRefAP.onDataChange += DataRef_onAPDataChange;
 
             // ProSim bindings (kept)
-            DataRef dataRef = new DataRef(prosimDataRefFwd, 100, connection);
+            SimRef dataRef = connection.CreateRef(prosimDataRefFwd, 100);
             dataRef.onDataChange += DataRef_onDataChange;
-            DataRef dataRef2 = new DataRef(prosimDataRefBwd, 100, connection);
+            SimRef dataRef2 = connection.CreateRef(prosimDataRefBwd, 100);
             dataRef2.onDataChange += DataRef_onDataChange;
 
             // If encoder for manual trim is configured, create and enable it
@@ -187,7 +186,7 @@ namespace Phidgets2Prosim
 
         }
 
-        private async void DataRef_onFlapsDataChange(DataRef dataRef)
+        private async void DataRef_onFlapsDataChange(SimRef dataRef)
         {
             var value = Convert.ToDouble(dataRef.value);
             Debug.WriteLine("flaps changed  " + dataRef.value);
@@ -195,7 +194,7 @@ namespace Phidgets2Prosim
             UpdateVelocity();
         }
 
-        private async void DataRef_onAPDataChange(DataRef dataRef)
+        private async void DataRef_onAPDataChange(SimRef dataRef)
         {
             var value = Convert.ToBoolean(dataRef.value);
             Debug.WriteLine("AP changed  " + dataRef.value);
@@ -203,7 +202,7 @@ namespace Phidgets2Prosim
             UpdateVelocity();
         }
 
-        private void DataRef_trim_onDataChange(DataRef dataRef)
+        private void DataRef_trim_onDataChange(SimRef dataRef)
         {
             // txtCDU1.Text = dataRef.name;
             //var newTrim = Math.Round((double)dataRef.value, 2);
@@ -250,7 +249,7 @@ namespace Phidgets2Prosim
             Debug.WriteLine("UpdateVelocity bw   " + targetBwdVelocity);
         }
 
-        private async void DataRef_onDataChange(DataRef dataRef)
+        private async void DataRef_onDataChange(SimRef dataRef)
         {
             Debug.WriteLine("trim name " + dataRef.name);
             try

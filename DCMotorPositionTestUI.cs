@@ -125,7 +125,7 @@ namespace Phidgets2Prosim
                     }));
                 }
 
-                var motor = new PhidgetsDCMotor(hub.Serial, port, _prosim.Connection, _dcTuning.Read())
+                var motor = new PhidgetsDCMotor(hub.Serial, port, _sim.Connection, _dcTuning.Read())
                 {
                     Reversed = chkDcReversed.Checked,
                     CurrentLimit = sldDcCurrentLimit.Value,
@@ -133,7 +133,7 @@ namespace Phidgets2Prosim
                     TargetBrakingStrength = 1,
                 };
                 motor.ErrorLog += DisplayErrorLog;
-                var sensor = new PhidgetsVoltageInput(hub.Serial, (int)nudDcViHubPort.Value, (int)nudDcViChannel.Value, _prosim.Connection,
+                var sensor = new PhidgetsVoltageInput(hub.Serial, (int)nudDcViHubPort.Value, (int)nudDcViChannel.Value, _sim.Connection,
                     prosimDataRef: "", prosimDataRefOnOff: "", inputPoints: inPts.ToArray(), outputPoints: outPts.ToArray(),
                     interpolationMode: saved?.InterpolationMode ?? InterpolationMode.Linear, curvePower: saved?.CurvePower ?? 2.0,
                     dataInterval: saved?.DataInterval ?? 50, minChangeDetection: minChange, useRange: saved?.UseRange ?? false);

@@ -1,7 +1,6 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
-using ProSimSDK;
 
 namespace Phidgets2Prosim
 {
@@ -46,7 +45,7 @@ namespace Phidgets2Prosim
 
         // ── Private state ────────────────────────────────────────────────────────
 
-        private readonly ProSimConnect _connection;
+        private readonly ISimConnection _connection;
 
         // ── Startup status (read by the dashboard) ───────────────────────────────
         // Per category: one entry per configured mapping, holding the runtime object it created (or nothing when it failed).
@@ -114,7 +113,7 @@ namespace Phidgets2Prosim
 
         // ── Constructor ──────────────────────────────────────────────────────────
 
-        public PhidgetsDeviceService(ProSimConnect connection)
+        public PhidgetsDeviceService(ISimConnection connection)
         {
             _connection = connection;
         }

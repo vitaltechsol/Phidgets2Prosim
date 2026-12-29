@@ -119,18 +119,18 @@ namespace Phidgets2Prosim.Tests
     public class ProSimRefReleaseTests
     {
         // (checks this ref's own registration: other tests register refs on the same connection in parallel)
-        private static bool Registered(ProSimSDK.DataRef d)
+        private static bool Registered(SimRef d)
         {
-            var refs = R.Get<System.Collections.IDictionary>(Sim.Connection, "_dataRefs");
-            lock (refs) return refs.Contains(R.Get<int>(d, "channel"));
+            var refs = R.Get<System.Collections.IDictionary>(Sim.ProSim, "_dataRefs");
+            lock (refs) return refs.Contains(R.Get<int>(Sim.Under(d), "channel"));
         }
 
         // What the SDK's thread does when ProSim sends a value for `d`: queue it, then process the queue
-        private static void DeliverUpdate(ProSimSDK.DataRef d, object value)
+        private static void DeliverUpdate(SimRef d, object value)
         {
-            var queue = R.Get<Queue<Dictionary<int, object>>>(Sim.Connection, "_dataRefUpdates");
-            lock (queue) queue.Enqueue(new Dictionary<int, object> { { R.Get<int>(d, "channel"), value } });
-            R.Call(Sim.Connection, "processDataRefUpdates");
+            var queue = R.Get<Queue<Dictionary<int, object>>>(Sim.ProSim, "_dataRefUpdates");
+            lock (queue) queue.Enqueue(new Dictionary<int, object> { { R.Get<int>(Sim.Under(d), "channel"), value } });
+            R.Call(Sim.ProSim, "processDataRefUpdates");
         }
 
         [Fact]
@@ -138,7 +138,7 @@ namespace Phidgets2Prosim.Tests
         {
             var vi = Sim.Detached(() => new PhidgetsVoltageInput(Sim.NextSerial(), -1, 0, Sim.Connection, "system.analog.A_CRASH", "",
                 new[] { 0.0, 1.0 }, new[] { 0.0, 10.0 }, InterpolationMode.Linear));
-            var d = R.Get<ProSimSDK.DataRef>(vi, "_dataRef");
+            var d = R.Get<SimRef>(vi, "_dataRef");
             vi.Dispose();
 
             Assert.True(Registered(d));
@@ -152,10 +152,10 @@ namespace Phidgets2Prosim.Tests
             Func<PhidgetsVoltageInput> make = () => Sim.Detached(() => new PhidgetsVoltageInput(Sim.NextSerial(), -1, 0, Sim.Connection,
                 "system.analog.A_SHARED", "", new[] { 0.0, 1.0 }, new[] { 0.0, 10.0 }, InterpolationMode.Linear));
             var first = make();
-            var d = R.Get<ProSimSDK.DataRef>(first, "_dataRef");
+            var d = R.Get<SimRef>(first, "_dataRef");
             first.Dispose();
             var second = make();                                   // e.g. the same input after a reload
-            Assert.Same(d, R.Get<ProSimSDK.DataRef>(second, "_dataRef"));
+            Assert.Same(d, R.Get<SimRef>(second, "_dataRef"));
             second.Dispose();
         }
 
@@ -163,7 +163,7 @@ namespace Phidgets2Prosim.Tests
         public void A_disposed_bldc_motor_unhooks_from_its_refs_but_leaves_them_registered()
         {
             var m = new PhidgetsBLDCMotor(Sim.NextSerial(), 0, Sim.Connection, false, 0, "a.on", "a.cur", "a.tgt", 0.8, null, "a.on2");
-            var current = R.Get<ProSimSDK.DataRef>(m, "_drCurrent");
+            var current = R.Get<SimRef>(m, "_drCurrent");
             Assert.True(Registered(current));
             Assert.NotNull(R.Get<Delegate>(current, "onDataChange"));
             Assert.Equal(4, R.Get<List<Action>>(m, "_release").Count);   // one per ref

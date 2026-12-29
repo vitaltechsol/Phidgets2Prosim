@@ -6,7 +6,9 @@ using System.Windows.Forms;
 namespace Phidgets2Prosim
 {
     /// <summary>
-    /// Text box for a ProSim DataRef name with auto-complete from <see cref="ProsimRefCatalog"/>.
+    /// Text box for a reference of the simulator in use, with auto-complete: a ProSim DataRef from
+    /// <see cref="ProsimRefCatalog"/>, or a reference of the aircraft in Flight Simulator. <see cref="Key"/> is the name to
+    /// keep in config.yaml, which stays the same when the aircraft is switched.
     /// It is still a plain TextBox: type to filter (any part of the name matches), pick with the mouse or
     /// Up/Down + Enter/Tab, or just paste a name. Text that is not in the list is accepted as-is.
     /// Set <see cref="Prefixes"/> to limit the suggestions to the DataRefs a mapping can use.
@@ -29,6 +31,77 @@ namespace Phidgets2Prosim
         /// <summary>True: picking a suggestion inserts the name without its prefix (how most mappings are stored in config.yaml).
         /// False: the full DataRef name is inserted (motors).</summary>
         public bool OmitPrefix { get; set; }
+
+        /// <summary>Where the suggestions come from (typed text, how many). Null: the ProSim DataRefs.</summary>
+        internal Func<string, int, List<ProsimRefInfo>> Source { get; set; }
+
+        /// <summary>The cockpit writes this ref (a switch), instead of reading it (a lamp).</summary>
+        public bool Writes { get; set; }
+
+        /// <summary>Turns <see cref="Key"/> into a full name when it is more than putting the prefix in front.</summary>
+        internal Func<string, string> FullOf { get; set; }
+
+        private string _key = "";
+
+        /// <summary>The name in the config: a ProSim name, or the aircraft's own ref with an @ when there is no ProSim name.
+        /// The box shows what it is on the aircraft in use.</summary>
+        public string Key
+        {
+            get
+            {
+                string text = Text.Trim();
+                if (!AircraftRefs.Active) return text.Length == 0 && OwnRef.Is(_key) ? _key : text;
+                if (_key.Length > 0 && !OwnRef.Is(_key)) return _key;
+                return text.Length == 0 ? "" : (OmitPrefix || Prefixes == null || Prefixes.Length == 0 ? "" : Prefixes[0]) + OwnRef.Mark + text;
+            }
+            set { _key = (value ?? "").Trim(); ShowKey(); KeyShown?.Invoke(); }
+        }
+
+        /// <summary>Another mapping was put in the box (its text can still be the same: empty).</summary>
+        internal event Action KeyShown;
+
+        /// <summary>The name the box was filled with.</summary>
+        internal string LoadedKey => _key;
+
+        internal string FullName(string key)
+        {
+            if (string.IsNullOrWhiteSpace(key)) return null;
+            if (FullOf != null) return FullOf(key);
+            string prefix = OmitPrefix && Prefixes != null && Prefixes.Length > 0 ? Prefixes[0] : "";
+            return key.StartsWith(prefix, StringComparison.OrdinalIgnoreCase) ? key : prefix + key;
+        }
+
+        /// <summary>Shows the key for the aircraft that is in use now.</summary>
+        internal void ShowKey()
+        {
+            bool own = OwnRef.Is(_key);
+            if (!AircraftRefs.Active)
+            {
+                Text = own ? "" : _key;
+                Cue = own ? OwnRef.Show(_key) + ": select a ProSim reference" : "";
+                return;
+            }
+            string to = AircraftRefs.Get(FullName(_key), Writes);
+            if (to == null && own && AircraftRefs.Sim.Catalog?.Find(OwnRef.Show(_key)) != null) to = OwnRef.Show(_key);   // named the same on this aircraft
+            Text = to ?? "";
+            Cue = _key.Length == 0 ? "Type to search" : OwnRef.Show(_key) + ": select a reference";
+        }
+
+        private string _cue = "";
+        private string Cue
+        {
+            set { _cue = value; if (IsHandleCreated) SendMessage(Handle, 0x1501 /* EM_SETCUEBANNER */, (IntPtr)1, value); }
+        }
+
+        protected override void OnHandleCreated(EventArgs e) { base.OnHandleCreated(e); if (_cue.Length > 0) Cue = _cue; }
+
+        [System.Runtime.InteropServices.DllImport("user32.dll", CharSet = System.Runtime.InteropServices.CharSet.Unicode)]
+        private static extern IntPtr SendMessage(IntPtr hWnd, int msg, IntPtr wParam, string lParam);
+
+        private List<ProsimRefInfo> Choices(string text) =>
+            Source != null ? Source(text, MaxItems)
+            : !AircraftRefs.Active ? ProsimRefCatalog.Query(text, Prefixes, MaxItems)
+            : AircraftRefs.Sim.Catalog?.Choices(text, Writes, FullName(_key), MaxItems) ?? new List<ProsimRefInfo>();
 
         /// <summary>Raised when the user picks a suggestion from the list.</summary>
         public event Action<ProsimRefBox, ProsimRefInfo> RefPicked;
@@ -55,11 +128,11 @@ namespace Phidgets2Prosim
 
         private void RefreshPopup(bool showAll)
         {
-            if (!IsHandleCreated || !ProsimRefCatalog.IsLoaded) { ClosePopup(); return; }
+            if (!IsHandleCreated || Source == null && !AircraftRefs.Active && !ProsimRefCatalog.IsLoaded) { ClosePopup(); return; }
             string text = Text.Trim();
             if (text.Length == 0 && !showAll) { ClosePopup(); return; }
 
-            _items = ProsimRefCatalog.Query(text, Prefixes, MaxItems);
+            _items = Choices(text);
             // already typed/pasted a complete name and nothing else matches: nothing to suggest
             if (_items.Count == 0 || (_items.Count == 1 && string.Equals(InsertValue(_items[0]), text, StringComparison.OrdinalIgnoreCase)))
             { ClosePopup(); return; }

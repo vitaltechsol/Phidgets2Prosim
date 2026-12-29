@@ -1,5 +1,4 @@
 ﻿using Phidget22;
-using ProSimSDK;
 using System;
 using System.Diagnostics;
 using System.Threading.Tasks;
@@ -13,7 +12,7 @@ namespace Phidgets2Prosim
         public object InputValue { get; set; }
         public object OffInputValue { get; set; } = 0;
 
-        public PhidgetsButton(int index, string name, ProSimConnect connection, string prosimDataRef, object inputValue, object offInputValue)
+        public PhidgetsButton(int index, string name, ISimConnection connection, string prosimDataRef, object inputValue, object offInputValue)
         {
             ProsimDataRef = prosimDataRef;
             Connection = connection;

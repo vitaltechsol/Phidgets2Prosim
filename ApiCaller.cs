@@ -136,6 +136,9 @@ namespace Phidgets2Prosim
             _hold = new ApiCallHold(info);
         }
 
+        /// <summary>False until the channel has reported its state after (re)attaching: that report is not a switch movement.</summary>
+        public bool BaselineKnown => _baselineKnown;
+
         /// <summary>The channel reported a state; <paramref name="value"/> is what the input sends for it.</summary>
         public void OnState(int value)
         {

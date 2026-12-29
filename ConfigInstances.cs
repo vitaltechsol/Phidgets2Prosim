@@ -323,6 +323,12 @@ namespace Phidgets2Prosim
 	public class GeneralConfig
 	{
 		public string ProSimIP { get; set; }
+		/// <summary>The aircraft in use: "ProSim" (or empty), or the name of an aircraft in the "aircraft" folder.</summary>
+		public string Aircraft { get; set; }
+		/// <summary>The PC Flight Simulator runs on. Empty: this one.</summary>
+		public string MsfsIP { get; set; }
+		/// <summary>The SimConnect port of that PC (as in its SimConnect.xml).</summary>
+		public int MsfsPort { get; set; } = SimConnectAddress.DefaultPort;
 		public string Schema { get; set; }
 		// Default value used for fast blinking outputs
 		public int OutputBlinkFastIntervalMs { get; set; } = 300;

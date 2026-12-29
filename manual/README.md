@@ -2,7 +2,9 @@
 
 ## Overview
 
-Phidgets2Prosim connects Phidgets VINT hubs and modules to ProSim-AR 737. Everything is set up from the application's own screens: you add your hubs, then map each Phidgets channel (inputs, outputs, motors, gauges…) to a ProSim DataRef. Changes are saved automatically to `config.yaml` in the installation folder, so there is no need to edit that file by hand.
+Phidgets2Prosim connects Phidgets VINT hubs and modules to ProSim-AR 737, or directly to PMDG and other aircraft in Microsoft Flight Simulator (ProSim is not needed for those). Everything is set up from the application's own screens: you choose your aircraft, add your hubs, then choose what each Phidgets channel (inputs, outputs, motors, gauges…) is in that aircraft.
+
+This manual says *DataRef* for the reference a mapping uses. With ProSim that is a ProSim DataRef such as `S_OH_BATTERY`; with a PMDG aircraft it is a name from its SDK such as `EVT_OH_ELEC_BATTERY_SWITCH`. The screens and settings are the same. Changes are saved automatically to `config.yaml` in the installation folder, so there is no need to edit that file by hand.
 
 ## Index
 
@@ -27,6 +29,11 @@ Phidgets2Prosim connects Phidgets VINT hubs and modules to ProSim-AR 737. Everyt
 - [Special Drives](#special-drives)
   - [Trim Wheel](#trim-wheel)
   - [Parking Brake](#parking-brake)
+- [Aircraft](#aircraft)
+  - [Add a PMDG aircraft](#add-a-pmdg-aircraft)
+  - [Choose the reference of a device](#choose-the-reference-of-a-device)
+  - [Flight Simulator on another PC](#flight-simulator-on-another-pc)
+  - [Switch aircraft](#switch-aircraft)
 - [Settings](#settings)
 - [When changes take effect](#when-changes-take-effect)
 - [Upgrading from an older version](#upgrading-from-an-older-version)
@@ -46,13 +53,13 @@ ProSim DataRefs reference: [ProSim DataRefs list](https://docs.google.com/spread
    - If you use more than one PC, install it on a secondary PC. USB-connected Phidgets must be plugged into that same secondary PC, not the main ProSim PC.
 
 3. **Run**
-   - Start ProSim.
+   - Start ProSim or Flight Simulator.
    - Close the Phidgets Control Panel (or at least close any channels open in it). A channel open in the Control Panel cannot be used by this application.
    - Start `Phidgets2Prosim.exe`.
 
-On first run the application creates an empty `config.yaml` and opens on the Dashboard. Then:
+On first run the application asks **What do you fly?** Then:
 
-1. Enter the ProSim IP address on the [Dashboard](#dashboard) and connect.
+1. Choose ProSim, or your aircraft (see [Aircraft](#aircraft)). For ProSim, enter its IP address on the [Dashboard](#dashboard) and connect.
 2. Add your hubs on [Manage Hubs](#manage-hubs).
 3. Create your mappings on [I/O Mappings](#io-mappings-the-basics).
 
@@ -70,17 +77,20 @@ The sidebar on the left switches between the pages:
 | **Manage Hubs** | Find and add the Phidgets hubs the application uses |
 | **I/O Mappings** | Add, edit and delete the mapping for every channel |
 | **Special Drives** | Trim wheel motor and parking brake |
+| **Aircraft** | Choose what you fly: ProSim, PMDG or another Flight Simulator aircraft |
 | **Settings** | Blink speeds and default dim level for outputs |
+
+The **AIRCRAFT** list at the top selects what the cockpit is connected to: ProSim or one of your other [aircraft](#aircraft).
 
 Below the pages, **ProSim Shortcuts** lists one button for each [Buttons](#buttons) mapping (only when there are some).
 
-The ProSim connection status (Connected / Paused / Disconnected) stays visible at the bottom of the sidebar on every page.
+The connection status (Connected / Paused / Disconnected) stays visible at the bottom of the sidebar on every page.
 
 When an error is logged or a device stops being detected, a red dot appears on the application's taskbar button, so you notice it even while the window is in the background. It goes away when the device is back, or when you press **Acknowledge** or **Clear** on the console log. (Windows hides the dot when the taskbar uses small buttons.)
 
 Keyboard shortcuts:
 
-- **Ctrl+S**: save the mapping (I/O Mappings and Special Drives)
+- **Ctrl+S**: save the mapping (I/O Mappings, Special Drives and Aircraft)
 - **Ctrl+N**: start a new mapping (I/O Mappings)
 - **Del**: delete the selected mapping or hub
 - **Esc** in the search box: clear the search
@@ -91,6 +101,8 @@ Keyboard shortcuts:
 
 - **ProSim IP**: address of the PC running ProSim (`127.0.0.1` if it is the same PC). Press **Save** to remember it.
 - **Connect / Disconnect**: connects to ProSim. At startup the application opens all outputs and then connects automatically.
+
+With another [aircraft](#aircraft) in use the bar shows **MSFS IP** and **Port** instead. Leave the IP empty when Flight Simulator runs on this PC. For another PC enter its IP address and SimConnect port, then press **Save** (see [Flight Simulator on another PC](#flight-simulator-on-another-pc)). The application keeps waiting for Flight Simulator (*Waiting for MSFS*) until you press **Stop**.
 
 Below that, two tabs:
 
@@ -540,6 +552,78 @@ Gates can't be set to Variable, so the relay and the release must be Outputs.
 
 ---
 
+## Aircraft
+
+Choose what you fly: ProSim, a PMDG aircraft, or any other aircraft in Microsoft Flight Simulator. You can add several and switch between them with the **AIRCRAFT** list at the top of the sidebar. They all use the same hardware setup.
+
+For Flight Simulator the application needs `SimConnect.dll` in its folder (or the Flight Simulator SDK installed).
+
+### Add a PMDG aircraft
+
+1. On the **Aircraft** page press **+ Add aircraft** (or choose it on the first start). PMDG aircraft on this PC are found by themselves. Otherwise choose **Another PMDG aircraft…** and select its SDK file in `Community\pmdg-aircraft-…\Documentation\SDK`.
+2. Let the aircraft send its data, or lights and gauges stay off. Close Flight Simulator, open the options file of the aircraft (`737_Options.ini` for the 737, in the `work` folder of the aircraft) and add these lines at the end:
+
+   ```
+   [SDK]
+   EnableDataBroadcast=1
+   ```
+
+### Choose the reference of a device
+
+Add your devices on [I/O Mappings](#io-mappings-the-basics) as usual. Type part of a name in the reference field, for example `battery`, and pick it from the list.
+
+- For an input the application fills in the on and off values of that switch and shows what they mean, for example *On sends 2 (ON), off sends 0 (OFF)*. Press **Change** to use others.
+- **Control** says how it works in the aircraft: a switch that sends its position, or a push button. It is chosen for you; change it when the control does not respond as it should.
+
+Besides the names in the SDK file you can use:
+
+| Reference | Meaning |
+|---|---|
+| `A:GENERAL ENG THROTTLE LEVER POSITION:1, percent` | A Flight Simulator variable with its unit |
+| `L:MyVariable` | A local variable of the aircraft |
+| `K:PARKING_BRAKES` | A Flight Simulator event |
+| `#69633` | A PMDG event by its number |
+
+### Flight Simulator on another PC
+
+On the PC that runs Flight Simulator:
+
+1. Close Flight Simulator and open its `SimConnect.xml`:
+
+   | Version | Folder |
+   |---|---|
+   | 2024, Microsoft Store | `%LOCALAPPDATA%\Packages\Microsoft.Limitless_8wekyb3d8bbwe\LocalCache` |
+   | 2024, Steam | `%APPDATA%\Microsoft Flight Simulator 2024` |
+   | 2020, Microsoft Store | `%LOCALAPPDATA%\Packages\Microsoft.FlightSimulator_8wekyb3d8bbwe\LocalCache` |
+   | 2020, Steam | `%APPDATA%\Microsoft Flight Simulator` |
+
+2. In the section *Static IP4 port*, change `<Scope>local</Scope>` to `<Scope>global</Scope>`. Its `<Port>` is the port to enter in the application (normally `500`).
+3. Allow that TCP port in the Windows firewall for your private network, then start Flight Simulator.
+
+On this PC enter the IP address and port on the [Dashboard](#dashboard) and press **Save**. For a PMDG aircraft, copy its SDK file (`…_SDK.h`) from the other PC and select it with **Another PMDG aircraft…**.
+
+The application writes the address to `SimConnect.cfg` next to `config.yaml`. Do not edit that file.
+
+### When a control does not respond
+
+Move it and look at the [Dashboard](#dashboard) and its **Console log**:
+
+- *It has no … reference, so nothing was sent*: choose one on I/O Mappings, or use the suggestions on the **Aircraft** page.
+- *Did not move to …*: it was sent, but the aircraft did not follow. The gear lever, for example, is locked on the ground.
+- Nothing appears: the application does not see the switch. Check its hub, port and channel.
+
+### Switch aircraft
+
+Pick the aircraft in the list at the top of the sidebar. Outputs and motors stay open. Lamps, relays and sounds are switched off until the new aircraft reports them; gauges and motors stay where they are. The choice is remembered for the next start.
+
+A device does something in an aircraft once it has a reference for it. Those without one are orange on I/O Mappings: open the mapping, choose the reference and save. The Dashboard says how many inputs have none, and names the one you moved last. Each mapping keeps one reference per aircraft, and shows its ProSim name when it has one.
+
+If you already have a ProSim setup, the **Aircraft** page is quicker. It lists every DataRef you use, suggests what it is in the new aircraft and lets you accept several suggestions at once (select rows with **Ctrl** or **Shift**, then **Use suggestions**). Check them in the aircraft afterwards. **Skip** is for what the aircraft does not have. The trim wheel and parking brake of [Special Drives](#special-drives) are listed there too.
+
+Every aircraft is one file in the `aircraft` folder next to `config.yaml`. Copy both to move your setup to another PC.
+
+---
+
 ## Settings
 
 Defaults for dimmable and blinking outputs. Changes are saved automatically.
@@ -557,6 +641,7 @@ Defaults for dimmable and blinking outputs. Changes are saved automatically.
 | Change | Takes effect |
 |---|---|
 | Inputs, Multi-Input, Voltage In, Links, Buttons | Immediately after **Save** (a Link also picks up changes to the Outputs and Voltage Outs it uses right away) |
+| References of an aircraft, switching aircraft | Immediately |
 | Outputs, Gates, Audio, Encoders, Voltage Out, DC Motors, BL DC Motors, Special Drives, hubs | After restarting the application |
 
 The editor and the console log tell you when a restart is needed ("Saved (restart to apply)").
@@ -565,7 +650,7 @@ The editor and the console log tell you when a restart is needed ("Saved (restar
 
 ## Upgrading from an older version
 
-- Copy your existing `config.yaml` into the new installation folder before you start the application.
+- Copy your existing `config.yaml` (and the `aircraft` folder, if you have one) into the new installation folder before you start the application.
 - Older versions listed hubs by name only. On first start the application upgrades the file automatically, searches the network to fill in each hub's serial number, and keeps a backup of the original file as `config.yaml.v1.bak`. Afterwards, open **Manage Hubs** to check that all your hubs are listed with a serial number.
 - All your existing mappings appear on the I/O Mappings page and can be edited there. Settings that the editor doesn't show (for example the advanced SIN/COS settings of a Voltage Out) are kept when you save.
 - Links made with an older version carried their own hub, port and channel. Those links no longer run and show **(not found)** in the list. Set the input and the output to **Connect to: Variable** with a name, then pick them in the link.

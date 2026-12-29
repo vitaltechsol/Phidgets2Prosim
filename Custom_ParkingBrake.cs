@@ -6,7 +6,7 @@ namespace Phidgets2Prosim
 {
 	internal class Custom_ParkingBrake : PhidgetDevice
 	{
-		private readonly ProSimConnect _connection;
+		private readonly ISimConnection _connection;
 
 		// Hard-coded ProSim DataRefs
 		private const string REF_TOE_LEFT = "system.analog.A_FC_TOEBRAKE_LEFT_CAPT";
@@ -19,6 +19,9 @@ namespace Phidgets2Prosim
 		// or the physical handle and the simulated aircraft state can diverge
 		// permanently (the "stuck handle" failure mode).
 		private const string REF_RELEASE = "system.gates.B_PARKING_BRAKE_RELEASE";
+
+		/// <summary>The ProSim refs the parking brake reads (to map them for another aircraft).</summary>
+		internal static readonly string[] Refs = { REF_TOE_LEFT, REF_TOE_RIGHT, REF_S_MIP, REF_I_MIP, REF_RELEASE };
 
 		// Config - engage
 		private readonly string _switchVariable;
@@ -62,16 +65,16 @@ namespace Phidgets2Prosim
 
 		private const int ToeLogDelta = 25;
 
-		private DataRef _drToeL;
-		private DataRef _drToeR;
-		private DataRef _drS;
-		private DataRef _drIMip;
-		private DataRef _drRelease;
+		private SimRef _drToeL;
+		private SimRef _drToeR;
+		private SimRef _drS;
+		private SimRef _drIMip;
+		private SimRef _drRelease;
 
 		private IDisposable _switchSubscription;
 
 		public Custom_ParkingBrake(
-			ProSimConnect connection,
+			ISimConnection connection,
 			string switchVariable,
 			string relayVariable,
 			int toeBrakeThreshold = 1000,
@@ -91,11 +94,11 @@ namespace Phidgets2Prosim
 			_releaseMaxTimeOnMs = releaseMaxTimeOnMs;
 
 			// ProSim DataRefs (50 ms)
-			_drToeL = new DataRef(REF_TOE_LEFT, 50, _connection);
-			_drToeR = new DataRef(REF_TOE_RIGHT, 50, _connection);
-			_drS = new DataRef(REF_S_MIP, 50, _connection);
-			_drIMip = new DataRef(REF_I_MIP, 50, _connection);
-			_drRelease = new DataRef(REF_RELEASE, 50, _connection);
+			_drToeL = _connection.CreateRef(REF_TOE_LEFT, 50);
+			_drToeR = _connection.CreateRef(REF_TOE_RIGHT, 50);
+			_drS = _connection.CreateRef(REF_S_MIP, 50);
+			_drIMip = _connection.CreateRef(REF_I_MIP, 50);
+			_drRelease = _connection.CreateRef(REF_RELEASE, 50);
 
 			_drToeL.onDataChange += d =>
 			{

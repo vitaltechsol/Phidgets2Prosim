@@ -115,8 +115,24 @@ namespace Phidgets2Prosim
             foreach (var cand in new[] { name, Switches + name, Gates + name, Indicators + name, Analog + name, Gauges + name })
                 foreach (var r in all)
                     if (string.Equals(r.Name, cand, StringComparison.OrdinalIgnoreCase)) return r;
-            return null;
+            return BuiltIn.TryGetValue(name, out string d) ? new ProsimRefInfo { Name = name, Description = d } : null;
         }
+
+        // The special drives use these whether or not there is a ProSim to describe them
+        private static readonly Dictionary<string, string> BuiltIn = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase)
+        {
+            { "system.gauge.G_MIP_FLAP", "Trim wheel: flap position" },
+            { "system.gates.B_PITCH_CMD", "Trim wheel: autopilot engaged" },
+            { "system.gauge.G_PED_ELEV_TRIM", "Trim wheel: elevator trim position" },
+            { "system.gates.B_TRIM_MOTOR_UP", "Trim wheel: trim motor turns up" },
+            { "system.gates.B_TRIM_MOTOR_DOWN", "Trim wheel: trim motor turns down" },
+            { "system.encoders.E_TRIM_WHEEL", "Trim wheel: turned by hand" },
+            { "system.analog.A_FC_TOEBRAKE_LEFT_CAPT", "Parking brake: left toe brake [0 - 1024]" },
+            { "system.analog.A_FC_TOEBRAKE_RIGHT_CAPT", "Parking brake: right toe brake [0 - 1024]" },
+            { "system.switches.S_MIP_PARKING_BRAKE", "Parking brake: lever" },
+            { "system.indicators.I_MIP_PARKING_BRAKE", "Parking brake: light" },
+            { "system.gates.B_PARKING_BRAKE_RELEASE", "Parking brake: release" },
+        };
 
         /// <summary>Value labels from a description such as "Flt Ctrl A [0:Off, 1:Stby Rud, 2:A On]" (-> {0:"Off", 1:"Stby Rud", 2:"A On"}).</summary>
         public static Dictionary<int, string> ParseValueLabels(string description)

@@ -1,5 +1,4 @@
 ﻿using Phidget22;
-using ProSimSDK;
 using System;
 using System.Diagnostics;
 using System.Threading.Tasks;
@@ -65,7 +64,7 @@ namespace Phidgets2Prosim
 
         private double _scaledValue = 0.0;
         private bool _loggedBadPoints;
-        private readonly DataRef _dataRef;
+        private readonly SimRef _dataRef;
 
         /// <summary>True once a reading came in (<see cref="ScaledValue"/> starts at 0 before that).</summary>
         public bool HasValue { get; private set; }
@@ -83,7 +82,7 @@ namespace Phidgets2Prosim
             }
         }
 
-        public PhidgetsVoltageInput(int serial, int hubPort, int channel, ProSimConnect connection,
+        public PhidgetsVoltageInput(int serial, int hubPort, int channel, ISimConnection connection,
             string prosimDataRef,
             string prosimDataRefOnOff,
             double[] inputPoints,

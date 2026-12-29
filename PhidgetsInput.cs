@@ -1,5 +1,4 @@
 ﻿using Phidget22;
-using ProSimSDK;
 using System.Diagnostics;
 using System.Runtime.Remoting.Channels;
 using System.Threading.Tasks;
@@ -29,7 +28,7 @@ namespace Phidgets2Prosim
 		public System.Collections.Generic.List<ApiCallInst> ApiCalls { get => _api.Calls; set => _api.Calls = value; }
 		private readonly InputApiCalls _api;
 
-		public PhidgetsInput(int serial, int hubPort, int channel, ProSimConnect connection, string prosimDataRef, int inputValue = 1, int offInputValue = 0)
+		public PhidgetsInput(int serial, int hubPort, int channel, ISimConnection connection, string prosimDataRef, int inputValue = 1, int offInputValue = 0)
 		{
 
 			ProsimDataRef = prosimDataRef;
@@ -75,7 +74,7 @@ namespace Phidgets2Prosim
 				{
 					bool currentState = digitalInput.State;
 					SendInfoLog($"[Input] (RE)ATTACHED {ProsimDataRef} [{HubPort}] Ch:{Channel} - current physical state: {currentState}. Re-syncing.");
-					WriteState(currentState);
+					WriteState(currentState, sync: true);
 					return;
 				}
 				catch (Phidget22.PhidgetException)
@@ -98,11 +97,14 @@ namespace Phidgets2Prosim
 		private void StateChange(object sender, Phidget22.Events.DigitalInputStateChangeEventArgs e)
 		{
 			SendInfoLog($"--> [{HubPort}] Ch {Channel}: {e.State} | Ref: {ProsimDataRef} - inputValue: {InputValue} - offInputValue {OffInputValue}");
-			WriteState(e.State);
+			WriteState(e.State, sync: !_api.BaselineKnown);
 			_api.OnState(e.State ? InputValue : OffInputValue);   // not on the first report after (re)attach; after the hold time
 		}
 
-		private void WriteState(bool on)
+		private void WriteState(bool on) => WriteState(on, false);
+
+		// sync: the input was just attached and reports where the switch is; nobody moved it
+		private void WriteState(bool on, bool sync)
 		{
 			// If ref is "test" or blank, SKIP ProSim write but still update the Variable (if any)
 			if (string.IsNullOrWhiteSpace(ProsimDataRef) || ProsimDataRef == "test")
@@ -118,7 +120,7 @@ namespace Phidgets2Prosim
 
 			try
 			{
-				WriteRef(ProsimDataRef, 1000).value = on ? InputValue : OffInputValue;
+				WriteRef(ProsimDataRef, 1000).Write(on ? InputValue : OffInputValue, sync);
 
 				// Mirror to Variable too (when configured)
 				if (!string.IsNullOrEmpty(UserVariable))

@@ -3,7 +3,6 @@ using System.Linq;
 using System.Threading.Tasks;
 using System.Windows.Forms;
 using Phidget22;
-using ProSimSDK;
 
 namespace Phidgets2Prosim
 {
@@ -14,7 +13,7 @@ namespace Phidgets2Prosim
         private ModernButton btnInputTest;
         private Label lblInputTestStatus;
         private DigitalInput _inputTestDi;
-        private DataRef _inputTestDataRef;
+        private SimRef _inputTestDataRef;
         private string _inputTestRefName;
         private Timer _inputTestTimer;
         private bool _inputTestRunning;
@@ -101,11 +100,11 @@ namespace Phidgets2Prosim
             }
 
             _inputTestRefName = null; _inputTestDataRef = null;
-            string refText = txtDeviceProsimRef.Text.Trim();
-            if (refText.Length > 0 && _prosim.IsConnected)
+            string refText = txtDeviceProsimRef.Key.Trim();
+            if (refText.Length > 0 && _sim.IsConnected)
             {
                 _inputTestRefName = refText.StartsWith("system.", StringComparison.OrdinalIgnoreCase) ? refText : ProsimRefCatalog.Switches + refText;
-                try { _inputTestDataRef = new DataRef(_inputTestRefName, 100, _prosim.Connection); } catch { _inputTestDataRef = null; }
+                try { _inputTestDataRef = _sim.Connection.CreateRef(_inputTestRefName, 100); } catch { _inputTestDataRef = null; }
             }
 
             _inputTestStarting = false;
@@ -158,9 +157,9 @@ namespace Phidgets2Prosim
                 string live;
                 try { live = Convert.ToString(_inputTestDataRef.value, System.Globalization.CultureInfo.InvariantCulture); }
                 catch { live = "unavailable"; }
-                sb.Append("ProSim live value (" + _inputTestRefName + "):  " + live);
+                sb.Append(_sim.Name + " live value (" + _inputTestRefName + "):  " + live);
             }
-            else sb.Append(_prosim.IsConnected ? "ProSim live value:  pick a ProSim ref to see it" : "ProSim live value:  not connected");
+            else sb.Append(_sim.Name + " live value:  " + (_sim.IsConnected ? "select a reference to see it" : "not connected"));
             lblInputTestStatus.Text = sb.ToString();
         }
     }

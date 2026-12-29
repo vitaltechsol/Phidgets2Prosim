@@ -106,7 +106,34 @@ namespace Phidgets2Prosim
 
         public void SaveProSimIP(string ip)
         {
-            if (!File.Exists(ConfigFile)) return;
+            if (SaveGeneral("ProSimIP", ip)) RaiseInfo("ProSim IP saved: " + ip);
+        }
+
+        // ── Flight Simulator on another PC ───────────────────────────────────────
+
+        public SimConnectAddress LoadMsfsAddress()
+        {
+            var g = Load()?.GeneralConfig;
+            return new SimConnectAddress(g?.MsfsIP, g?.MsfsPort ?? SimConnectAddress.DefaultPort);
+        }
+
+        public void SaveMsfsAddress(SimConnectAddress a)
+        {
+            if (SaveGeneral("MsfsIP", YamlScalar(a.Host)) && SaveGeneral("MsfsPort", a.Port.ToString(System.Globalization.CultureInfo.InvariantCulture)))
+                RaiseInfo("Flight Simulator address saved: " + a);
+        }
+
+        // ── Aircraft ─────────────────────────────────────────────────────────────
+
+        /// <summary>The name of the aircraft in use; empty for ProSim.</summary>
+        public string LoadAircraft() => Load()?.GeneralConfig?.Aircraft ?? string.Empty;
+
+        public bool SaveAircraft(string name) => SaveGeneral("Aircraft", YamlScalar(name));
+
+        // Sets one key of GeneralConfig in place: the rest of the file, comments included, is not touched
+        private bool SaveGeneral(string key, string yamlValue)
+        {
+            if (!File.Exists(ConfigFile)) return false;
             try
             {
                 var lines = File.ReadAllLines(ConfigFile);
@@ -114,9 +141,9 @@ namespace Phidgets2Prosim
                 bool found = false;
                 foreach (var line in lines)
                 {
-                    if (line.TrimStart().StartsWith("ProSimIP:"))
+                    if (line.TrimStart().StartsWith(key + ":"))
                     {
-                        sb.AppendLine("  ProSimIP: " + ip);
+                        sb.AppendLine("  " + key + ": " + yamlValue);
                         found = true;
                     }
                     else
@@ -130,15 +157,16 @@ namespace Phidgets2Prosim
                     // Put the key inside GeneralConfig (appending at the end of the file landed it under whatever section came last)
                     var rx = new System.Text.RegularExpressions.Regex(@"^GeneralConfig:[ \t]*\r?\n", System.Text.RegularExpressions.RegexOptions.Multiline);
                     text = rx.IsMatch(text)
-                        ? rx.Replace(text, m => m.Value + "  ProSimIP: " + ip + Environment.NewLine, 1)
-                        : "GeneralConfig:" + Environment.NewLine + "  ProSimIP: " + ip + Environment.NewLine + Environment.NewLine + text;
+                        ? rx.Replace(text, m => m.Value + "  " + key + ": " + yamlValue + Environment.NewLine, 1)
+                        : "GeneralConfig:" + Environment.NewLine + "  " + key + ": " + yamlValue + Environment.NewLine + Environment.NewLine + text;
                 }
                 File.WriteAllText(ConfigFile, text);
-                RaiseInfo("ProSim IP saved: " + ip);
+                return true;
             }
             catch (Exception ex)
             {
-                RaiseError("Error saving ProSim IP: " + ex.Message);
+                RaiseError("Error saving " + key + ": " + ex.Message);
+                return false;
             }
         }
 

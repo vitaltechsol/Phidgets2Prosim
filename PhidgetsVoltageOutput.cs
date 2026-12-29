@@ -1,5 +1,4 @@
 ﻿using Phidget22;
-using ProSimSDK;
 using System.Diagnostics;
 using System;
 using System.Threading.Tasks;
@@ -116,7 +115,7 @@ namespace Phidgets2Prosim
 
         private readonly Timer timer;
 
-        public PhidgetsVoltageOutput(int deviceSerialN, int hubPort, string prosimDataRef, ProSimConnect connection)
+        public PhidgetsVoltageOutput(int deviceSerialN, int hubPort, string prosimDataRef, ISimConnection connection)
         {
             timer = new Timer(Interval);
             timer.Elapsed += OnTimerElapsed;
@@ -132,7 +131,7 @@ namespace Phidgets2Prosim
             try
             {
                 // Set ProSim dataref
-                DataRef dataRef = new DataRef(prosimDataRef, 5, connection);
+                SimRef dataRef = connection.CreateRef(prosimDataRef, 5);
                 dataRef.onDataChange += DataRef_onDataChange;
             }
             catch (Exception ex)
@@ -215,7 +214,7 @@ namespace Phidgets2Prosim
             }
         }
 
-        private void DataRef_onDataChange(DataRef dataRef)
+        private void DataRef_onDataChange(SimRef dataRef)
         {
             var value = Math.Round(Convert.ToDouble(dataRef.value), 3);
             GotoValue(value, dataRef.name);

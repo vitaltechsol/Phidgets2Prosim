@@ -127,7 +127,7 @@ namespace Phidgets2Prosim
                 case Health.Ok:       return "Running";
                 case Health.Failed:   return "Not detected";
                 case Health.Starting: return "Starting…";
-                case Health.Waiting:  return "Waits for ProSim";
+                case Health.Waiting:  return "Waits for " + SimName.Current;
                 default:              return "";
             }
         }
@@ -248,7 +248,7 @@ namespace Phidgets2Prosim
 
                 string hint = c.Failed > 0 ? c.Failed + " not detected"
                             : c.Starting > 0 ? "Starting…"
-                            : c.Waiting > 0 ? "Waits for ProSim"
+                            : c.Waiting > 0 ? "Waits for " + SimName.Current
                             : "All running";
                 TextRenderer.DrawText(g, hint, Theme.Small, new Rectangle(r.X + 14, r.Bottom - 22, r.Width - 22, 16), Fore(c.Health), Line);
             }

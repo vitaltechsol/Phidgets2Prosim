@@ -11,15 +11,15 @@ namespace Phidgets2Prosim.Tests
     /// </summary>
     public class ProSimRefReuseTests
     {
-        private static bool Registered(ProSimSDK.DataRef d)
+        private static bool Registered(SimRef d)
         {
-            var refs = R.Get<System.Collections.IDictionary>(Sim.Connection, "_dataRefs");
-            lock (refs) return refs.Contains(R.Get<int>(d, "channel"));
+            var refs = R.Get<System.Collections.IDictionary>(Sim.ProSim, "_dataRefs");
+            lock (refs) return refs.Contains(R.Get<int>(Sim.Under(d), "channel"));
         }
 
-        private static ProSimSDK.DataRef OnlyRef(PhidgetDevice d)
+        private static SimRef OnlyRef(PhidgetDevice d)
         {
-            var refs = R.Get<Dictionary<string, ProSimSDK.DataRef>>(d, "_refs");
+            var refs = R.Get<Dictionary<string, SimRef>>(d, "_refs");
             Assert.Single(refs);
             foreach (var r in refs.Values) return r;
             return null;
@@ -70,7 +70,7 @@ namespace Phidgets2Prosim.Tests
             Assert.Equal(1, vi.WriteRefCount);
 
             var onOff = OnlyRef(vi);
-            var main = R.Get<ProSimSDK.DataRef>(vi, "_dataRef");
+            var main = R.Get<SimRef>(vi, "_dataRef");
             vi.Dispose();
             Assert.Equal(0, vi.WriteRefCount);
             Assert.True(Registered(onOff));

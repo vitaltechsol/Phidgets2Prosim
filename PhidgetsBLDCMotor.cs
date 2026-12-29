@@ -1,5 +1,4 @@
 ﻿using Phidget22;
-using ProSimSDK;
 using System;
 using System.Diagnostics;
 using System.Timers;
@@ -81,7 +80,7 @@ namespace Phidgets2Prosim
         public PhidgetsBLDCMotor(
             int serial,
             int hubPort,
-            ProSimConnect connection,
+            ISimConnection connection,
             bool reversed,
             int offset,
             string refTurnOn,
@@ -161,7 +160,7 @@ namespace Phidgets2Prosim
         public string StartupError { get; private set; }
 
         private double _acceleration;
-        private readonly DataRef _drCurrent;
+        private readonly SimRef _drCurrent;
 
         /// <summary>
         /// Sets the tuning; a value left null gets its built-in default (so clearing a field in the editor test goes back to
@@ -302,7 +301,7 @@ namespace Phidgets2Prosim
             _ = OpenAsync();
         }
 
-        private void DataRef_onCurrentPosChanged(DataRef dataRef)
+        private void DataRef_onCurrentPosChanged(SimRef dataRef)
         {
             if (!_motorOn) return;
             OnCurrentPos(SafeToDouble(dataRef.value));
@@ -319,13 +318,13 @@ namespace Phidgets2Prosim
             }
         }
 
-		private void DataRef_onTurnOnChanged(DataRef dataRef)
+		private void DataRef_onTurnOnChanged(SimRef dataRef)
 		{
 			_turnOnState1 = SafeToBool(dataRef.value);
 			ApplyTurnOnState();
 		}
 
-		private void DataRef_onTurnOn2Changed(DataRef dataRef)
+		private void DataRef_onTurnOn2Changed(SimRef dataRef)
 		{
 			_turnOnState2 = SafeToBool(dataRef.value);
 			ApplyTurnOnState();
@@ -339,7 +338,7 @@ namespace Phidgets2Prosim
 			_motorOn = newOn;
 		}
 
-		private void DataRef_onTargetChanged(DataRef dataRef)
+		private void DataRef_onTargetChanged(SimRef dataRef)
         {
             if (!_motorOn || _testing) return;
             double t = SafeToDouble(dataRef.value) - Offset;

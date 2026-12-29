@@ -31,23 +31,26 @@ namespace Phidgets2Prosim
             this.pnlPageHubs = new System.Windows.Forms.Panel();
             this.pnlPageDevices = new System.Windows.Forms.Panel();
             this.pnlPageSpecial = new System.Windows.Forms.Panel();
+            this.pnlPageAircraft = new System.Windows.Forms.Panel();
             this.pnlPageSettings = new System.Windows.Forms.Panel();
 
             InitializeSidebar_Custom();
 
-            // ── Main content: five pages stacked, one visible at a time ──────
+            // ── Main content: six pages stacked, one visible at a time ──────
             this.pnlMainContent.Dock = DockStyle.Fill;
             this.pnlMainContent.BackColor = Theme.Page;
             this.pnlMainContent.Controls.Add(this.pnlPageDashboard);
             this.pnlMainContent.Controls.Add(this.pnlPageHubs);
             this.pnlMainContent.Controls.Add(this.pnlPageDevices);
             this.pnlMainContent.Controls.Add(this.pnlPageSpecial);
+            this.pnlMainContent.Controls.Add(this.pnlPageAircraft);
             this.pnlMainContent.Controls.Add(this.pnlPageSettings);
 
             InitializeDashboardPage_Custom();
             InitializeHubsPage_Custom();
             InitializeDevicesPage_Custom();
             InitializeSpecialPage_Custom();
+            InitializeAircraftPage_Custom();
             InitializeSettingsPage_Custom();
 
             // ── Form ─────────────────────────────────────────────────────────
@@ -87,14 +90,17 @@ namespace Phidgets2Prosim
                 AutoSize = true, Location = new Point(19, 44), BackColor = Color.Transparent,
             };
 
-            int y = 84;
+            InitializeAircraftSwitcher(72);
+
+            int y = 124;
             this.btnNavDashboard = CreateNavButton("Dashboard", y); y += 40;
             this.btnNavHubs      = CreateNavButton("Manage Hubs", y); y += 40;
             this.btnNavDevices   = CreateNavButton("I/O Mappings", y); y += 40;
             this.btnNavSpecial   = CreateNavButton("Special Drives", y); y += 40;
+            this.btnNavAircraft  = CreateNavButton("Aircraft", y); y += 40;
             this.btnNavSettings  = CreateNavButton("Settings", y);
 
-            // ProSim status stays visible on every page (mirrors the dashboard status, see Form1 constructor)
+            // The simulator status stays visible on every page (mirrors the dashboard status, see Form1 constructor)
             this.lblSidebarStatus = new Label
             {
                 Dock = DockStyle.Bottom, Height = 26, Text = "● DISCONNECTED", Font = new Font("Segoe UI Semibold", 7.5F),
@@ -113,6 +119,7 @@ namespace Phidgets2Prosim
             this.pnlSidebar.Controls.Add(this.btnNavHubs);
             this.pnlSidebar.Controls.Add(this.btnNavDevices);
             this.pnlSidebar.Controls.Add(this.btnNavSpecial);
+            this.pnlSidebar.Controls.Add(this.btnNavAircraft);
             this.pnlSidebar.Controls.Add(this.btnNavSettings);
             this.pnlSidebar.Controls.Add(this.lblSidebarStatus);
             this.pnlSidebar.Controls.Add(this.lblSidebarVersion);   // added last = docks closest to the bottom edge
@@ -206,9 +213,8 @@ namespace Phidgets2Prosim
 
             // ── Connection bar ───────────────────────────────────────────────
             this.cardProsimConn = NewCard(new Padding(16, 8, 12, 8), new Padding(0, 0, 0, 12));
-            var bar = NewLayout(5, 1);
-            bar.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
-            bar.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, 170F));
+            var bar = NewLayout(8, 1);   // (ProSim has an address, Flight Simulator an address and a port: the others are hidden)
+            for (int i = 0; i < 5; i++) bar.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
             bar.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
             bar.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100F));
             bar.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
@@ -219,7 +225,13 @@ namespace Phidgets2Prosim
                 Text = "ProSim IP", Font = Theme.Semibold, ForeColor = Theme.Text, AutoSize = true,
                 Anchor = AnchorStyles.Left, Margin = new Padding(0, 0, 10, 0), UseMnemonic = false,
             };
-            this.txtProsimIP = new ModernTextBox { Text = "127.0.0.1", Anchor = AnchorStyles.Left | AnchorStyles.Right, Margin = new Padding(0) };
+            this.txtProsimIP = new ModernTextBox { Text = "127.0.0.1", Width = 170, Anchor = AnchorStyles.Left, Margin = new Padding(0) };
+            this.txtMsfsIP = new ModernTextBox { Width = 130, Anchor = AnchorStyles.Left, Margin = new Padding(0), Visible = false };
+            this.txtMsfsIP.HandleCreated += (s, e) => SendMessage(this.txtMsfsIP.Handle, EM_SETCUEBANNER, (System.IntPtr)1, "this PC");
+            this.lblMsfsPort = new Label { Text = "Port", Font = Theme.Semibold, ForeColor = Theme.Text, AutoSize = true, Anchor = AnchorStyles.Left, Margin = new Padding(12, 0, 8, 0), Visible = false };
+            this.txtMsfsPort = new ModernTextBox { Width = 52, Anchor = AnchorStyles.Left, Margin = new Padding(0), Visible = false };
+            _tips.SetToolTip(this.txtMsfsIP, "The IP address of the PC that runs Flight Simulator. Leave it empty when that is this PC.");
+            _tips.SetToolTip(this.txtMsfsPort, "The SimConnect port in SimConnect.xml on that PC (500 unless it was changed). Not used for this PC.");
             this.btnSaveProsimIP = new ModernButton { Text = "Save", Kind = ButtonKind.Secondary, Size = new Size(64, 28), Anchor = AnchorStyles.Left, Margin = new Padding(8, 0, 0, 0) };
             this.connectionStatusLabel = new Label
             {
@@ -227,13 +239,16 @@ namespace Phidgets2Prosim
                 AutoSize = false, Dock = DockStyle.Fill, TextAlign = ContentAlignment.MiddleLeft, Margin = new Padding(18, 0, 0, 0), UseMnemonic = false,
             };
             this.btnConnectProsim = new ModernButton { Text = "Connect", Kind = ButtonKind.Primary, Size = new Size(112, 32), Anchor = AnchorStyles.Right, Margin = new Padding(0) };
-            _tips.SetToolTip(this.btnSaveProsimIP, "Remember this IP address in config.yaml");
+            _tips.SetToolTip(this.btnSaveProsimIP, "Remember this address in config.yaml");
 
             bar.Controls.Add(this.lblProsimIPLabelOnDash, 0, 0);
             bar.Controls.Add(this.txtProsimIP, 1, 0);
-            bar.Controls.Add(this.btnSaveProsimIP, 2, 0);
-            bar.Controls.Add(this.connectionStatusLabel, 3, 0);
-            bar.Controls.Add(this.btnConnectProsim, 4, 0);
+            bar.Controls.Add(this.txtMsfsIP, 2, 0);
+            bar.Controls.Add(this.lblMsfsPort, 3, 0);
+            bar.Controls.Add(this.txtMsfsPort, 4, 0);
+            bar.Controls.Add(this.btnSaveProsimIP, 5, 0);
+            bar.Controls.Add(this.connectionStatusLabel, 6, 0);
+            bar.Controls.Add(this.btnConnectProsim, 7, 0);
             this.cardProsimConn.Controls.Add(bar);
             layout.Controls.Add(this.cardProsimConn, 0, 0);
 
@@ -539,7 +554,7 @@ namespace Phidgets2Prosim
             this.cboDeviceHub = new ModernComboBox { DropDownStyle = ComboBoxStyle.DropDownList };
             this.nudDeviceHubPort = new HubPortComboBox();
             this.cboDeviceChannel = new ModernComboBox();
-            this.txtDeviceProsimRef = new ProsimRefBox { OmitPrefix = true };
+            this.txtDeviceProsimRef = new ProsimRefBox { OmitPrefix = true, FullOf = key => FullRef(_activeDeviceCategory, key) };
             this.cboDeviceSource = new ModernComboBox { DropDownStyle = ComboBoxStyle.DropDownList };
             this.cboDeviceSource.Items.AddRange(new object[] { "ProSim DataRef", "Variable (name)" });
             this.cboDeviceSource.SelectedIndex = 0;
@@ -548,8 +563,18 @@ namespace Phidgets2Prosim
             g.Add("Hub", this.cboDeviceHub, "Phidgets hub the device is plugged into (managed on the Manage Hubs page).", full: true);
             g.Add("Port", this.nudDeviceHubPort, "Hub port, or USB for a device connected straight to the PC.");
             g.Add("Channel", this.cboDeviceChannel, "Channel on the device.");
-            g.Add("Connect to", this.cboDeviceSource, "ProSim DataRef: the mapping talks to ProSim. Variable: no ProSim; the mapping gets a name, which Links use to pick their input and output.", full: true);
-            g.Add("ProSim DataRef", this.txtDeviceProsimRef, "ProSim DataRef. Start typing to search; any part of the name matches.", full: true);
+            g.Add("Connect to", this.cboDeviceSource, "The simulator: the mapping talks to the aircraft in use. Variable: the mapping gets a name, which Links use to pick their input and output.", full: true);
+            g.Add("ProSim DataRef", this.txtDeviceProsimRef, "What this device is in the aircraft. Start typing to search; any part of the name or description matches.", full: true);
+            this.lnkDeviceAircraft = new LinkLabel
+            {
+                AutoSize = true, Font = Theme.Small, UseMnemonic = false, Visible = false, BackColor = Color.Transparent,
+                LinkColor = Theme.Accent, ActiveLinkColor = Theme.AccentDark, LinkBehavior = LinkBehavior.HoverUnderline,
+            };
+            g.AddFull(this.lnkDeviceAircraft, 0, false).Margin = new Padding(FormGrid.LabelWidth, 0, 0, 4);
+            this.cboControlType = new ModernComboBox();
+            foreach (var t in ControlTexts) this.cboControlType.Items.Add(t.Value);
+            g.Add("Control", this.cboControlType, "How the control works in the aircraft. The application chooses this from the reference; change it when the control does not respond as it should.", full: true);
+            g.SetVisible(this.cboControlType, false);
             g.Add("Variable name", this.txtDeviceVariable, "Name of this mapping. Links pick their input and output by this name; an Input also sets this variable and an Output follows it.", full: true);
             this.cboDeviceSource.SelectedIndexChanged += (s, e) => ApplySourceMode();
             this.pnlGeneralProperties = g;
@@ -565,20 +590,20 @@ namespace Phidgets2Prosim
             var grid = this.gridInputs = NewAdvancedGrid(outer, out this.foldInputsAdvanced);
             this.txtInputValue = new ModernNumeric { Minimum = -2147483648, Maximum = 2147483647 };
             this.txtOffInputValue = new ModernNumeric { Minimum = -2147483648, Maximum = 2147483647 };
-            this.txtInputRef2 = new ProsimRefBox { OmitPrefix = true, Prefixes = new[] { ProsimRefCatalog.Switches } };
-            this.txtInputRef3 = new ProsimRefBox { OmitPrefix = true, Prefixes = new[] { ProsimRefCatalog.Switches } };
+            this.txtInputRef2 = new ProsimRefBox { OmitPrefix = true, Writes = true, Prefixes = new[] { ProsimRefCatalog.Switches } };
+            this.txtInputRef3 = new ProsimRefBox { OmitPrefix = true, Writes = true, Prefixes = new[] { ProsimRefCatalog.Switches } };
 
             this.txtInputApiCall = new ModernTextBox();
             this.txtInputOffApiCall = new ModernTextBox();
 
             grid.Section("Values");
             grid.Add("Active value", ValueWithApiCall(this.txtInputValue, this.txtInputApiCall, "when the input turns active"),
-                "Value sent (to ProSim, or to its variable) when the input is active. A Link turns its output on for any value but 0.", full: true);
+                "Value sent (to the simulator, or to its variable) when the input is active. A Link turns its output on for any value but 0.", full: true);
             grid.Add("Inactive value", ValueWithApiCall(this.txtOffInputValue, this.txtInputOffApiCall, "when the input turns inactive"),
-                "Value sent (to ProSim, or to its variable) when the input is inactive.", full: true);
+                "Value sent (to the simulator, or to its variable) when the input is inactive.", full: true);
             this.sectionInputAlso = grid.Section("Also drive");
-            grid.Add("DataRef 2", this.txtInputRef2, "Optional second DataRef that receives the same value.", full: true);
-            grid.Add("DataRef 3", this.txtInputRef3, "Optional third DataRef that receives the same value.", full: true);
+            grid.Add("Reference 2", this.txtInputRef2, "Optional second reference that receives the same value.", full: true);
+            grid.Add("Reference 3", this.txtInputRef3, "Optional third reference that receives the same value.", full: true);
             InitializeInputTestControls(outer);
             this.pnlAdvancedProperties_Inputs.Controls.Add(outer);
         }
@@ -917,6 +942,8 @@ namespace Phidgets2Prosim
         private Panel cardProsimConn;
         private Label lblProsimIPLabelOnDash;
         private TextBox txtProsimIP;
+        private ModernTextBox txtMsfsIP, txtMsfsPort;
+        private Label lblMsfsPort;
         private ModernButton btnConnectProsim;
         private ModernButton btnSaveProsimIP;
         private Label connectionStatusLabel; // Preserve name
@@ -979,8 +1006,8 @@ namespace Phidgets2Prosim
         private TextBox txtInputApiCall;
         private TextBox txtInputOffApiCall;
         private Control sectionInputAlso;
-        private TextBox txtInputRef2;
-        private TextBox txtInputRef3;
+        private ProsimRefBox txtInputRef2;
+        private ProsimRefBox txtInputRef3;
 
         // Specific editor fields (Outputs & Gates)
         private CheckBox chkOutputInverse;

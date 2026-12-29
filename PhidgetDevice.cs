@@ -1,6 +1,5 @@
 ﻿using System;
 using System.Diagnostics;
-using ProSimSDK;
 
 namespace Phidgets2Prosim
 {
@@ -21,7 +20,7 @@ namespace Phidgets2Prosim
         public string ProsimDataRef { get; set; }
 
         // Prosim connection instance
-        public ProSimConnect Connection { get; set; }
+        public ISimConnection Connection { get; set; }
 
         public event Action<string> ErrorLog;
 
@@ -42,36 +41,36 @@ namespace Phidgets2Prosim
         // one per connection, name and interval is made on first use and shared by every device, and every reload of a
         // device, that uses that name. That also keeps the registrations bounded (making one per write piled up thousands).
         private static readonly object _sharedRefsLock = new object();
-        private static readonly System.Collections.Generic.Dictionary<(ProSimConnect, string, int), DataRef> _sharedRefs =
-            new System.Collections.Generic.Dictionary<(ProSimConnect, string, int), DataRef>();
+        private static readonly System.Collections.Generic.Dictionary<(ISimConnection, string, int), SimRef> _sharedRefs =
+            new System.Collections.Generic.Dictionary<(ISimConnection, string, int), SimRef>();
 
         /// <summary>
         /// The one DataRef for <paramref name="name"/> on <paramref name="connection"/>, registered on first use and kept for
         /// the life of the app. Never dispose it; a device that subscribes to <c>onDataChange</c> unsubscribes when it is done.
         /// </summary>
-        internal static DataRef SharedRef(string name, int interval, ProSimConnect connection)
+        internal static SimRef SharedRef(string name, int interval, ISimConnection connection)
         {
             lock (_sharedRefsLock)
             {
                 var key = (connection, name, interval);
-                if (!_sharedRefs.TryGetValue(key, out var d)) _sharedRefs[key] = d = new DataRef(name, interval, connection, true);
+                if (!_sharedRefs.TryGetValue(key, out var d)) _sharedRefs[key] = d = connection.CreateRef(name, interval);
                 return d;
             }
         }
 
         // The refs this device writes to (shared, see SharedRef), by name
         private readonly object _refsLock = new object();
-        private System.Collections.Generic.Dictionary<string, DataRef> _refs;
+        private System.Collections.Generic.Dictionary<string, SimRef> _refs;
 
         /// <summary>
         /// The ref named <paramref name="name"/> to write to (see <see cref="SharedRef"/>), remembered by this device until
         /// <see cref="ReleaseRefs"/>. <paramref name="connection"/> defaults to <see cref="Connection"/>.
         /// </summary>
-        protected DataRef WriteRef(string name, int interval = 100, ProSimConnect connection = null)
+        protected SimRef WriteRef(string name, int interval = 100, ISimConnection connection = null)
         {
             lock (_refsLock)
             {
-                if (_refs == null) _refs = new System.Collections.Generic.Dictionary<string, DataRef>();
+                if (_refs == null) _refs = new System.Collections.Generic.Dictionary<string, SimRef>();
                 if (!_refs.TryGetValue(name, out var d))
                     _refs[name] = d = SharedRef(name, interval, connection ?? Connection);
                 return d;

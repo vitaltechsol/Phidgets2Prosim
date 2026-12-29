@@ -15,7 +15,7 @@ namespace Phidgets2Prosim
 
         private void ResetOutputFields()
         {
-            txtOutputRefOff.Text = ""; txtOutputRef2.Text = ""; txtOutputFreq.Text = ""; cboGateOperator.Text = "OR";
+            txtOutputRefOff.Key = ""; txtOutputRef2.Key = ""; txtOutputFreq.Text = ""; cboGateOperator.Text = "OR";
             chkOutputInverse.Checked = false; txtOutputDelayOn.Value = 0; txtOutputMaxTimeOn.Value = 0;
             txtValueOn.Value = 1; txtValueOff.Value = 0; txtValueDim.Value = 0.7M;
         }
@@ -24,8 +24,8 @@ namespace Phidgets2Prosim
 
         private void LoadOutputFields(PhidgetsOutputInst o)
         {
-            txtOutputRefOff.Text  = o.ProsimDataRefOff ?? "";
-            txtOutputRef2.Text    = ""; // ProsimDataRef2 is not on PhidgetsOutputInst
+            txtOutputRefOff.Key  = o.ProsimDataRefOff ?? "";
+            txtOutputRef2.Key    = ""; // ProsimDataRef2 is not on PhidgetsOutputInst
             txtOutputFreq.Text    = o.Frequency?.ToString(CultureInfo.InvariantCulture) ?? "";
             chkOutputInverse.Checked = o.Inverse == true;
             SetNud(txtOutputDelayOn, o.DelayOn ?? 0);
@@ -37,8 +37,8 @@ namespace Phidgets2Prosim
 
         private void LoadGateFields(PhidgetsGateInst g)
         {
-            txtOutputRefOff.Text = g.ProsimDataRefOff ?? "";
-            txtOutputRef2.Text   = g.ProsimDataRef2 ?? "";
+            txtOutputRefOff.Key = g.ProsimDataRefOff ?? "";
+            txtOutputRef2.Key   = g.ProsimDataRef2 ?? "";
             cboGateOperator.Text = string.Equals(g.Operator, "AND", StringComparison.OrdinalIgnoreCase) ? "AND" : "OR";
             chkOutputInverse.Checked = g.Inverse;
             SetNud(txtOutputDelayOn, g.DelayOn ?? 0);
@@ -47,7 +47,7 @@ namespace Phidgets2Prosim
 
         private void LoadAudioFields(PhidgetsAudioInst a)
         {
-            txtOutputRefOff.Text = a.ProsimDataRefOff ?? "";
+            txtOutputRefOff.Key = a.ProsimDataRefOff ?? "";
             chkOutputInverse.Checked = a.Inverse == true;
             SetNud(txtOutputDelayOn, a.DelayOn ?? 0);
             SetNud(txtOutputMaxTimeOn, a.MaxTimeOn ?? 0);
@@ -73,7 +73,7 @@ namespace Phidgets2Prosim
         // `frequency` comes from TryReadOutputFrequency (called first, so a bad value is caught before anything changes)
         private void ReadOutputFields(PhidgetsOutputInst o, double? frequency)
         {
-            o.ProsimDataRefOff = VariableSource ? null : txtOutputRefOff.Text.NullIfEmpty();
+            o.ProsimDataRefOff = VariableSource ? null : txtOutputRefOff.Key.NullIfEmpty();
             o.UserVariable     = VariableName();
             o.Frequency        = frequency;
             o.Inverse          = chkOutputInverse.Checked ? (bool?)true : null;
@@ -86,8 +86,8 @@ namespace Phidgets2Prosim
 
         private void ReadGateFields(PhidgetsGateInst g)
         {
-            g.ProsimDataRefOff = txtOutputRefOff.Text.NullIfEmpty();
-            g.ProsimDataRef2   = txtOutputRef2.Text.NullIfEmpty();
+            g.ProsimDataRefOff = txtOutputRefOff.Key.NullIfEmpty();
+            g.ProsimDataRef2   = txtOutputRef2.Key.NullIfEmpty();
             g.Operator         = g.ProsimDataRef2 != null && cboGateOperator.Text == "AND" ? "AND" : "OR";
             g.Inverse          = chkOutputInverse.Checked;
             g.DelayOn          = OutputDelayOn();
@@ -96,7 +96,7 @@ namespace Phidgets2Prosim
 
         private void ReadAudioFields(PhidgetsAudioInst a)
         {
-            a.ProsimDataRefOff = txtOutputRefOff.Text.NullIfEmpty();
+            a.ProsimDataRefOff = txtOutputRefOff.Key.NullIfEmpty();
             a.Inverse          = chkOutputInverse.Checked ? (bool?)true : null;
             a.DelayOn          = OutputDelayOn();
             a.MaxTimeOn        = OutputMaxTimeOn();

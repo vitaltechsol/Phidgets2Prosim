@@ -139,8 +139,8 @@ namespace Phidgets2Prosim
 
         public static string NameOf(string dataRef, string fallback = null)
         {
-            if (!string.IsNullOrWhiteSpace(dataRef)) return dataRef.Trim();
-            return fallback ?? "(no DataRef)";
+            if (!string.IsNullOrWhiteSpace(dataRef)) return OwnRef.Show(dataRef.Trim());
+            return fallback ?? "(no reference)";
         }
 
         /// <summary>The mappings of <paramref name="category"/> in <paramref name="cfg"/>, none of them opened.</summary>
@@ -410,8 +410,8 @@ namespace Phidgets2Prosim
                     else if (anyWaiting)
                     {
                         hs.Health = Health.Waiting;
-                        hs.StateText = "Waits for ProSim";
-                        hs.Hint = "The hub answers. Its inputs are checked once ProSim connects.";
+                        hs.StateText = "Waits for " + SimName.Current;
+                        hs.Hint = "The hub answers. Its inputs are checked once " + SimName.Current + " connects.";
                     }
                     else
                     {
@@ -523,7 +523,7 @@ namespace Phidgets2Prosim
                 var missing = snap.Categories.Where(c => c.Failed > 0)
                     .Select(c => c.Failed + " " + (c.Failed == 1 ? DeviceCategories.Singular(c.Category) : c.Category)).ToList();
                 if (missing.Count > 0) snap.Details.Add("Not detected: " + string.Join(", ", missing) + ". The hub cards below show which ones.");
-                if (waiting > 0 && !prosimConnected) snap.Details.Add(waiting + " inputs start when ProSim connects.");
+                if (waiting > 0 && !prosimConnected) snap.Details.Add(waiting + " inputs start when " + SimName.Current + " connects.");
                 return;
             }
 
@@ -538,8 +538,8 @@ namespace Phidgets2Prosim
             if (waiting > 0)
             {
                 snap.Overall = Health.Waiting;
-                snap.Headline = "Waiting for ProSim";
-                snap.Details.Add($"{snap.Running} of {snap.Total} devices running. {waiting} inputs start when ProSim connects.");
+                snap.Headline = "Waiting for " + SimName.Current;
+                snap.Details.Add($"{snap.Running} of {snap.Total} devices running. {waiting} inputs start when {SimName.Current} connects.");
                 return;
             }
 

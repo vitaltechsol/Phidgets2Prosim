@@ -8,7 +8,6 @@ namespace Phidgets2Prosim
     using System.Threading.Tasks;
     using System.Windows.Forms;
     using Phidget22;
-    using ProSimSDK;
 
     // "Multi-Input" category of the I/O Mappings page (PhidgetsMultiInputInstances):
     // channel picker, truth table of input combinations -> ProSim value, and a live Test.
@@ -67,7 +66,7 @@ namespace Phidgets2Prosim
             this.dgvMultiMappings.Columns.Add(new DataGridViewTextBoxColumn { Name = "Combination", HeaderText = "Key", ReadOnly = true, Visible = false });
             var valueCombo = new DataGridViewComboBoxColumn
             {
-                Name = "Value", HeaderText = "ProSim value", Width = 210, MinimumWidth = 30,
+                Name = "Value", HeaderText = "Value", Width = 210, MinimumWidth = 30,
                 DisplayStyle = DataGridViewComboBoxDisplayStyle.ComboBox, FlatStyle = FlatStyle.Flat,
                 SortMode = DataGridViewColumnSortMode.NotSortable
             };
@@ -87,7 +86,7 @@ namespace Phidgets2Prosim
             grid.Section("1 · Channels");
             grid.AddHint("Tick every channel this switch is wired to in this hub/port");
             grid.AddFull(this.clbMultiChannels, 2);
-            grid.Section("2 · ProSim value per combination");
+            grid.Section("2 · Value per combination");
             this.lblMultiHelp = grid.AddHint("Each row is one combination of the inputs (ON = active). Pick the value to send for it; rows left on \"Not used\" send nothing. " +
                                              "An API call (optional) is a URL called with an HTTP GET when the switch stays on that row for 250 ms. " +
                                              "The table does not follow the switch: use Test for that.");
@@ -230,7 +229,7 @@ namespace Phidgets2Prosim
         // ── Value dropdown: "1 – Test" = number (what is stored) + label from the ProSim ref description ──
 
         private Dictionary<int, string> GetMultiValueLabels() =>
-            ProsimRefCatalog.ParseValueLabels(ProsimRefCatalog.Find(txtDeviceProsimRef.Text)?.Description);
+            ValueLabels();
 
         private const string NotUsedText = "Not used";
 
@@ -321,15 +320,15 @@ namespace Phidgets2Prosim
                 return false;
             }
 
-            if (string.IsNullOrWhiteSpace(txtDeviceProsimRef.Text))
+            if (string.IsNullOrWhiteSpace(txtDeviceProsimRef.Key))
             {
-                MessageBox.Show("ProSim DataRef is required for Multi-Input.", "Validation", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+                MessageBox.Show("Select a reference for the Multi-Input.", "Validation", MessageBoxButtons.OK, MessageBoxIcon.Warning);
                 return false;
             }
 
             if (mappings.Count == 0 && apiCalls.Count == 0)
             {
-                MessageBox.Show("Set a ProSim value (or an API call) for at least one input combination (the rest can stay Not used).", "Validation", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+                MessageBox.Show("Set a value (or an API call) for at least one input combination (the rest can stay Not used).", "Validation", MessageBoxButtons.OK, MessageBoxIcon.Warning);
                 return false;
             }
 
@@ -351,7 +350,7 @@ namespace Phidgets2Prosim
         private readonly List<DigitalInput> _testInputs = new List<DigitalInput>();
         private readonly Dictionary<int, bool> _testStates = new Dictionary<int, bool>();
         private List<int> _testChannels = new List<int>();
-        private DataRef _testDataRef;
+        private SimRef _testDataRef;
         private string _testRefName;
         private Timer _testTimer;
         private bool _testRunning;
@@ -428,11 +427,11 @@ namespace Phidgets2Prosim
             if (failed.Count > 0) _testError = "Could not open channel(s): " + string.Join(", ", failed) + " (check hub and port"+ (string.IsNullOrEmpty(_testOpenError) ? "" : "; " + _testOpenError) + ").";
 
             _testRefName = null; _testDataRef = null;
-            string refText = txtDeviceProsimRef.Text.Trim();
-            if (refText.Length > 0 && _prosim.IsConnected)
+            string refText = txtDeviceProsimRef.Key.Trim();
+            if (refText.Length > 0 && _sim.IsConnected)
             {
                 _testRefName = refText.StartsWith("system.", StringComparison.OrdinalIgnoreCase) ? refText : ProsimRefCatalog.Switches + refText;
-                try { _testDataRef = new DataRef(_testRefName, 100, _prosim.Connection); } catch { _testDataRef = null; }
+                try { _testDataRef = _sim.Connection.CreateRef(_testRefName, 100); } catch { _testDataRef = null; }
             }
 
             _testStarting = false;
@@ -503,7 +502,7 @@ namespace Phidgets2Prosim
             if (!_testPausedInputs || _testPauseOwner != owner) return;
             _testPausedInputs = false;
             _testPauseOwner = null;
-            if (!restoreInputs || !_prosim.IsConnected) return;
+            if (!restoreInputs || !_sim.IsConnected) return;
             Task.Run(() =>
             {
                 try
@@ -559,9 +558,9 @@ namespace Phidgets2Prosim
                 string live;
                 try { live = Convert.ToString(_testDataRef.value, System.Globalization.CultureInfo.InvariantCulture); }
                 catch { live = "unavailable"; }
-                sb.Append("ProSim live value (" + _testRefName + "):  " + live);
+                sb.Append(_sim.Name + " live value (" + _testRefName + "):  " + live);
             }
-            else sb.Append(_prosim.IsConnected ? "ProSim live value:  pick a ProSim ref to see it" : "ProSim live value:  not connected");
+            else sb.Append(_sim.Name + " live value:  " + (_sim.IsConnected ? "select a reference to see it" : "not connected"));
             lblMultiTestSummary.Text = sb.ToString();
         }
     }

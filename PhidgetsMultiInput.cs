@@ -1,5 +1,4 @@
 ﻿using Phidget22;
-using ProSimSDK;
 using System.Diagnostics;
 using System.Collections.Generic;
 using System.Runtime.Remoting.Channels;
@@ -16,7 +15,7 @@ namespace Phidgets2Prosim
     internal class PhidgetsMultiInput : PhidgetDevice
     {
         string prosimDataRef;
-        ProSimConnect connection;
+        ISimConnection connection;
         PhidgetsMultiInputItem[] multiInputs;
         string allValues = "";
         Dictionary<string, int> inputsRefs;
@@ -27,7 +26,7 @@ namespace Phidgets2Prosim
             int serial,
             int hubPort,
             int[] channels,
-            ProSimConnect connection,
+            ISimConnection connection,
             string prosimDataRef,
             Dictionary<string, int> inputsRefs,
             Dictionary<string, string> apiCalls = null)
@@ -97,7 +96,7 @@ namespace Phidgets2Prosim
             allValues = UpdateStringAtIndex(allValues, index, state);
             //Update ref (combinations that are not in the table send nothing)
             if (inputsRefs.TryGetValue(allValues, out int dataRefVal))
-                UpdateRef(dataRefVal);
+                UpdateRef(dataRefVal, e.Resync);
 
             // A combination can also call a URL, but only on a real change and only once the combination has held for
             // ApiCaller.HoldMs: passing through a position calls nothing.
@@ -136,12 +135,14 @@ namespace Phidgets2Prosim
             return new string(charArray);
         }
 
-        private void UpdateRef(int inputValue)
+        private void UpdateRef(int inputValue) => UpdateRef(inputValue, false);
+
+        private void UpdateRef(int inputValue, bool sync)
         {
 
             try
             {
-                WriteRef(prosimDataRef, 100, connection).value = inputValue;
+                WriteRef(prosimDataRef, 100, connection).Write(inputValue, sync);
                 SendInfoLog($"--> Multi - {prosimDataRef} | channels {allValues} | val: {inputValue}");   // one line per change
 
             }

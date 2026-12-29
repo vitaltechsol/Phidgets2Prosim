@@ -234,6 +234,38 @@ PhidgetsOutputInstances:
             Assert.Equal("I_X", cfg.PhidgetsOutputInstances.Single().ProsimDataRef);
         }
 
+        [Theory]
+        [InlineData("PMDG 737")]
+        [InlineData("737: my 'test' #1")]
+        public void SaveAircraft_adds_or_replaces_the_line_and_keeps_the_rest(string name)
+        {
+            Write(V2);
+            Assert.Equal(string.Empty, _repo.LoadAircraft());   // older configs: ProSim
+            Assert.True(_repo.SaveAircraft("Other"));
+            Assert.True(_repo.SaveAircraft(name));
+
+            var cfg = _repo.Load();
+            Assert.Equal(name, _repo.LoadAircraft());
+            Assert.Equal("2.0", cfg.GeneralConfig.Schema);
+            Assert.Equal(2, cfg.PhidgetsHubsInstances.Count);
+            Assert.Single(File.ReadAllLines("config.yaml"), l => l.Contains("Aircraft:"));
+        }
+
+        [Fact]
+        public void The_flight_simulator_address_is_this_pc_until_one_is_saved()
+        {
+            Write(V2);
+            Assert.True(_repo.LoadMsfsAddress().IsLocal);
+            Assert.Equal(500, _repo.LoadMsfsAddress().Port);
+
+            _repo.SaveMsfsAddress(new SimConnectAddress("192.168.1.20", 5001));
+            Assert.Equal("192.168.1.20:5001", _repo.LoadMsfsAddress().ToString());
+            Assert.Equal(2, _repo.Load().PhidgetsHubsInstances.Count);
+
+            _repo.SaveMsfsAddress(new SimConnectAddress("", 500));
+            Assert.True(_repo.LoadMsfsAddress().IsLocal);
+        }
+
         // ── Hubs ──────────────────────────────────────────────────────────────
 
         [Fact]

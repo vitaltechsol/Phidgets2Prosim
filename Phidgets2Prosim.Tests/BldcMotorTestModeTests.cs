@@ -21,7 +21,7 @@ namespace Phidgets2Prosim.Tests
             return m;
         }
 
-        private static void Position(PhidgetsBLDCMotor m, double value) => Sim.Push(R.Get<DataRef>(m, "_drCurrent"), value);
+        private static void Position(PhidgetsBLDCMotor m, double value) => Sim.Push(R.Get<SimRef>(m, "_drCurrent"), value);
 
         private static void Tick(PhidgetsBLDCMotor m, int n = 20)
         {

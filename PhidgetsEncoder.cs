@@ -1,5 +1,4 @@
 ﻿using Phidgets2Prosim;
-using ProSimSDK;
 using System;
 using System.Diagnostics;
 using System.Runtime.Remoting.Channels;
@@ -26,14 +25,14 @@ internal class PhidgetsEncoder : PhidgetDevice
 
 private readonly Func<bool> _shouldUpdate;
 
-    private readonly DataRef _dataRef;
+    private readonly SimRef _dataRef;
 
     public PhidgetsEncoder(
         int deviceSerialNumber,
         int hubPort,
         int channel,
         string prosimDataRef,
-        ProSimConnect connection,
+        ISimConnection connection,
         Func<bool> shouldUpdate = null,
         bool openNow = true)
     {

@@ -49,7 +49,7 @@ namespace Phidgets2Prosim
             AddColumn("Hub", 54, false);
             AddColumn("Port", 16, false);       // "Port", abbreviated; values are 0-5 or "USB"
             AddColumn("Channel", 24, false);
-            AddColumn("DataRef", 0, true);
+            AddColumn("Reference", 0, true);
 
             // Tight padding for the short columns (the theme's default is 6px on the left)
             foreach (int i in new[] { ColPort, ColCh })
@@ -156,16 +156,31 @@ namespace Phidgets2Prosim
             for (int i = 0; i < _items.Count && i < Rows.Count; i++) StyleRow(i);
         }
 
+        // ── Rows without a reference for the aircraft in use ──────────────────────
+
+        private Func<DeviceListItem, bool> _isUnmapped;
+        private string _aircraft;
+
+        /// <summary>Marks the DataRef of the rows for which <paramref name="isUnmapped"/> is true: it still needs a reference for <paramref name="aircraft"/>.</summary>
+        public void ShowUnmapped(Func<DeviceListItem, bool> isUnmapped, string aircraft)
+        {
+            _isUnmapped = isUnmapped;
+            _aircraft = aircraft;   // (drawn by the ShowFailed that follows)
+        }
+
         private void StyleRow(int i)
         {
-            bool failed = false;
+            bool failed = false, unmapped = false;
             try { failed = _isFailed != null && _isFailed(_items[i]); } catch { }
+            try { unmapped = _isUnmapped != null && _isUnmapped(_items[i]); } catch { }
             var row = Rows[i];
-            if (row.Tag is bool was && was == failed) return;
-            row.Tag = failed;
+            string state = failed + "|" + (unmapped ? _aircraft : "");
+            if (Equals(row.Tag, state)) return;
+            row.Tag = state;
+            row.Cells[ColRef].Style = unmapped && !failed ? new DataGridViewCellStyle { ForeColor = Theme.Warning, SelectionForeColor = Theme.Warning } : new DataGridViewCellStyle();
             row.DefaultCellStyle = failed ? FailedStyle : new DataGridViewCellStyle();   // empty: back to the grid's style
             string dataRef = CellsOf(_items[i])[ColRef];
-            row.Cells[ColRef].ToolTipText = failed ? dataRef + "\nNot detected: see the Dashboard for its hub." : dataRef;
+            row.Cells[ColRef].ToolTipText = dataRef + (failed ? "\nNot detected: see the Dashboard for its hub." : "") + (unmapped ? $"\nNo {_aircraft} reference yet." : "");
         }
 
         private void AddColumn(string header, int width, bool fill)
