@@ -1061,6 +1061,110 @@ CustomTrimWheelInstance:
             Assert.False(PhidgetDevice.IsInUse(encoder));
         }
 
+        private const string MotorsAndOutputs = @"
+PhidgetsOutputInstances:
+  - Serial: 2201
+    HubPort: 0
+    Channel: 1
+    ProsimDataRef: system.indicators.I_ONE
+PhidgetsGateInstances:
+  - Serial: 2201
+    HubPort: 0
+    Channel: 2
+    ProsimDataRef: system.gates.B_ONE
+PhidgetsVoltageOutputInstances:
+  - Serial: 2202
+    HubPort: 0
+    ProsimDataRef: system.gauge.G_ONE
+PhidgetsBLDCMotorInstances:
+  - Serial: 2203
+    HubPort: 0
+    RefTurnOn: system.gates.B_ON
+    RefCurrentPos: system.analog.A_POS
+    RefTargetPos: system.gauge.G_POS
+PhidgetsDCMotorInstances:
+  - Serial: 2204
+    HubPort: 1
+    RefTargetPos: system.gauge.G_TRIM
+CustomTrimWheelInstance:
+  Serial: 2205
+  HubPort: 0
+";
+
+        [Fact]
+        [Trait("Category", "Regression")]
+        public async System.Threading.Tasks.Task ShutDown_closes_motors_and_outputs_but_never_during_a_blocking_open()
+        {
+            // They were left open. Closing a motor during its blocking open crashes Phidget22, so that one is waited for.
+            LoadOut(Cfg(MotorsAndOutputs));
+            var devices = new PhidgetDevice[] { _s.Outputs[0], _s.Gates[0], _s.VoltageOutputs[0], _s.BLDCMotors[0], _s.DCMotors[0], _s.TrimWheel };
+            Assert.All(devices, d => Assert.NotNull(d));
+            Assert.True(System.Threading.SpinWait.SpinUntil(() => PhidgetDevice.IsInUse(_s.Outputs[0]) && PhidgetDevice.IsInUse(_s.Gates[0]), 3000));
+            Assert.Equal(3, Sim.Detached(() => _s.StartMotors()));
+            Assert.True(PhidgetDevice.IsOpening(_s.DCMotors[0]));
+
+            int was = PhidgetDevice.ChannelOpener.AttachMs;
+            PhidgetDevice.ChannelOpener.AttachMs = 15000;
+            try
+            {
+                var shutDown = System.Threading.Tasks.Task.Run(() => _s.ShutDown());
+                await System.Threading.Tasks.Task.Delay(1000);
+                Assert.False(shutDown.IsCompleted);
+                Assert.True(PhidgetDevice.IsOpening(_s.DCMotors[0]));   // its open goes on undisturbed
+                Assert.True(System.Threading.SpinWait.SpinUntil(() => _s.WhenMotorsOpened().IsCompleted, 14000));
+                PhidgetDevice.ChannelOpener.AttachMs = 0;               // (no output here ever attaches)
+                Assert.Same(shutDown, await System.Threading.Tasks.Task.WhenAny(shutDown, System.Threading.Tasks.Task.Delay(5000)));
+                await shutDown;
+            }
+            finally { PhidgetDevice.ChannelOpener.AttachMs = was; }
+
+            Assert.All(devices.Where(d => d.GetChannels().Any()), d => Assert.False(PhidgetDevice.IsInUse(d), d.GetType().Name));
+            Assert.DoesNotContain(_log.Errors, e => e.Contains("Closing "));
+        }
+
+        [Fact]
+        [Trait("Category", "Regression")]
+        public async System.Threading.Tasks.Task On_exit_the_motors_stop_before_anything_else_is_waited_for()
+        {
+            LoadOut(Cfg(MotorsAndOutputs));
+            var release = new System.Threading.ManualResetEventSlim();
+            var held = new System.Threading.ManualResetEventSlim();
+            var gate = R.Get<object>(_s, "_reloadLock");
+            var save = System.Threading.Tasks.Task.Run(() => { lock (gate) { held.Set(); release.Wait(5000); } });
+            Assert.True(held.Wait(5000));
+
+            var shutDown = System.Threading.Tasks.Task.Run(() => _s.ShutDown());
+            Assert.True(System.Threading.SpinWait.SpinUntil(() => R.Get<bool>(_s.DCMotors[0], "_exiting")
+                && R.Get<bool>(_s.TrimWheel.Motor, "_exiting") && R.Get<bool>(_s.BLDCMotors[0], "_released"), 2000));
+            Assert.Equal(0, _s.StartMotors());                      // the queued ones are not opened any more
+            Assert.False(shutDown.IsCompleted);
+            release.Set();
+            Assert.Same(shutDown, await System.Threading.Tasks.Task.WhenAny(shutDown, System.Threading.Tasks.Task.Delay(5000)));
+            await shutDown;
+        }
+
+        [Fact]
+        public void Nothing_is_loaded_after_the_shut_down()
+        {
+            Sim.Detached(() => _s.ShutDown());
+            LoadOut(Cfg(MotorsAndOutputs));
+            Assert.Null(_s.Outputs[0]);
+            Assert.Null(_s.DCMotors[0]);
+        }
+
+        [Fact]
+        public async System.Threading.Tasks.Task An_output_closed_for_exit_ignores_late_commands()
+        {
+            LoadOut(Cfg(MotorsAndOutputs));
+            Sim.Detached(() => _s.ShutDown());
+            _log.Clear();
+            await _s.Outputs[0].TurnOn(1);
+            await _s.Outputs[0].TurnOff(0);
+            _s.VoltageOutputs[0].GotoValue(5, "x");
+            await System.Threading.Tasks.Task.Delay(100);
+            Assert.Empty(_log.All);
+        }
+
         [Fact]
         [Trait("Category", "Regression")]
         public void ShutDown_waits_for_a_save_that_is_being_applied()

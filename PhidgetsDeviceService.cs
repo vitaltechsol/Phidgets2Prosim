@@ -133,18 +133,22 @@ namespace Phidgets2Prosim
                     DefaultDimValue = config.GeneralConfig.OutputDefaultDimValue;
             }
 
-            lock (_motorOpens) { _motorOpens.Clear(); _queuedMotorOpens.Clear(); }
-            LoadGates(config);
-            LoadOutputs(config);
-            LoadAudioOutputs(config);
-            LoadVoltageOutputs(config);
-            LoadBLDCMotors(config);
-            LoadDCMotors(config);
-            LoadEncoders(config);
-            LoadButtons(config);
-            LoadLinks(PlanLinks(config));
-            LoadTrimWheel(config);
-            LoadParkingBrake(config);
+            lock (_reloadLock)
+            {
+                if (_shutDown) return;
+                lock (_motorOpens) { _motorOpens.Clear(); _queuedMotorOpens.Clear(); }
+                LoadGates(config);
+                LoadOutputs(config);
+                LoadAudioOutputs(config);
+                LoadVoltageOutputs(config);
+                LoadBLDCMotors(config);
+                LoadDCMotors(config);
+                LoadEncoders(config);
+                LoadButtons(config);
+                LoadLinks(PlanLinks(config));
+                LoadTrimWheel(config);
+                LoadParkingBrake(config);
+            }
         }
 
         // ── Load input-side devices (called after ProSim connect) ────────────────
@@ -186,17 +190,38 @@ namespace Phidgets2Prosim
         private volatile bool _shutDown;   // the app is closing: nothing is opened any more
 
         /// <summary>
-        /// Closes the links, inputs and encoders when the app exits: leaving while one of them is attaching can hang the server on
-        /// the hub until the hub is restarted. Waits for a save that is being applied; one that comes later does nothing.
+        /// Stops the motors and closes every device when the app exits: leaving while one of them is attaching can hang the server
+        /// on the hub until the hub is restarted. Waits for a save that is being applied; one that comes later does nothing.
         /// </summary>
         public void ShutDown()
         {
-            _shutDown = true;
+            StopMotors();   // before anything that can take time
             lock (_reloadLock)
             {
-                UnloadLinks();   // first: they switch their outputs off
+                StopMotors();   // (one that was still being loaded)
+                UnloadLinks();   // before the other outputs: they switch their own off
                 UnloadInputDevices();
                 foreach (var e in RunningEncoders()) e.Close();
+                ForEachOnExit(MotorDevices(), d => d.CloseForExit());
+                ForEachOnExit(Outputs.Concat<PhidgetDevice>(Gates).Concat(AudioOutputs).Concat(VoltageOutputs), d => d.CloseForExit());
+            }
+        }
+
+        /// <summary>The app is closing: stops every motor at once, for good. From here on nothing is opened any more.</summary>
+        public void StopMotors()
+        {
+            _shutDown = true;
+            ForEachOnExit(MotorDevices(), d => d.StopForExit());
+        }
+
+        // One device that fails does not keep the others from being stopped / closed
+        private void ForEachOnExit(IEnumerable<PhidgetDevice> devices, Action<PhidgetDevice> action)
+        {
+            foreach (var d in devices)
+            {
+                if (d == null) continue;
+                try { action(d); }
+                catch (Exception ex) { RaiseError($"Closing {d.GetType().Name} {d.Serial} [{d.HubPort}]: {ex.Message}"); }
             }
         }
 
@@ -769,6 +794,7 @@ namespace Phidgets2Prosim
             RaiseInfo($"Opening {queued.Length} motor(s) now that the other devices are open.");
             foreach (var open in queued)
             {
+                if (_shutDown) return 0;
                 System.Threading.Tasks.Task t;
                 try { t = open() ?? System.Threading.Tasks.Task.CompletedTask; }
                 catch (Exception ex) { RaiseError("Motor open failed: " + ex.Message); continue; }

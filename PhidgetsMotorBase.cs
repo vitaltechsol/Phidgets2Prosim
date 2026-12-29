@@ -151,6 +151,18 @@ namespace Phidgets2Prosim
             try { _cts?.Cancel(); } catch (ObjectDisposedException) { }
         }
 
+        private volatile bool _exiting;
+
+        /// <summary>True once <see cref="StopForExit"/> was called: only a velocity of 0 is sent from then on.</summary>
+        protected bool Exiting => _exiting;
+
+        public override void StopForExit()
+        {
+            lock (_lock) _exiting = true;   // (no new chase loop from here on)
+            StopMoving();
+            ApplyVelocity(0);
+        }
+
         public virtual void Dispose()
         {
             StopMoving();   // first: closing the sensor can take seconds
@@ -168,6 +180,7 @@ namespace Phidgets2Prosim
         {
             lock (_lock)
             {
+                if (_exiting) return Task.CompletedTask;
                 _latestMappedTarget = movingTo;
                 // Debug.WriteLine($"[Target] movingTo={movingTo:F3}");
                 // If a new target arrives while in deadband, force “wake up” by marking out-of-band

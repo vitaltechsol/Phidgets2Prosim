@@ -165,6 +165,16 @@ namespace Phidgets2Prosim
             return any;
         }
 
+        private volatile bool _exiting;
+
+        public override void CloseForExit()
+        {
+            _exiting = true;
+            timer.Stop();
+            CloseSettled(voltageOutput);
+            CloseSettled(cosVoltageOutput);
+        }
+
         private async Task OpenSin()
         {
             try
@@ -246,6 +256,7 @@ namespace Phidgets2Prosim
 
         public void GotoValue(double value, string name)
         {
+            if (_exiting) return;
             _hasValue = true;
             // Keep existing behavior when NOT using Sin/Cos:
             // - value <= 0 becomes 0V
@@ -322,6 +333,7 @@ namespace Phidgets2Prosim
         // ---------------------------
         private void OnTimerElapsed(object sender, ElapsedEventArgs e)
         {
+            if (_exiting) { timer.Stop(); return; }
             if (!UseSinCos)
             {
                 // Existing voltage smoothing logic (kept)

@@ -154,6 +154,9 @@ namespace Phidgets2Prosim
             return any;
         }
 
+        public override void StopForExit() => dcm.StopForExit();
+        public override void CloseForExit() => dcm.CloseForExit();   // (the encoder: see PhidgetsDeviceService.RunningEncoders)
+
         /// <summary>Shows the motor (and encoder) as "opening" on the dashboard until <see cref="OpenAsync"/> runs.</summary>
         public void MarkQueued() => dcm.MarkQueued();
 

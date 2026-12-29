@@ -38,6 +38,23 @@ namespace Phidgets2Prosim.Tests
     /// <summary>MotorBase: the position-chasing control loop shared by the DC-motor instances (and the trim wheel).</summary>
     public class MotorBaseTests
     {
+        [Fact]
+        [Trait("Category", "Regression")]
+        public async System.Threading.Tasks.Task Stopped_for_exit_it_stays_stopped_whatever_ProSim_sends()
+        {
+            var m = Fast();
+            await m.OnTargetMoving(1);
+            Assert.True(m.WaitFor(c => c.Any(v => v > 0)), "never moved");
+
+            m.StopForExit();
+            Assert.True(m.WaitFor(c => c.Last() == 0));
+            await System.Threading.Tasks.Task.Delay(50);    // the loop has ended
+            m.ClearCommands();
+            await m.OnTargetMoving(5);
+            await System.Threading.Tasks.Task.Delay(100);
+            Assert.DoesNotContain(m.Commands, v => v != 0);
+        }
+
         private static RecordingMotor Fast(Action<MotorTuningOptions> tune = null)
         {
             // Kp is high so the PID term (Kp * error) is what sets the speed; with the 0.05 default a 1.0 error only asks for

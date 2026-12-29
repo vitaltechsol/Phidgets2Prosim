@@ -314,6 +314,39 @@ namespace Phidgets2Prosim
             }
         }
 
+        // ── App exit (see PhidgetsDeviceService.ShutDown) ─────────────────────────
+
+        /// <summary>The app is closing: stops what this device moves, at once, and ProSim cannot start it again.</summary>
+        public virtual void StopForExit() { }
+
+        /// <summary>
+        /// The app is closing: closes the channels for good. Can take seconds (see <see cref="CloseSettled"/>). Devices that open
+        /// through a <see cref="ChannelOpener"/> are closed with their own Close instead.
+        /// </summary>
+        public virtual void CloseForExit() { }
+
+        /// <summary>
+        /// Closes a channel that was not opened through a <see cref="ChannelOpener"/>. Closing one during a blocking Open(timeout)
+        /// crashes Phidget22, so that open is given the time to end (else the channel is left alone). With
+        /// <paramref name="sinceOpen"/>, one that is not attached yet gets the time to attach, as in <see cref="ChannelOpener.Close"/>.
+        /// </summary>
+        protected static void CloseSettled(Phidget22.Phidget channel, System.Diagnostics.Stopwatch sinceOpen = null)
+        {
+            if (channel == null) return;
+            ForgetGaveUp(channel);
+            bool Opening() { lock (_opening) return _opening.Contains(channel); }
+            var waited = System.Diagnostics.Stopwatch.StartNew();
+            while (Opening())
+            {
+                if (waited.ElapsedMilliseconds >= ChannelOpener.AttachMs) return;
+                System.Threading.Thread.Sleep(20);
+            }
+            if (!IsOpenSafe(channel)) return;
+            while (sinceOpen != null && !IsAttached(channel) && sinceOpen.ElapsedMilliseconds < ChannelOpener.AttachMs)
+                System.Threading.Thread.Sleep(20);
+            channel.Close();
+        }
+
         // Method to send info log
         public void SendInfoLog(string logMessage)
         {

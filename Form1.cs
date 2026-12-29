@@ -549,8 +549,10 @@
             Hide();
             try
             {
-                // (after a DC motor test has closed its sensor: closing channels in parallel is harder on the hubs)
-                if (!_dcTestCleanup.ContinueWith(_ => _devices.ShutDown(), TaskScheduler.Default).Wait(20000)) DisplayErrorLog("Closing: some devices did not close in time.");
+                // The motors stop now; the closing waits for a DC motor test to have closed its sensor (closing channels in
+                // parallel is harder on the hubs)
+                var stopped = Task.Run(() => _devices.StopMotors());
+                if (!Task.WhenAll(stopped, _dcTestCleanup).ContinueWith(_ => _devices.ShutDown(), TaskScheduler.Default).Wait(20000)) DisplayErrorLog("Closing: some devices did not close in time.");
             }
             catch (AggregateException ex) { DisplayErrorLog("Error closing the devices: " + ex.GetBaseException().Message); }
             _log.Dispose();

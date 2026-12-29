@@ -169,9 +169,15 @@ namespace Phidgets2Prosim
             catch (Exception ex) { SendErrorLog($"DC motor reconnect failed ({Serial}:{HubPort}): {ex.Message}"); }
         }
 
+        public override void CloseForExit()
+        {
+            CloseSettled(_motor);
+            VoltageInput?.Close();
+        }
+
         public override void ApplyVelocity(double velocity)
         {
-            double v = velocity;
+            double v = Exiting ? 0 : velocity;   // (the trim wheel drives its motor with this directly)
             if (Reversed) v = -v;
             if (!_motor.Attached) return;
 

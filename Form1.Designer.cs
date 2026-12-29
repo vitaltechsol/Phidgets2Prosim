@@ -103,7 +103,7 @@ namespace Phidgets2Prosim
             };
             this.lblSidebarVersion = new Label
             {
-                Dock = DockStyle.Bottom, Height = 24, Text = "v2.0.0", Font = Theme.Small, ForeColor = Hex(0x475569),
+                Dock = DockStyle.Bottom, Height = 24, Text = "v2.0.1", Font = Theme.Small, ForeColor = Hex(0x475569),
                 TextAlign = ContentAlignment.MiddleLeft, Padding = new Padding(18, 0, 0, 0), BackColor = Color.Transparent,
             };
 

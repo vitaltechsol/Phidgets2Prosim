@@ -162,7 +162,7 @@ namespace Phidgets2Prosim
                 if (live != null)
                 {
                     await System.Threading.Tasks.Task.Run(() => live.Release());
-                    undo(live.Reacquire);
+                    undo(() => { if (!_closing) live.Reacquire(); });
                 }
 
                 var motor = new PhidgetsBLDCMotor(hub.Serial, port, _prosim.Connection, chkBldcReversed.Checked, (int)sldBldcOffset.Value,
