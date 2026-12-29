@@ -882,6 +882,49 @@ PhidgetsVoltageInputInstances:
             Assert.Equal("2003:0:9", _s.Links[0].InputKey);
         }
 
+        private const string OneEncoder = @"
+PhidgetsEncoderInstances:
+  - Serial: 2101
+    HubPort: 0
+    Channel: 0
+    ProsimDataRef: E_RELOAD_ONE
+    ScaleFactor: 1
+";
+
+        [Theory]
+        [InlineData(true)]
+        [InlineData(false)]                                 // encoders run with or without ProSim
+        public void ReloadCategory_Encoders_applies_edits_additions_and_deletions(bool inputsLoaded)
+        {
+            LoadOut(Cfg(OneEncoder));
+            var first = _s.Encoders[0];
+            System.Threading.Thread.Sleep(500);            // let the open settle; Close() racing its start can block
+
+            var edited = OneEncoder.Replace("ScaleFactor: 1", "ScaleFactor: 2\n    Reversed: true\n    UpdateRate: 8") +
+                "  - Serial: 2101\n    HubPort: 1\n    Channel: 0\n    ProsimDataRef: system.encoders.E_RELOAD_TWO\n    ScaleFactor: 1\n";
+            Assert.True(Reload("Encoders", Cfg(edited), inputsLoaded));
+            Assert.NotSame(first, _s.Encoders[0]);
+            Assert.Equal(-2, _s.Encoders[0].ScaleFactor);
+            Assert.True(_s.Encoders[0].CarryFractions);
+            Assert.Equal(8, _s.Encoders[0].UpdateRate);
+            Assert.Equal(PhidgetsEncoder.DefaultUpdateRate, _s.Encoders[1].UpdateRate);   // not set
+            Assert.Equal("system.encoders.E_RELOAD_ONE", _s.Encoders[0].ProsimDataRef);
+            Assert.Equal("system.encoders.E_RELOAD_TWO", _s.Encoders[1].ProsimDataRef);   // a full name is not prefixed twice
+
+            Assert.True(Reload("Encoders", Cfg("GeneralConfig:\n  Schema: 2.0\n"), inputsLoaded));
+            Assert.All(_s.Encoders, e => Assert.Null(e));
+        }
+
+        [Fact]
+        public void An_encoder_test_releases_only_the_encoder_on_its_channel()
+        {
+            LoadOut(Cfg(OneEncoder));
+            Assert.Empty(Sim.Detached(() => _s.ReleaseEncodersOn(2101, 1, 0)));
+            var released = Sim.Detached(() => _s.ReleaseEncodersOn(2101, 0, 0));
+            Assert.Same(_s.Encoders[0], Assert.Single(released));
+            Sim.Detached(() => _s.ResumeEncoders(released));
+        }
+
         [Fact]
         public void UnloadLinks_stops_and_clears_links()
         {

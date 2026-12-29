@@ -97,7 +97,7 @@ namespace Phidgets2Prosim
 
             cboLinkInput.SelectedIndexChanged += (s, e) => UpdateLinkInfo();
             btnLinkTest.Click += async (s, e) => { if (_linkTest == null) await StartLinkTest(); else StopLinkTest(); };
-            grid.VisibleChanged += (s, e) => { if (!grid.Visible) StopLinkTest(); };
+            WhenEditorHidden(grid, StopLinkTest);
             FormClosing += (s, e) => StopLinkTest();
 
             host.Controls.Add(grid);
@@ -430,6 +430,7 @@ namespace Phidgets2Prosim
             var input = LinkNames.FindInput(cfg, inst.Input);
 
             _linkTestStarting = true;
+            _linkTestCancelled = false;
             btnLinkTest.Enabled = false;
             SetLinkTestStatus("Connecting…", Theme.Warning);
             var test = PhidgetsLink.For(inst, cfg);
@@ -483,6 +484,7 @@ namespace Phidgets2Prosim
                 _linkTestStarting = false;
                 btnLinkTest.Enabled = true;
             }
+            if (_linkTestCancelled) StopLinkTest();
         }
 
         // A named Input or Output that no link owns runs on its own (following / setting its variable): close it for the test
@@ -497,8 +499,11 @@ namespace Phidgets2Prosim
                 foreach (var i in _devices.Inputs.Where(Same).ToList()) { i.Close(); Released(i.Open); }
         }
 
+        private bool _linkTestCancelled;   // stopped while still connecting
+
         private void StopLinkTest()
         {
+            if (_linkTestStarting) { _linkTestCancelled = true; return; }   // StartLinkTest stops it once it has opened
             var t = _linkTest;
             _linkTest = null;
             t?.Stop();

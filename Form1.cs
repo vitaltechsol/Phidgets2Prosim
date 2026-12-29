@@ -154,6 +154,14 @@
             });
         }
 
+        // Runs `stop` when an editor of the I/O Mappings page is hidden: another mapping or category is opened, or another page.
+        // (WinForms does not raise VisibleChanged on a control when only a parent is hidden, so the page is watched too.)
+        private void WhenEditorHidden(Control editor, Action stop)
+        {
+            editor.VisibleChanged += (s, e) => { if (!editor.Visible) stop(); };
+            pnlPageDevices.VisibleChanged += (s, e) => { if (!pnlPageDevices.Visible) stop(); };
+        }
+
         private void ShowPage(Panel page, ModernButton navBtn)
         {
             // Hide all pages
@@ -764,7 +772,7 @@
                         Fill(cfg.PhidgetsInputInstances, x => RefOrVariable(x), x => BuildDeviceListLabel(x.Serial, x.HubPort, x.Channel, RefOrVariable(x)));
                         break;
                     case "Encoders":
-                        Fill(cfg.PhidgetsEncoderInstances, x => x.ProsimDataRef, x => BuildDeviceListLabel(x.Serial, x.HubPort, x.Channel, x.ProsimDataRef));
+                        Fill(cfg.PhidgetsEncoderInstances, x => x.ProsimDataRef, x => BuildDeviceListLabel(x.Serial, x.HubPort, x.Channel, ProsimRefCatalog.WithoutPrefix(x.ProsimDataRef, ProsimRefCatalog.Encoders)));
                         break;
                     case "Gates":
                         Fill(cfg.PhidgetsGateInstances, x => x.ProsimDataRef, x => BuildDeviceListLabel(x.Serial, x.HubPort, x.Channel, x.ProsimDataRef));
@@ -992,9 +1000,12 @@
                 case PhidgetsEncoderInst enc:
                     lblCardItemTitle.Text = "Edit Encoder";
                     SetHubAndPortChannel(enc.Serial, enc.HubPort, enc.Channel, hubs);
-                    txtDeviceProsimRef.Text = enc.ProsimDataRef ?? "";
+                    txtDeviceProsimRef.Text = ProsimRefCatalog.WithoutPrefix(enc.ProsimDataRef, ProsimRefCatalog.Encoders);
                     ShowAdvancedPanel(pnlAdvancedProperties_Simple);
-                    txtEncoderScale.Value   = (decimal)(enc.ScaleFactor != 0 ? enc.ScaleFactor : 1.0);
+                    double speed = PhidgetsEncoder.SpeedOf(enc);   // a negative ScaleFactor (older configs) shows as reversed
+                    sldEncoderSpeed.Value = Math.Abs(speed);
+                    chkEncoderReversed.Checked = speed < 0;
+                    sldEncoderRate.Value = enc.UpdateRate ?? sldEncoderRate.Default;
                     break;
                 case PhidgetsGateInst g:
                     lblCardItemTitle.Text = "Edit Gate";
@@ -1099,7 +1110,10 @@
             }
             if (cat == "Encoders" || cat == "Buttons")
             {
-                gridSimple.SetVisible(txtEncoderScale, cat == "Encoders");
+                gridSimple.SetVisible(sldEncoderSpeed, cat == "Encoders");
+                gridSimple.SetVisible(sldEncoderRate, cat == "Encoders");
+                gridSimple.SetVisible(chkEncoderReversed, cat == "Encoders");
+                sectionEncoderTest.Visible = btnEncoderTest.Visible = lblEncoderTestStatus.Visible = cat == "Encoders";
                 bool button = cat == "Buttons";
                 gridSimple.SetVisible(txtButtonName, button);
                 gridSimple.SetVisible(txtButtonOnValue, button && !variable);    // a Link switch uses the switch's own values
@@ -1173,7 +1187,9 @@
             txtInputOffApiCall.Text = "";
             cboDeviceSource.SelectedIndex = 0;
             txtDeviceVariable.Text = "";
-            txtEncoderScale.Value = 1;
+            sldEncoderSpeed.Value = sldEncoderSpeed.Default;
+            sldEncoderRate.Value = sldEncoderRate.Default;
+            chkEncoderReversed.Checked = false;
             ResetOutputFields();
             txtButtonName.Text = "";
             txtButtonOnValue.Value = 1;
@@ -1231,6 +1247,7 @@
                 case "Gates":     refPrefixes = new[] { ProsimRefCatalog.Gates };      break;
                 case "Audio":     refPrefixes = new[] { ProsimRefCatalog.Audio };      break;
                 case "Voltage In": refPrefixes = new[] { ProsimRefCatalog.Analog };    break;
+                case "Encoders":  refPrefixes = new[] { ProsimRefCatalog.Encoders };   break;
             }
             txtDeviceProsimRef.Prefixes = refPrefixes;
             if (IsOutputCategory(_activeDeviceCategory))
@@ -1435,6 +1452,10 @@
             return false;
         }
 
+        // Changes are applied one after the other, in the order they were saved: the last save wins
+        private Task _applying = Task.CompletedTask;
+        private int _encoderApply;   // the latest encoder change; older ones still waiting are skipped
+
         // Applies a saved / deleted mapping to the running devices (no restart) for categories that support it
         private void ApplyDeviceChanges(string category)
         {
@@ -1446,13 +1467,16 @@
             }
             var cfg = _config.Load();
             if (cfg == null) return;
+            if (category == "Encoders") StopEncoderTestForReload();   // the saved mapping needs the channel
             // a running Multi-Input test yields to the config; if it had released the input devices, load them all fresh
             bool testHadReleasedInputs = StopMultiTestForConfig();
             bool inputsLoaded = _configsInsLoaded;
-            Task.Run(() =>
+            int encoderApply = category == "Encoders" ? ++_encoderApply : 0;
+            _applying = _applying.ContinueWith(_ =>
             {
                 try
                 {
+                    if (category == "Encoders" && encoderApply != System.Threading.Volatile.Read(ref _encoderApply) && !testHadReleasedInputs) return;
                     if (testHadReleasedInputs && _prosim.IsConnected)
                     {
                         _devices.LoadInputDevices(cfg);
@@ -1464,7 +1488,7 @@
                     if (applied && !IsDisposed) BeginInvoke(new Action(RefreshStatusBoard));
                 }
                 catch (Exception ex) { DisplayErrorLog("Error applying " + category + ": " + ex.Message); }
-            });
+            }, TaskScheduler.Default);
         }
 
         // Returns the entry being edited (index into the config list) or appends a new one. Editing in place keeps
@@ -1518,8 +1542,11 @@
                     {
                         cfg.PhidgetsEncoderInstances = cfg.PhidgetsEncoderInstances ?? new List<PhidgetsEncoderInst>();
                         var enc = EditTarget(cfg.PhidgetsEncoderInstances, idx, out at, out isNew);
-                        enc.Serial = serial; enc.HubPort = hubPort; enc.Channel = channel; enc.ProsimDataRef = prosimRef;
-                        enc.ScaleFactor = (double)txtEncoderScale.Value;
+                        enc.Serial = serial; enc.HubPort = hubPort; enc.Channel = channel;
+                        enc.ProsimDataRef = ProsimRefCatalog.WithoutPrefix(prosimRef, ProsimRefCatalog.Encoders);   // the prefix is added when it is loaded
+                        enc.ScaleFactor = sldEncoderSpeed.Value;
+                        enc.Reversed = chkEncoderReversed.Checked;
+                        enc.UpdateRate = sldEncoderRate.ValueIfChanged;
                         break;
                     }
                     case "Gates":

@@ -365,7 +365,7 @@ namespace Phidgets2Prosim
         private void InitMultiInputTest()
         {
             btnMultiTest.Click += async (s, e) => { if (_testRunning) StopMultiTest(); else await StartMultiTest(); };
-            pnlAdvancedProperties_MultiInputs.VisibleChanged += (s, e) => { if (!pnlAdvancedProperties_MultiInputs.Visible) StopMultiTest(); };
+            WhenEditorHidden(pnlAdvancedProperties_MultiInputs, () => StopMultiTest());
             clbMultiChannels.Toggled += (s, e) => StopMultiTest();
             cboDeviceHub.SelectedIndexChanged += (s, e) => StopMultiTest();
             nudDeviceHubPort.SelectedIndexChanged += (s, e) => StopMultiTest();

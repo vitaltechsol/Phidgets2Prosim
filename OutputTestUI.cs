@@ -10,7 +10,7 @@ namespace Phidgets2Prosim
         private ModernButton btnOutputTest;
         private Label lblOutputTestStatus;
         private Phidget22.DigitalOutput _outputTest;
-        private bool _outputTestStarting;
+        private bool _outputTestStarting, _outputTestCancelled;   // cancelled: stopped while still connecting
 
         // Builds the test button + status label at the bottom of the Outputs panel
         private void InitializeOutputTestControls(FormGrid grid)
@@ -22,7 +22,7 @@ namespace Phidgets2Prosim
             grid.AddTestRow(btnOutputTest, lblOutputTestStatus, "Switches the output on with its On brightness (under Advanced). Stops when you leave this mapping or page.");
 
             btnOutputTest.Click += async (s, e) => { if (_outputTest == null) await StartOutputTest(); else StopOutputTest(); };
-            pnlAdvancedProperties_Outputs.VisibleChanged += (s, e) => { if (!pnlAdvancedProperties_Outputs.Visible) StopOutputTest(); };
+            WhenEditorHidden(pnlAdvancedProperties_Outputs, StopOutputTest);
             FormClosing += (s, e) => StopOutputTest();
         }
 
@@ -43,6 +43,7 @@ namespace Phidgets2Prosim
             double duty = hasBrightness ? Math.Max(0, Math.Min(1, (double)txtValueOn.Value)) : 1.0;
 
             _outputTestStarting = true;
+            _outputTestCancelled = false;
             btnOutputTest.Enabled = false;
             SetOutputTestStatus("Connecting…", Theme.Warning);
             var output = new Phidget22.DigitalOutput();
@@ -59,7 +60,7 @@ namespace Phidgets2Prosim
                     if (port >= 0) { output.HubPort = port; output.IsRemote = true; }
                     output.Channel = channel;
                     output.Open(5000);
-                    output.DutyCycle = duty;
+                    if (!_outputTestCancelled) output.DutyCycle = duty;
                 });
                 _outputTest = output;
                 TestButtonStyle.SetRunning(btnOutputTest, true);
@@ -76,10 +77,12 @@ namespace Phidgets2Prosim
                 _outputTestStarting = false;
                 btnOutputTest.Enabled = true;
             }
+            if (_outputTestCancelled) StopOutputTest();
         }
 
         private void StopOutputTest()
         {
+            if (_outputTestStarting) { _outputTestCancelled = true; return; }   // StartOutputTest stops it once it has opened
             var output = _outputTest;
             _outputTest = null;
             if (output != null)

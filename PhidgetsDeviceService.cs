@@ -180,6 +180,37 @@ namespace Phidgets2Prosim
         private void UnloadMultiInputs() { PhidgetDevice.CancelPendingOpens(); for (int i = 0; i < MultiInputs.Length; i++)   { MultiInputs[i]?.Close();   MultiInputs[i] = null; } EndStatus(DeviceCategories.MultiInput); }
         private void UnloadVoltageInputs() { PhidgetDevice.CancelPendingOpens(); for (int i = 0; i < VoltageInputs.Length; i++) { VoltageInputs[i]?.Dispose(); VoltageInputs[i] = null; } EndStatus(DeviceCategories.VoltageIn); }
 
+        // Only the encoders' own opens are cancelled: other devices may still be opening
+        private void UnloadEncoders() { for (int i = 0; i < Encoders.Length; i++) { Encoders[i]?.Close(); Encoders[i] = null; } EndStatus(DeviceCategories.Encoders); }
+
+        private IEnumerable<PhidgetsEncoder> RunningEncoders()
+            => Encoders.Concat(new[] { TrimWheel?.Encoder }).Where(e => e != null);
+
+        /// <summary>
+        /// Closes the running encoders on a channel (the trim wheel's too) so an editor test can open it. Hand the result to
+        /// <see cref="ResumeEncoders"/> when the test is done.
+        /// </summary>
+        public List<PhidgetsEncoder> ReleaseEncodersOn(int serial, int hubPort, int channel)
+        {
+            lock (_reloadLock)
+            {
+                var released = RunningEncoders().Where(e => e.Serial == serial && e.HubPort == hubPort && e.Channel == channel).ToList();
+                foreach (var e in released) e.Close();
+                return released;
+            }
+        }
+
+        /// <summary>Re-opens encoders closed by <see cref="ReleaseEncodersOn"/>, except those a reload has replaced meanwhile.</summary>
+        public void ResumeEncoders(IEnumerable<PhidgetsEncoder> released)
+        {
+            lock (_reloadLock)
+            {
+                var running = RunningEncoders().ToList();
+                foreach (var e in released)
+                    if (running.Contains(e)) _ = e.Open();
+            }
+        }
+
         private readonly object _reloadLock = new object();
 
         /// <summary>
@@ -209,6 +240,10 @@ namespace Phidgets2Prosim
                         return true;
                     case "Multi-Input":
                         if (inputsLoaded) { UnloadMultiInputs(); LoadMultiInputs(cfg); }
+                        return true;
+                    case DeviceCategories.Encoders:   // open since startup, with or without ProSim
+                        UnloadEncoders();
+                        LoadEncoders(cfg);
                         return true;
                     case "Outputs":
                     case "Voltage Out":
@@ -679,13 +714,18 @@ namespace Phidgets2Prosim
             {
                 try
                 {
-                    string encRef = "system.encoders." + inst.ProsimDataRef;
+                    string encRef = string.IsNullOrWhiteSpace(inst.ProsimDataRef)
+                        ? "test"
+                        : ProsimRefCatalog.WithPrefix(inst.ProsimDataRef, ProsimRefCatalog.Encoders);
                     Encoders[idx] = new PhidgetsEncoder(
                         inst.Serial, inst.HubPort, inst.Channel,
-                        encRef, _connection);
-                    Encoders[idx].ScaleFactor  = inst.ScaleFactor;
+                        encRef, _connection, openNow: false);
+                    Encoders[idx].ScaleFactor  = PhidgetsEncoder.SpeedOf(inst);
+                    Encoders[idx].UpdateRate   = inst.UpdateRate ?? PhidgetsEncoder.DefaultUpdateRate;
+                    Encoders[idx].CarryFractions = true;
                     Encoders[idx].ErrorLog    += RaiseError;
                     Encoders[idx].InfoLog     += RaiseInfo;
+                    _ = Encoders[idx].Open();   // once its settings are in place
                 }
                 catch (Exception ex) { RaiseError("Error loading encoder config: " + ex.Message); }
                 Track(DeviceCategories.Encoders, StatusEntry.NameOf(inst.ProsimDataRef), inst.Serial, inst.HubPort, inst.Channel, At(Encoders, idx)).Key = StatusEntry.KeyOf(inst);

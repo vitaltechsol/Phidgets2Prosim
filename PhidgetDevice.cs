@@ -346,6 +346,42 @@ namespace Phidgets2Prosim
         // Call when devices are unloaded (e.g. ProSim disconnect) so in-flight opens don't keep retrying.
         public static void CancelPendingOpens() => System.Threading.Interlocked.Increment(ref _openGeneration);
 
+        /// <summary>
+        /// Opens <paramref name="channel"/> without blocking inside Phidget22 and waits up to <paramref name="maxMs"/> for it to
+        /// attach (true) or for <paramref name="cancelled"/>. It stays open, so a device found later still attaches by itself.
+        /// Close the channel only while holding <paramref name="sync"/>: Phidget22 crashes the process when a channel is closed
+        /// while its Open(timeout) is running, so a device that can be closed at any time must not use that one.
+        /// </summary>
+        protected static async System.Threading.Tasks.Task<bool> OpenAndWait(Phidget22.Phidget channel, object sync, Func<bool> cancelled, int maxMs)
+        {
+            SetOpening(channel, true);
+            try
+            {
+                await OpenGate.WaitAsync();
+                try
+                {
+                    await System.Threading.Tasks.Task.Run(() => { lock (sync) if (!cancelled()) channel.Open(); });
+                }
+                finally
+                {
+                    OpenGate.Release();
+                }
+                var sw = System.Diagnostics.Stopwatch.StartNew();
+                while (!cancelled() && !IsAttached(channel) && sw.ElapsedMilliseconds < maxMs)
+                    await System.Threading.Tasks.Task.Delay(50);
+                return IsAttached(channel);
+            }
+            catch
+            {
+                if (!cancelled() && !IsOpenSafe(channel)) MarkGaveUp(channel);
+                throw;
+            }
+            finally
+            {
+                SetOpening(channel, false);
+            }
+        }
+
         protected async System.Threading.Tasks.Task OpenWithRetry(Phidget22.Phidget channel, int timeoutMs = 5000, int attempts = 4)
         {
             int generation = _openGeneration;

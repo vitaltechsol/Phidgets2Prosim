@@ -269,6 +269,13 @@ namespace Phidgets2Prosim
 	{
 		// Scale the encoder value into a prosim value
 		public double ScaleFactor { get; set; }
+
+		// Reverse the direction (Encoders only; the trim wheel's encoder uses a negative ScaleFactor)
+		public bool Reversed { get; set; } = false;
+
+		// (Optional) How many times per second the encoder reports, kept within what the device accepts (Encoders only).
+		// Not set: PhidgetsEncoder.DefaultUpdateRate
+		public double? UpdateRate { get; set; } = null;
 	}
 
 	public class CustomTrimWheelInst : PhidgetDevice

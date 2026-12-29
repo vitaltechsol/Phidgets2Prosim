@@ -41,6 +41,28 @@ namespace Phidgets2Prosim.Tests
         }
 
         [Fact]
+        [Trait("Category", "Regression")]
+        public async Task Hiding_the_page_around_the_editor_stops_the_test()
+        {
+            // WinForms does not raise VisibleChanged on a control when one of its parents is hidden
+            var (t, _, _) = Make();
+            using (var form = new Form())
+            using (var page = new Panel())
+            using (var editor = new Panel())
+            {
+                page.Controls.Add(editor);
+                t.StopWhenHidden(editor, form);
+                await t.StartAsync(undo => Task.CompletedTask);
+                R.Call(t, "OnTick");
+                Assert.True(t.Running);
+
+                page.Visible = false;
+                R.Call(t, "OnTick");
+                Assert.False(t.Running);
+            }
+        }
+
+        [Fact]
         public async Task A_failed_opening_undoes_what_it_did_and_says_why()
         {
             var (t, status, button) = Make();

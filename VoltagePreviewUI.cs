@@ -29,7 +29,7 @@ namespace Phidgets2Prosim
             gridVoltage.AddTestRow(btnVoltagePreview, lblVoltagePreviewStatus, "Opens the input and moves a marker along the curve. Nothing is sent to ProSim or saved.");
 
             btnVoltagePreview.Click += async (s, e) => { if (PreviewRunning) StopVoltagePreview(); else await StartVoltagePreview(); };
-            pnlAdvancedProperties_Voltages.VisibleChanged += (s, e) => { if (!pnlAdvancedProperties_Voltages.Visible) StopVoltagePreview(); };
+            WhenEditorHidden(pnlAdvancedProperties_Voltages, StopVoltagePreview);
             chkVoltageUseRange.CheckedChanged += (s, e) => StopVoltagePreview();
             FormClosing += (s, e) => StopVoltagePreview();
         }
@@ -59,6 +59,7 @@ namespace Phidgets2Prosim
             double trigger = (double)txtVoltageMinChange.Value;
 
             _previewStarting = true;
+            _previewCancelled = false;
             btnVoltagePreview.Enabled = false;
             btnVoltagePreview.Text = "Connecting…";
             _previewRaw = null;
@@ -115,17 +116,21 @@ namespace Phidgets2Prosim
                 _previewStarting = false;
                 btnVoltagePreview.Enabled = true;
             }
+            if (_previewCancelled) StopVoltagePreview();
         }
+
+        private bool _previewCancelled;   // stopped while still connecting
 
         private void StopVoltagePreview()
         {
+            if (_previewStarting) { _previewCancelled = true; return; }   // StartVoltagePreview stops it once it has opened
             var vr = _previewRatio; var vi = _previewRange;
             _previewRatio = null; _previewRange = null;
             try { vr?.Close(); } catch { }
             try { vi?.Close(); } catch { }
             ReconnectVoltageInputsLive();
             curveEditor?.SetLive(null);
-            if (btnVoltagePreview != null && !btnVoltagePreview.IsDisposed && !_previewStarting)
+            if (btnVoltagePreview != null && !btnVoltagePreview.IsDisposed)
                 SetPreviewButton(false);
         }
 

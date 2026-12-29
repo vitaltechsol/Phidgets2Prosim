@@ -39,7 +39,7 @@ namespace Phidgets2Prosim
         private void InitInputTest()
         {
             btnInputTest.Click += async (s, e) => { if (_inputTestRunning || _inputTestStarting) StopInputTest(); else await StartInputTest(); };
-            pnlAdvancedProperties_Inputs.VisibleChanged += (s, e) => { if (!pnlAdvancedProperties_Inputs.Visible) StopInputTest(); };
+            WhenEditorHidden(pnlAdvancedProperties_Inputs, () => StopInputTest());
             lstDevices.SelectedIndexChanged += (s, e) => StopInputTest();
             btnAddDevice.Click += (s, e) => StopInputTest();
             cboDeviceHub.SelectedIndexChanged += (s, e) => StopInputTest();
