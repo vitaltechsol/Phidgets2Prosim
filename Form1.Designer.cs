@@ -382,8 +382,14 @@ namespace Phidgets2Prosim
             dl.Controls.Add(this.lvDiscoveredHubs, 0, 2);
 
             this.btnAddFromDiscovered = new ModernButton { Text = "Add selected", Kind = ButtonKind.Primary, Size = new Size(120, 32), Enabled = false };
-            dl.Controls.Add(Theme.ActionBar(null, this.btnAddFromDiscovered), 0, 3);
+            this.btnAddManually = new ModernButton { Text = "Add manually", Kind = ButtonKind.Secondary, Size = new Size(120, 32) };
+            _tips.SetToolTip(this.btnAddManually, "Enter a hub or USB Phidget the search does not find");
+            dl.Controls.Add(Theme.ActionBar(this.btnAddManually, this.btnAddFromDiscovered), 0, 3);
             cardDiscovery.Controls.Add(dl);
+            // Takes the place of the search results while it is open
+            this.pnlFoundPhidgets = dl;
+            this.pnlManualPhidget = BuildManualPhidgetForm();
+            cardDiscovery.Controls.Add(this.pnlManualPhidget);
             content.Controls.Add(cardDiscovery, 1, 0);
 
             this.pnlPageHubs.Controls.Add(content);
@@ -946,6 +952,7 @@ namespace Phidgets2Prosim
         private ModernButton btnScan;
         private ModernButton btnDeleteHub;
         private ModernButton btnAddFromDiscovered;
+        private ModernButton btnAddManually;
         private Label lblNoHubs;
         private Label lblScanStatus;
 

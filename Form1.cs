@@ -117,6 +117,7 @@
             btnDeleteHub.Click        += BtnDeleteHub_Click;
             btnScan.Click             += BtnScan_Click;
             btnAddFromDiscovered.Click += BtnAddFromDiscovered_Click;
+            btnAddManually.Click      += (s, e) => ShowManualPhidgetForm(true);
             lvDiscoveredHubs.SelectedIndexChanged += (s, e) => UpdateHubButtons();
             lvDiscoveredHubs.DoubleClick += (s, e) => BtnAddFromDiscovered_Click(s, e);
             dgvConfiguredHubs.SelectionChanged += (s, e) => UpdateHubButtons();
@@ -182,7 +183,7 @@
             if (page == pnlPageHubs)
             {
                 LoadHubsGrid();
-                // Phidgets are only added from the search, so look for them as soon as the page is first opened
+                // Phidgets are mostly added from the search, so look for them as soon as the page is first opened
                 if (!_hubsScanned) BtnScan_Click(null, EventArgs.Empty);
             }
             if (page == pnlPageDevices) LoadDeviceListForCategory(_activeDeviceCategory);
@@ -687,7 +688,7 @@
             }
             else if (_discoveredHubs.Count == 0)
             {
-                lblScanStatus.Text = "Nothing found. Check the USB cable, or the hub's power and network, then search again.";
+                lblScanStatus.Text = "Nothing found. Check the USB cable, or the hub's power and network, then search again or add it manually.";
             }
             else
             {

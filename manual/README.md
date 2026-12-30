@@ -116,7 +116,7 @@ Every mapping is attached to a hub or to a USB Phidget, so add yours before you 
 
 The page has two parts:
 
-- **Found on USB and network** (right): when you open the page, the application searches automatically for hubs on the network and Phidgets plugged into this PC by USB. This takes a few seconds. Each one found is listed with its **Serial**, **Model**, **Connection** (`USB`, or the hub's network host) and **Status** (`New` or `✓ Added`). Press **Find Phidgets** to search again.
+- **Found on USB and network** (right): when you open the page, the application searches automatically for hubs on the network and Phidgets plugged into this PC by USB. This takes a few seconds. Each one found is listed with its **Serial**, **Model**, **Connection** (`USB`, or the hub's server name) and **Status** (`New` or `✓ Added`). Press **Find Phidgets** to search again.
 - **Your Phidgets** (left): the hubs and USB devices you can pick in your mappings. A USB device is listed by its model.
 
 Both lists are in alphabetical order by name (numbers in a name count as numbers, so `OH-2` comes before `OH-10`).
@@ -133,6 +133,18 @@ If a Phidget is not found:
 - Hub: check that it is powered and on the same network as this PC.
 - Close the Phidgets Control Panel.
 - Press **Find Phidgets** again.
+- Add it by hand (see below).
+
+**To add a Phidget the search does not find:** press **Add manually** under the search results and fill in the form:
+
+- **Connection**: *Network hub*, or *USB Phidget* for a device plugged straight into this PC.
+- **Server name** (network hub): what Phidget's software calls the hub's *ServerName*, for example `hub5000-MIP-1`. The hub's IP address works too, for example `192.168.1.50`.
+- **Name** (USB Phidget, optional): any name, to recognize it in your mappings.
+- **Serial number**: digits only, for example `668522`. For a hub, use the hub's own serial number, not that of a module plugged into it.
+
+The Phidget Control Panel shows the server name and the serial number.
+
+Press **Add**. A network hub is connected straight away; the [Dashboard](#dashboard) shows whether it answers.
 
 > **Tip:** Give your Ethernet hubs descriptive names in the hub's web interface (for example `hub-mip`, `hub-overhead`). The name appears as the connection and makes it easier to pick the right hub when mapping.
 

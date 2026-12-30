@@ -85,6 +85,42 @@ namespace Phidgets2Prosim.Tests
             Assert.Equal(new[] { true, true, false }, hubs.Select(h => h.IsUsbDevice));
         }
 
+        // ── Added by hand ─────────────────────────────────────────────────────
+
+        [Theory]
+        [InlineData(false, " hub5000-MIP-1 ", "hub5000-MIP-1")]
+        [InlineData(false, "192.168.1.50", "192.168.1.50")]
+        [InlineData(true, "My bridge", "My bridge")]
+        [InlineData(true, "", "USB Phidget")]
+        public void A_phidget_can_be_added_by_hand(bool usb, string name, string stored)
+        {
+            var hubs = new List<PhidgetsHubInst>();
+
+            Assert.Null(_workflow.TryAddManual(hubs, usb, name, " 618534 ", out var added));
+
+            Assert.Same(added, hubs.Single());
+            Assert.Equal((stored, 618534, true, usb), (added.Name, added.Serial, added.Enabled, added.IsUsbDevice));
+        }
+
+        [Theory]
+        [InlineData(false, "", "5", "server name")]
+        [InlineData(false, "192.168.1.50:5661", "5", "server name")]
+        [InlineData(false, "http://hub-mip/", "5", "server name")]
+        [InlineData(false, "hub-mip", "", "serial number")]
+        [InlineData(false, "hub-mip", "12a", "serial number")]
+        [InlineData(true, "", "0", "serial number")]
+        [InlineData(true, "", "-4", "serial number")]
+        [InlineData(false, "hub-mip", "7", "already in your list (hub-oh)")]
+        public void Wrong_input_is_explained_and_adds_nothing(bool usb, string name, string serial, string reason)
+        {
+            var hubs = new List<PhidgetsHubInst> { new PhidgetsHubInst { Name = "hub-oh", Serial = 7 } };
+
+            Assert.Contains(reason, _workflow.TryAddManual(hubs, usb, name, serial, out var added));
+
+            Assert.Null(added);
+            Assert.Single(hubs);
+        }
+
         // ── Port ──────────────────────────────────────────────────────────────
 
         [Fact]

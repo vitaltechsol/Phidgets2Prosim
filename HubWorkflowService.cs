@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Concurrent;
 using System.Collections.Generic;
+using System.Globalization;
 using System.Linq;
 using System.Threading.Tasks;
 using Phidget22;
@@ -112,6 +113,28 @@ namespace Phidgets2Prosim
                 HasPorts = discoveredHub.Usb && discoveredHub.HasPorts
             });
             return true;
+        }
+
+        /// <summary>
+        /// Adds a Phidget typed in by hand. <paramref name="name"/> is the server name (or IP address) of a hub, or any name (optional) for a
+        /// USB Phidget. Returns what is wrong with the input, or null when it was added.
+        /// </summary>
+        public string TryAddManual(List<PhidgetsHubInst> hubs, bool usb, string name, string serialText, out PhidgetsHubInst added)
+        {
+            added = null;
+            name = (name ?? "").Trim();
+            if (!usb && name.Length == 0) return "Enter the hub's server name or IP address.";
+            if (!usb && Uri.CheckHostName(name) == UriHostNameType.Unknown)
+                return "Enter only the server name or IP address, without http:// or a port. For example hub5000-MIP-1 or 192.168.1.50.";
+            if (!int.TryParse((serialText ?? "").Trim(), NumberStyles.None, CultureInfo.InvariantCulture, out int serial) || serial <= 0)
+                return "Enter the serial number (digits only).";
+
+            var same = hubs.FirstOrDefault(h => h.Serial == serial);
+            if (same != null) return $"Serial number {serial} is already in your list ({same.Name}).";
+
+            added = new PhidgetsHubInst { Name = name.Length > 0 ? name : "USB Phidget", Serial = serial, Enabled = true, Usb = usb };
+            hubs.Add(added);
+            return null;
         }
 
         // A USB Phidget has no network host: it goes by its model
