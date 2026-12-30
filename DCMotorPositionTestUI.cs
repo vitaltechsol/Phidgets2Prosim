@@ -94,7 +94,7 @@ namespace Phidgets2Prosim
                 && inPts.Count >= 2 && inPts.Count == outPts.Count;
             double minChange = 0;
             string problem =
-                hub == null ? "Select a Phidgets hub first." :
+                hub == null ? "Select a Phidget first." :
                 !chkDcFeedback.Checked ? "The position test needs the position sensor (Position feedback)." :
                 !pointsOk ? "Input points and output points must be comma-separated numbers, at least 2, with the same count." :
                 !double.TryParse(txtDcViMinChange.Text.Trim(), System.Globalization.NumberStyles.Float,

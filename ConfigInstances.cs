@@ -14,6 +14,15 @@ namespace Phidgets2Prosim
 		public string Name { get; set; }
 		public int Serial { get; set; }
 		public bool Enabled { get; set; } = true;
+
+		// Plugged into this PC by USB (found by the search on the Phidgets page), not reached over the network
+		public bool Usb { get; set; }
+
+		// With Usb: a VINT hub on USB. Its modules are still on numbered ports
+		public bool HasPorts { get; set; }
+
+		// A device plugged straight into this PC: it has no hub port, so its mappings always use port USB (-1)
+		internal bool IsUsbDevice => Usb && !HasPorts;
 	}
 
     public class Config

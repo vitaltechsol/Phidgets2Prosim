@@ -89,7 +89,7 @@ namespace Phidgets2Prosim
 
             int y = 84;
             this.btnNavDashboard = CreateNavButton("Dashboard", y); y += 40;
-            this.btnNavHubs      = CreateNavButton("Manage Hubs", y); y += 40;
+            this.btnNavHubs      = CreateNavButton("Phidgets", y); y += 40;
             this.btnNavDevices   = CreateNavButton("I/O Mappings", y); y += 40;
             this.btnNavSpecial   = CreateNavButton("Special Drives", y); y += 40;
             this.btnNavSettings  = CreateNavButton("Settings", y);
@@ -292,7 +292,7 @@ namespace Phidgets2Prosim
         }
 
         // ══════════════════════════════════════════════════════════════════════
-        //  Hubs
+        //  Phidgets (hubs and USB Phidgets)
         // ══════════════════════════════════════════════════════════════════════
         private void InitializeHubsPage_Custom()
         {
@@ -304,7 +304,7 @@ namespace Phidgets2Prosim
             content.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 54F));
             content.RowStyles.Add(new RowStyle(SizeType.Percent, 100F));
 
-            // ── Configured hubs ──────────────────────────────────────────────
+            // ── Your Phidgets ──────────────────────────────────────────────
             var cardConfigured = NewCard(new Padding(16, 12, 16, 12), new Padding(0, 0, 14, 0));
             var cl = NewLayout(1, 4);
             cl.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100F));
@@ -313,10 +313,10 @@ namespace Phidgets2Prosim
             cl.RowStyles.Add(new RowStyle(SizeType.Percent, 100F));
             cl.RowStyles.Add(new RowStyle(SizeType.Absolute, 48F));
 
-            cl.Controls.Add(NewCardTitle("Your hubs"), 0, 0);
+            cl.Controls.Add(NewCardTitle("Your Phidgets"), 0, 0);
             cl.Controls.Add(new Label
             {
-                Text = "Hubs this app opens at startup. Untick one to keep it but not use it.", Font = Theme.Small, ForeColor = Theme.Muted,
+                Text = "Untick a network hub to keep it but not use it.", Font = Theme.Small, ForeColor = Theme.Muted,
                 AutoSize = false, Dock = DockStyle.Fill, TextAlign = ContentAlignment.MiddleLeft, UseMnemonic = false,
             }, 0, 1);
 
@@ -328,7 +328,7 @@ namespace Phidgets2Prosim
             };
             this.lblNoHubs = new Label
             {
-                Text = "No hubs yet.\nUse “Find hubs” on the right to add one.", Font = Theme.Body, ForeColor = Theme.Muted,
+                Text = "No Phidgets yet.\nUse “Find Phidgets” on the right to add one.", Font = Theme.Body, ForeColor = Theme.Muted,
                 AutoSize = false, Dock = DockStyle.Fill, TextAlign = ContentAlignment.MiddleCenter, UseMnemonic = false, Visible = false,
             };
             var hubHost = NewLayout(1, 1);
@@ -343,7 +343,7 @@ namespace Phidgets2Prosim
             cardConfigured.Controls.Add(cl);
             content.Controls.Add(cardConfigured, 0, 0);
 
-            // ── Network scan ─────────────────────────────────────────────────
+            // ── USB and network search ─────────────────────────────────────────────────
             var cardDiscovery = NewCard(new Padding(16, 12, 16, 12));
             var dl = NewLayout(1, 4);
             dl.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100F));
@@ -356,9 +356,9 @@ namespace Phidgets2Prosim
             dh.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100F));
             dh.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
             dh.RowStyles.Add(new RowStyle(SizeType.Percent, 100F));
-            this.btnScan = new ModernButton { Text = "Find hubs", Kind = ButtonKind.Secondary, Size = new Size(100, 28), Anchor = AnchorStyles.Right, Margin = new Padding(0) };
-            _tips.SetToolTip(this.btnScan, "Search the network again for Phidgets hubs");
-            dh.Controls.Add(NewCardTitle("Hubs on the network"), 0, 0);
+            this.btnScan = new ModernButton { Text = "Find Phidgets", Kind = ButtonKind.Secondary, Size = new Size(120, 28), Anchor = AnchorStyles.Right, Margin = new Padding(0) };
+            _tips.SetToolTip(this.btnScan, "Search again for Phidgets on USB and hubs on the network");
+            dh.Controls.Add(NewCardTitle("Found on USB and network"), 0, 0);
             dh.Controls.Add(this.btnScan, 1, 0);
             dl.Controls.Add(dh, 0, 0);
 
@@ -377,7 +377,7 @@ namespace Phidgets2Prosim
             };
             this.lvDiscoveredHubs.Columns.Add("Serial", 72);
             this.lvDiscoveredHubs.Columns.Add("Model", 190);
-            this.lvDiscoveredHubs.Columns.Add("Network host", 140);
+            this.lvDiscoveredHubs.Columns.Add("Connection", 140);
             this.lvDiscoveredHubs.Columns.Add("Status", 80);
             dl.Controls.Add(this.lvDiscoveredHubs, 0, 2);
 
@@ -545,8 +545,8 @@ namespace Phidgets2Prosim
             this.cboDeviceSource.SelectedIndex = 0;
             this.txtDeviceVariable = new ModernTextBox();
 
-            g.Add("Hub", this.cboDeviceHub, "Phidgets hub the device is plugged into (managed on the Manage Hubs page).", full: true);
-            g.Add("Port", this.nudDeviceHubPort, "Hub port, or USB for a device connected straight to the PC.");
+            g.Add("Phidget", this.cboDeviceHub, "Hub the device is plugged into, or the USB Phidget itself (managed on the Phidgets page).", full: true);
+            g.Add("Port", this.nudDeviceHubPort, "Hub port, or USB for a device connected straight to the PC (chosen for you when the Phidget is a USB one).");
             g.Add("Channel", this.cboDeviceChannel, "Channel on the device.");
             g.Add("Connect to", this.cboDeviceSource, "ProSim DataRef: the mapping talks to ProSim. Variable: no ProSim; the mapping gets a name, which Links use to pick their input and output.", full: true);
             g.Add("ProSim DataRef", this.txtDeviceProsimRef, "ProSim DataRef. Start typing to search; any part of the name matches.", full: true);
@@ -791,7 +791,7 @@ namespace Phidgets2Prosim
             this.nudTrimEncScale = SpecialNud(-100000, 100000, 4, 0.1M);
 
             t.Section("Motor");
-            t.Add("Hub", this.cboTrimHub, "Hub the trim motor is connected to.", full: true);
+            t.Add("Phidget", this.cboTrimHub, "Hub the trim motor is connected to, or its USB controller.", full: true);
             t.Add("Hub port", this.nudTrimHubPort);
             t.AddCheck(this.chkTrimReversed);
             t.AddCheck(this.chkTrimAccelerate, "Speed up the longer the wheel keeps turning.", full: true);
@@ -807,7 +807,7 @@ namespace Phidgets2Prosim
             t.Add("Maximum", this.nudTrimRangeMax);
             t.Section("Encoder (optional)");
             t.AddCheck(this.chkTrimEncoder, null, full: true);
-            t.Add("Hub", this.cboTrimEncHub, "Hub the encoder is connected to.", full: true);
+            t.Add("Phidget", this.cboTrimEncHub, "Hub the encoder is connected to, or the USB Phidget it is on.", full: true);
             t.Add("Hub port", this.nudTrimEncHubPort);
             t.Add("Channel", this.nudTrimEncChannel);
             t.Add("Scale factor", this.nudTrimEncScale);

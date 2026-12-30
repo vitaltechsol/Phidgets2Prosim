@@ -107,7 +107,13 @@
             btnSaveProsimIP.Click    += BtnSaveProsimIP_Click;
             btnConnectProsim.Click   += BtnConnectProsim_Click;
 
-            // Wire Hubs page
+            // A Phidget known to be on USB has no hub port: its mappings always use "USB"
+            LinkPortToHub(cboDeviceHub, nudDeviceHubPort);
+            LinkPortToHub(cboDeviceHub, nudDcViHubPort);   // the DC motor's sensor is on the same Phidget as the motor
+            LinkPortToHub(cboTrimHub, nudTrimHubPort);
+            LinkPortToHub(cboTrimEncHub, nudTrimEncHubPort);
+
+            // Wire Phidgets page
             btnDeleteHub.Click        += BtnDeleteHub_Click;
             btnScan.Click             += BtnScan_Click;
             btnAddFromDiscovered.Click += BtnAddFromDiscovered_Click;
@@ -117,6 +123,8 @@
             dgvConfiguredHubs.KeyDown += DgvConfiguredHubs_KeyDown;
             dgvConfiguredHubs.CurrentCellDirtyStateChanged += DgvConfiguredHubs_CurrentCellDirtyStateChanged;
             dgvConfiguredHubs.CellValueChanged += DgvConfiguredHubs_CellValueChanged;
+            // Enabled connects to a hub's network server; a USB Phidget has none, so there is nothing to untick
+            dgvConfiguredHubs.CellBeginEdit += (s, e) => e.Cancel = dgvConfiguredHubs.Rows[e.RowIndex].DataBoundItem is PhidgetsHubInst h && h.Usb;
 
             // Wire Devices page category filter
             foreach (Control c in flowCategories.Controls)
@@ -174,7 +182,7 @@
             if (page == pnlPageHubs)
             {
                 LoadHubsGrid();
-                // Hubs are only added from the network, so look for them as soon as the page is first opened
+                // Phidgets are only added from the search, so look for them as soon as the page is first opened
                 if (!_hubsScanned) BtnScan_Click(null, EventArgs.Empty);
             }
             if (page == pnlPageDevices) LoadDeviceListForCategory(_activeDeviceCategory);
@@ -559,7 +567,7 @@
             Debug.WriteLine("closed");
         }
 
-        // ── Hub page ──────────────────────────────────────────────────────────────
+        // ── Phidgets page (hubs and USB Phidgets) ──────────────────────────────────────────────────────────────
         private void LoadHubsGrid()
         {
             try
@@ -575,9 +583,9 @@
 
                 if (dgvConfiguredHubs.Columns.Count == 0)
                 {
-                    dgvConfiguredHubs.Columns.Add(new DataGridViewTextBoxColumn { Name = "colName", HeaderText = "Network host", DataPropertyName = "Name", FillWeight = 50, ReadOnly = true });
-                    dgvConfiguredHubs.Columns.Add(new DataGridViewTextBoxColumn { Name = "colSerial", HeaderText = "Serial", DataPropertyName = "Serial", FillWeight = 30, ReadOnly = true });
-                    dgvConfiguredHubs.Columns.Add(new DataGridViewCheckBoxColumn { Name = "colEnabled", HeaderText = "Enabled", DataPropertyName = "Enabled", FillWeight = 20, ReadOnly = false });
+                    dgvConfiguredHubs.Columns.Add(new DataGridViewTextBoxColumn { Name = "colName", HeaderText = "Name", DataPropertyName = "Name", FillWeight = 50, ReadOnly = true });
+                    dgvConfiguredHubs.Columns.Add(new DataGridViewTextBoxColumn { Name = "colSerial", HeaderText = "Serial", DataPropertyName = "Serial", AutoSizeMode = DataGridViewAutoSizeColumnMode.None, Width = 72, ReadOnly = true });
+                    dgvConfiguredHubs.Columns.Add(new DataGridViewCheckBoxColumn { Name = "colEnabled", HeaderText = "Enabled", DataPropertyName = "Enabled", AutoSizeMode = DataGridViewAutoSizeColumnMode.None, Width = 72, ReadOnly = false });
                 }
 
                 dgvConfiguredHubs.DataSource = new BindingList<PhidgetsHubInst>(hubs);
@@ -589,7 +597,7 @@
                 UpdateDiscoveredHubsDisplay();
                 UpdateHubButtons();
             }
-            catch (Exception ex) { DisplayErrorLog("Error loading hubs: " + ex.Message); }
+            catch (Exception ex) { DisplayErrorLog("Error loading the Phidgets list: " + ex.Message); }
             finally { _isLoadingHubsGrid = false; }
         }
 
@@ -623,10 +631,10 @@
         private void BtnDeleteHub_Click(object sender, EventArgs e)
         {
             if (dgvConfiguredHubs.SelectedRows.Count == 0) return;
-            var name = dgvConfiguredHubs.SelectedRows[0].Cells["colName"].Value?.ToString() ?? "";
-            if (MessageBox.Show($"Remove hub '{name}'?\n\nMappings that use it keep their serial number; you can add the hub again later.",
-                    "Remove hub", MessageBoxButtons.YesNo, MessageBoxIcon.Question) != DialogResult.Yes) return;
-            _hubs.Delete(name);
+            if (!(dgvConfiguredHubs.SelectedRows[0].DataBoundItem is PhidgetsHubInst hub)) return;
+            if (MessageBox.Show($"Remove '{HubText(hub)}'?\n\nMappings that use it keep their serial number; you can add it again later.",
+                    "Remove Phidget", MessageBoxButtons.YesNo, MessageBoxIcon.Question) != DialogResult.Yes) return;
+            _hubs.Delete(hub.Name, hub.Serial);
             LoadHubsGrid();
         }
 
@@ -646,7 +654,7 @@
             btnScan.Enabled = false;
             btnScan.Text = "Searching…";
             lblScanStatus.ForeColor = Theme.Muted;
-            lblScanStatus.Text = "Searching the network for hubs… this takes a few seconds.";
+            lblScanStatus.Text = "Searching USB and the network… this takes a few seconds.";
             lvDiscoveredHubs.Items.Clear();
             _discoveredHubs = new List<DiscoveredHubInfo>();
             bool failed = false;
@@ -654,16 +662,22 @@
             try
             {
                 _discoveredHubs = await _hubWorkflow.ScanAsync();
+                var listed = _hubs.GetAll();
+                if (_hubWorkflow.MarkUsb(listed, _discoveredHubs))
+                {
+                    _hubs.SaveAll(listed);
+                    LoadHubsGrid();
+                }
             }
             catch (Exception ex)
             {
                 failed = true;
-                DisplayErrorLog("Error scanning for hubs: " + ex.Message);
+                DisplayErrorLog("Error searching for Phidgets: " + ex.Message);
             }
 
             _isScanningHubs = false;
             btnScan.Enabled = true;
-            btnScan.Text = "Find hubs";
+            btnScan.Text = "Find Phidgets";
             UpdateDiscoveredHubsDisplay();
 
             if (failed)
@@ -673,14 +687,14 @@
             }
             else if (_discoveredHubs.Count == 0)
             {
-                lblScanStatus.Text = "No hubs found. Make sure the hub is powered, on this network, then press Find hubs.";
+                lblScanStatus.Text = "Nothing found. Check the USB cable, or the hub's power and network, then search again.";
             }
             else
             {
                 var configured = _hubWorkflow.GetConfiguredSerials(_hubs.GetAll());   // (once, not once per hub found)
                 int fresh = _discoveredHubs.Count(h => !configured.Contains(h.Serial));
                 lblScanStatus.Text = fresh == 0
-                    ? "All hubs found are already in your list."
+                    ? "All Phidgets found are already in your list."
                     : $"{_discoveredHubs.Count} found. Select one and press Add selected (or double-click it).";
             }
         }
@@ -693,11 +707,11 @@
             lvDiscoveredHubs.Items.Clear();
             var configuredSerials = _hubWorkflow.GetConfiguredSerials(_hubs.GetAll());
 
-            foreach (var hub in _discoveredHubs.OrderBy(h => h.ServerName, NaturalComparer.Instance).ThenBy(h => h.Serial))
+            foreach (var hub in _discoveredHubs.OrderBy(h => h.Connection, NaturalComparer.Instance).ThenBy(h => h.Serial))
             {
                 var item = new ListViewItem(hub.Serial.ToString());
                 item.SubItems.Add(hub.DeviceName);
-                item.SubItems.Add(hub.ServerName);
+                item.SubItems.Add(hub.Connection);
                 bool added = configuredSerials.Contains(hub.Serial);
                 item.SubItems.Add(added ? "✓ Added" : "New");
                 item.Tag = hub;
@@ -726,11 +740,11 @@
             if (!anyAdded) return;
 
             _hubs.SaveAll(configuredHubs);
-            DisplayInfoLog("Hub(s) added from network scan.");
+            DisplayInfoLog("Phidget(s) added to your list.");
             LoadHubsGrid();
             var nowConfigured = _hubWorkflow.GetConfiguredSerials(configuredHubs);
             if (_discoveredHubs.All(h => nowConfigured.Contains(h.Serial)))
-                lblScanStatus.Text = "All hubs found are already in your list.";
+                lblScanStatus.Text = "All Phidgets found are already in your list.";
         }
 
         // ── Devices / Mapping Studio page ─────────────────────────────────────────
@@ -746,7 +760,7 @@
                 return;
             }
 
-            // Hubs are app-wide and may have changed on the Hubs page: refresh the shared dropdown, keep the selection
+            // Hubs are app-wide and may have changed on the Phidgets page: refresh the shared dropdown, keep the selection
             string selected = cboDeviceHub.Text;
             PopulateHubDropdown(cboDeviceHub, Hubs());
             if (cboDeviceHub.Items.Contains(selected)) cboDeviceHub.Text = selected;
@@ -1254,10 +1268,14 @@
             return new List<PhidgetsHubInst>(_hubsCache);
         }
 
+        // While a USB device is picked in the hub dropdown, its port dropdown is "USB" and nothing else
+        private void LinkPortToHub(ComboBox hub, HubPortComboBox port) =>
+            hub.SelectedIndexChanged += (s, e) => port.UsbOnly = hub.SelectedIndex >= 0 && Hubs().Any(h => h.IsUsbDevice && HubText(h) == hub.Text);
+
         /// <summary>The hub picked in the mapping editor's hub dropdown, or null.</summary>
         private PhidgetsHubInst SelectedHub() => Hubs().FirstOrDefault(h => HubText(h) == cboDeviceHub.Text);
 
-        // Hub list is app-wide (configured on the Hubs page); every category shares the same dropdown
+        // Hub list (USB Phidgets included) is app-wide, configured on the Phidgets page; every category shares the same dropdown
         private void PopulateHubDropdown(ComboBox cbo, List<PhidgetsHubInst> hubs)
         {
             cbo.Items.Clear();
@@ -1725,7 +1743,7 @@
                     try
                     {
                         var discovered = _hubWorkflow.ScanAsync().GetAwaiter().GetResult();
-                        foreach (var hub in discovered)
+                        foreach (var hub in discovered.Where(d => !d.Usb))   // (old lists only have network names)
                         {
                             var match = workingHubs.FirstOrDefault(h => h.Serial <= 0 &&
                                 string.Equals(h.Name, hub.ServerName, StringComparison.OrdinalIgnoreCase));

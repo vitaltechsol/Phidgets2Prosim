@@ -36,7 +36,7 @@ ProSim supports Phidgets natively; this application adds features it doesn't hav
 
 ## Other features
 
-- Finds Phidgets hubs on the network and over USB
+- Finds Phidgets hubs on the network and Phidgets connected by USB
 - Dashboard with the live status of every hub and device, plus a console log
 - Test most mappings before saving them
 - Recovers automatically when a hub or device loses power and comes back

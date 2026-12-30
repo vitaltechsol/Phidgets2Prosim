@@ -29,15 +29,16 @@ namespace Phidgets2Prosim
             var hubs = _repo.LoadHubs();
             hubs.Add(hub);
             _repo.SaveHubs(hubs);
-            RaiseInfo("Hub added: " + hub.Name);
+            RaiseInfo("Phidget added: " + hub.Name);
         }
 
-        public void Delete(string name)
+        // By name and serial: two USB Phidgets of the same model have the same name
+        public void Delete(string name, int serial)
         {
             var hubs = _repo.LoadHubs();
-            hubs.RemoveAll(h => h.Name == name);
+            hubs.RemoveAll(h => h.Name == name && h.Serial == serial);
             _repo.SaveHubs(hubs);
-            RaiseInfo("Hub deleted: " + name);
+            RaiseInfo($"Phidget removed: {name} ({serial})");
         }
 
         public void SaveAll(List<PhidgetsHubInst> hubs)
@@ -56,7 +57,7 @@ namespace Phidgets2Prosim
             if (hubs == null) return;
             foreach (var hub in hubs)
             {
-                if (!hub.Enabled) continue;
+                if (!hub.Enabled || hub.Usb) continue;   // USB: there is no network server to connect to
                 try
                 {
                     Net.AddServer(hub.Name, hub.Name, 5661, "", 0);

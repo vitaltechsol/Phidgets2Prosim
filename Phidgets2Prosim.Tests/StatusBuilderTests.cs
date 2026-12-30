@@ -92,7 +92,7 @@ namespace Phidgets2Prosim.Tests
             var hub = snap.Hubs.Single();
             Assert.Equal(Health.Failed, hub.Health);
             Assert.Equal("Not reachable", hub.StateText);
-            Assert.StartsWith("1 hub not reachable", snap.Headline);
+            Assert.StartsWith("1 Phidget not reachable", snap.Headline);
             Assert.Contains(snap.Details, d => d.Contains("far-hub (7)"));
         }
 
@@ -205,7 +205,7 @@ namespace Phidgets2Prosim.Tests
             var snap = Build(new StatusEntry[0], new PhidgetsHubInst[0]);
 
             Assert.Equal(Health.Off, snap.Overall);
-            Assert.Contains("Manage Hubs", snap.Details.Single());
+            Assert.Contains("Phidgets page", snap.Details.Single());
         }
     }
 }

@@ -156,7 +156,7 @@ namespace Phidgets2Prosim
 
             if (_snap.Hubs.Count > 0)
             {
-                y = Section(g, draw, "Hubs", y, w);
+                y = Section(g, draw, "Phidgets", y, w);
                 foreach (var hub in _snap.Hubs)
                     y = HubCard(g, draw, hub, y, w) + 6;
             }
