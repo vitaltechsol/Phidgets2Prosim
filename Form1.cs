@@ -531,6 +531,7 @@
             total += cfg.PhidgetsVoltageOutputInstances?.Count ?? 0;
             total += cfg.PhidgetsBLDCMotorInstances?.Count ?? 0;
             total += cfg.PhidgetsDCMotorInstances?.Count ?? 0;
+            total += cfg.PhidgetsServoInstances?.Count ?? 0;
             total += cfg.PhidgetsEncoderInstances?.Count ?? 0;
             total += cfg.PhidgetsButtonInstances?.Count ?? 0;
             total += cfg.PhidgetsLinkInstances?.Count ?? 0;
@@ -841,6 +842,9 @@
                     case BldcMotorCategory:
                         Fill(cfg.PhidgetsBLDCMotorInstances, x => x.RefTargetPos, x => BuildDeviceListLabel(x.Serial, x.HubPort, null, x.RefTargetPos));
                         break;
+                    case ServoCategory:
+                        Fill(cfg.PhidgetsServoInstances, x => x.RefTargetPos, x => BuildDeviceListLabel(x.Serial, x.HubPort, x.Channel, ProsimRefCatalog.WithoutPrefix(x.RefTargetPos, ProsimRefCatalog.Gauges)));
+                        break;
                     case LinkCategory:
                         Fill(cfg.PhidgetsLinkInstances, x => x.Name ?? x.Input, x => LinkLabel(cfg, x));
                         break;
@@ -868,6 +872,7 @@
                 case "Encoders":      return "Encoder";
                 case "DC Motors":     return "DC Motor";
                 case "BL DC Motors":  return "BL DC Motor";
+                case ServoCategory:   return "Servo";
                 case "Links":         return "Link";
                 case "Buttons":       return "Button";
                 default:              return category; // Audio, Multi-Input, Voltage Out/In
@@ -1082,6 +1087,12 @@
                 case PhidgetsBLDCMotorInst bl:
                     LoadBldcMotorEditor(bl, hubs);
                     break;
+                case PhidgetsServoInst sv:
+                    lblCardItemTitle.Text = "Edit Servo";
+                    SetHubAndPortChannel(sv.Serial, sv.HubPort, sv.Channel, hubs);
+                    ShowServo(sv);
+                    ShowAdvancedPanel(pnlAdvancedProperties_Servos);
+                    break;
                 case PhidgetsLinkInst lk:
                     LoadLinkEditor(lk);
                     break;
@@ -1109,6 +1120,7 @@
             yield return pnlAdvancedProperties_Simple;
             yield return pnlAdvancedProperties_DCMotors;
             yield return pnlAdvancedProperties_BLDCMotors;
+            yield return pnlAdvancedProperties_Servos;
             yield return pnlAdvancedProperties_Links;
         }
 
@@ -1196,7 +1208,7 @@
         private void ApplySourceRows()
         {
             bool variable = VariableSource;
-            bool isMotor = _activeDeviceCategory == DcMotorCategory || _activeDeviceCategory == BldcMotorCategory;
+            bool isMotor = _activeDeviceCategory == DcMotorCategory || _activeDeviceCategory == BldcMotorCategory || _activeDeviceCategory == ServoCategory;
             bool button = _activeDeviceCategory == "Buttons";
             string second = button ? "Link switch" : "Variable (name)";
             if (!Equals(cboDeviceSource.Items[1], second)) cboDeviceSource.Items[1] = second;
@@ -1248,6 +1260,7 @@
             ShowEditorPanel(null);
             ResetDcMotorEditor();
             ResetBldcMotorEditor();
+            ResetServoEditor();
             ResetLinkEditor();
         }
 
@@ -1361,6 +1374,9 @@
                     break;
                 case BldcMotorCategory:
                     NewBldcMotorEditor();
+                    break;
+                case ServoCategory:
+                    ShowAdvancedPanel(pnlAdvancedProperties_Servos);
                     break;
                 case LinkCategory:
                     NewLinkEditor();
@@ -1516,6 +1532,7 @@
             }
             // A running test yields to the saved mapping, which needs its channel (the input tests give back all the inputs)
             var lentEncoders = category == "Encoders" ? StopEncoderTestForReload() : null;
+            if (category == ServoCategory) StopServoTestForReload();
             StopInputTests();
             int apply = _latestApply.AddOrUpdate(category, 1, (k, n) => n + 1);
             QueueDeviceWork("applying " + category, () =>
@@ -1586,6 +1603,14 @@
                         enc.ScaleFactor = sldEncoderSpeed.ValueOr(Math.Abs(PhidgetsEncoder.SpeedOf(enc)));
                         enc.Reversed = chkEncoderReversed.Checked;
                         enc.UpdateRate = sldEncoderRate.ValueIfChanged;
+                        break;
+                    }
+                    case ServoCategory:
+                    {
+                        cfg.PhidgetsServoInstances = cfg.PhidgetsServoInstances ?? new List<PhidgetsServoInst>();
+                        var sv = EditTarget(cfg.PhidgetsServoInstances, idx, out at, out isNew);
+                        if (!TryReadServo(sv)) return;   // (cfg is only a copy until it is written)
+                        sv.Serial = serial; sv.HubPort = hubPort; sv.Channel = channel;
                         break;
                     }
                     case "Gates":
@@ -1679,6 +1704,7 @@
                     case "Buttons":     Remove(cfg.PhidgetsButtonInstances); break;
                     case LinkCategory:  Remove(cfg.PhidgetsLinkInstances); break;
                     case BldcMotorCategory: Remove(cfg.PhidgetsBLDCMotorInstances); break;
+                    case ServoCategory: Remove(cfg.PhidgetsServoInstances); break;
                     case "Multi-Input": Remove(cfg.PhidgetsMultiInputInstances); break;
                     case "Voltage Out": Remove(cfg.PhidgetsVoltageOutputInstances); break;
                     case "Voltage In":  Remove(cfg.PhidgetsVoltageInputInstances); break;

@@ -142,6 +142,25 @@ PhidgetsDCMotorInstances:
       Kp: 0.6
       TickMs: 15
 
+PhidgetsServoInstances:
+  - Serial: 12
+    HubPort: 4
+    Channel: 3
+    RefTargetPos: system.gauge.G_SERVO
+    InputPoints: [0, 10]
+    OutputPoints: [160, 20]
+    MinPosition: -10
+    MaxPosition: 170
+    MinPulseWidth: 600
+    MaxPulseWidth: 2400
+    Reversed: true
+    SpeedRamping: false
+    VelocityLimit: 90
+    Acceleration: 300
+    Torque: 0.5
+    Voltage: 7.4
+    ReleaseAfterMs: 1500
+
 PhidgetsButtonInstances:
   - Name: Ground Power
     ProsimDataRef: S_GP
@@ -231,6 +250,14 @@ CustomParkingBrakeInstance:
             var dc = back.PhidgetsDCMotorInstances.Single();
             Assert.Equal(17.0, dc.VoltageInput.OutputPoints.Last());
             Assert.Equal(0.6, dc.Options.Kp);
+            var servo = back.PhidgetsServoInstances.Single();
+            Assert.Equal((12, 4, 3, "system.gauge.G_SERVO"), (servo.Serial, servo.HubPort, servo.Channel, servo.RefTargetPos));
+            Assert.Equal(new[] { 0.0, 10.0 }, servo.InputPoints);
+            Assert.Equal(new[] { 160.0, 20.0 }, servo.OutputPoints);
+            Assert.Equal((-10.0, 170.0, 600.0, 2400.0), (servo.MinPosition, servo.MaxPosition, servo.MinPulseWidth, servo.MaxPulseWidth));
+            Assert.True(servo.Reversed);
+            Assert.False(servo.SpeedRamping);
+            Assert.Equal((90.0, 300.0, 0.5, 7.4, 1500), (servo.VelocityLimit, servo.Acceleration, servo.Torque, servo.Voltage, servo.ReleaseAfterMs));
             Assert.Equal(2, back.PhidgetsButtonInstances.Single().InputValue);
             var link = back.PhidgetsLinkInstances.Single();
             Assert.Equal("DoorSwitch", link.Input);
@@ -510,6 +537,7 @@ CustomParkingBrakeInstance:
             edited.PhidgetsEncoderInstances[0].ScaleFactor = 0.3;
             edited.PhidgetsBLDCMotorInstances[0].Offset = 9;
             edited.PhidgetsDCMotorInstances[0].Acceleration = 60;
+            edited.PhidgetsServoInstances[0].MaxPosition = 200;
             edited.PhidgetsButtonInstances[0].OffInputValue = 0;
             edited.PhidgetsLinkInstances[0].Outputs.Add("OtherLock");
             edited.PhidgetsHubsInstances.Add(new PhidgetsHubInst { Name = "hub-b", Serial = 200 });

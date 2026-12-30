@@ -1,0 +1,406 @@
+using System;
+using System.Collections.Generic;
+using System.Drawing;
+using System.Drawing.Drawing2D;
+using System.Linq;
+using System.Windows.Forms;
+
+namespace Phidgets2Prosim
+{
+    /// <summary>
+    /// The scale of a servo gauge as a graph: ProSim's gauge value across, the servo position up. Points are dragged, typed, or set
+    /// from the live gauge value (<see cref="SetPoint"/>). Without points the gauge value itself is the position (dashed line).
+    /// </summary>
+    internal sealed class ServoScaleEditor : UserControl
+    {
+        private const int HitRadius = 9;
+        private static readonly Color Orange = Color.FromArgb(234, 88, 12);
+        private static readonly Color Grid = Color.FromArgb(235, 237, 240);
+
+        private readonly List<double> _xs = new List<double>(), _ys = new List<double>();
+        private double _yMin = 0, _yMax = 180;
+        private double _axisMin, _axisMax = 180;      // across; not moved while a point is dragged
+        private double? _live, _servo;
+        private int _selected = -1, _drag = -1, _hover = -1;
+        private bool _updating;
+        private Rectangle _plot;
+
+        private readonly Label _lblGauge, _lblServo;
+        private readonly ModernNumeric _nudX, _nudY;
+        private readonly ModernButton _btnAdd, _btnRemove, _btnClear;
+
+        /// <summary>The points were changed by the user or by <see cref="SetPoint"/> (not by <see cref="ShowPoints"/>).</summary>
+        public event EventHandler PointsChanged;
+
+        /// <summary>A point was picked or moved: its servo position, so a running test can go there.</summary>
+        public event Action<double> PositionPicked;
+
+        public ServoScaleEditor()
+        {
+            DoubleBuffered = true;
+            SetStyle(ControlStyles.Selectable | ControlStyles.ResizeRedraw, true);
+            TabStop = true;
+            BackColor = Theme.Card;
+            Font = Theme.Small;
+            Size = new Size(385, 270);
+
+            Label L(string text) => new Label { Text = text, AutoSize = true, ForeColor = Theme.Muted, Font = Theme.Small, UseMnemonic = false };
+            ModernNumeric N(int decimals) => new ModernNumeric
+                { Width = 72, DecimalPlaces = decimals, Minimum = -1000000, Maximum = 1000000, BorderStyle = BorderStyle.FixedSingle, Font = Theme.Small };
+            ModernButton B(string text, int width) => new ModernButton { Text = text, Kind = ButtonKind.Secondary, Size = new Size(width, 24), Font = Theme.Small };
+            _lblGauge = L("Gauge");
+            _nudX = N(3);
+            _lblServo = L("Servo");
+            _nudY = N(2);
+            _btnAdd = B("+ Add", 54);
+            _btnRemove = B("Remove", 62);
+            _btnClear = B("Clear", 50);
+            Controls.AddRange(new Control[] { _lblGauge, _nudX, _lblServo, _nudY, _btnAdd, _btnRemove, _btnClear });
+
+            _nudX.ValueChanged += (s, e) => { if (!_updating && Selected) { MoveTo(_selected, (double)_nudX.Value, _ys[_selected]); Changed(); } };
+            _nudY.ValueChanged += (s, e) => { if (!_updating && Selected) { MoveTo(_selected, _xs[_selected], (double)_nudY.Value); Changed(); Pick(); } };
+            _btnAdd.Click += (s, e) => AddInLargestGap();
+            _btnRemove.Click += (s, e) => RemovePoint(_selected);
+            _btnClear.Click += (s, e) => { _xs.Clear(); _ys.Clear(); _selected = _hover = -1; Changed(); };
+            Relayout();
+            Sync();
+        }
+
+        // ── Points ───────────────────────────────────────────────────────────────
+
+        public double[] GaugeValues => _xs.ToArray();
+        public double[] Positions => _ys.ToArray();
+        public int Count => _xs.Count;
+        private bool Selected => _selected >= 0 && _selected < _xs.Count;
+
+        /// <summary>Shows a saved scale (null or empty: none), exactly as saved, and forgets the live values seen so far.</summary>
+        public void ShowPoints(IList<double> gauge, IList<double> positions)
+        {
+            _xs.Clear();
+            _ys.Clear();
+            if (gauge != null && positions != null)
+                foreach (var p in gauge.Zip(positions, (x, y) => (x, y)).OrderBy(p => p.x)) { _xs.Add(p.x); _ys.Add(p.y); }
+            _selected = _hover = _drag = -1;
+            ForgetLive();
+        }
+
+        /// <summary>Points at these gauge values, spread evenly by value over the servo's range: a start to adjust from.</summary>
+        public void StartFrom(IList<double> marks)
+        {
+            double lo = marks.Min(), span = marks.Max() - lo;
+            ShowPoints(marks, marks.Select(m => RoundY(_yMin + (m - lo) / span * (_yMax - _yMin))).ToList());
+            PointsChanged?.Invoke(this, EventArgs.Empty);
+        }
+
+        /// <summary>The servo's range (the graph's height). Points keep their positions.</summary>
+        public void SetPositionRange(double min, double max)
+        {
+            if (!(min < max) || (min == _yMin && max == _yMax)) return;
+            _yMin = min;
+            _yMax = max;
+            Sync();
+        }
+
+        /// <summary>
+        /// Says that the needle is right for gauge value <paramref name="gauge"/> with the servo at <paramref name="position"/>: moves the
+        /// point that is there already (ProSim rarely stops on the exact value again), or adds one.
+        /// </summary>
+        public void SetPoint(double gauge, double position)
+        {
+            double near = _xs.Count > 1 ? (_xs[_xs.Count - 1] - _xs[0]) * 0.01 : 1e-3;
+            int at = -1;
+            for (int i = 0; i < _xs.Count; i++)
+                if (Math.Abs(_xs[i] - gauge) <= near && (at < 0 || Math.Abs(_xs[i] - gauge) < Math.Abs(_xs[at] - gauge))) at = i;
+            if (at >= 0) _ys[at] = position;
+            else at = Insert(Math.Round(gauge, 3), position);
+            _selected = at;
+            Changed();
+        }
+
+        private int Insert(double x, double y)
+        {
+            int at = _xs.FindIndex(v => v >= x);
+            if (at < 0) at = _xs.Count;
+            else if (_xs[at] == x) return at;
+            _xs.Insert(at, x);
+            _ys.Insert(at, y);
+            return at;
+        }
+
+        public void RemovePoint(int i)
+        {
+            if (i < 0 || i >= _xs.Count) return;
+            _xs.RemoveAt(i);
+            _ys.RemoveAt(i);
+            _selected = _hover = -1;
+            Changed();
+        }
+
+        // Without two points: the ends of the graph. Else halfway the widest gap, on the line.
+        private void AddInLargestGap()
+        {
+            if (_xs.Count < 2)
+            {
+                double x = _xs.Count == 0 || _xs[0] > (_axisMin + _axisMax) / 2 ? _axisMin : _axisMax;
+                _selected = Insert(RoundX(x), RoundY(x == _axisMin ? _yMin : _yMax));
+            }
+            else
+            {
+                int gap = Enumerable.Range(1, _xs.Count - 1).OrderByDescending(i => _xs[i] - _xs[i - 1]).First();
+                double x = (_xs[gap - 1] + _xs[gap]) / 2;
+                _selected = Insert(x, RoundY(Eval(x)));
+            }
+            Changed();
+            Pick();
+        }
+
+        // Kept between its neighbours and within the servo's range
+        private void MoveTo(int i, double x, double y)
+        {
+            const double gap = 0.001;
+            if (i > 0) x = Math.Max(x, _xs[i - 1] + gap);
+            if (i < _xs.Count - 1) x = Math.Min(x, _xs[i + 1] - gap);
+            _xs[i] = Math.Round(x, 6);
+            _ys[i] = Math.Max(_yMin, Math.Min(_yMax, y));
+        }
+
+        private void Pick() { if (Selected) PositionPicked?.Invoke(_ys[_selected]); }
+
+        private void Changed()
+        {
+            Sync();
+            PointsChanged?.Invoke(this, EventArgs.Empty);
+        }
+
+        private double Eval(double x) => PhidgetsServo.PositionFor(x, new PhidgetsServoInst
+            { MinPosition = _yMin, MaxPosition = _yMax, InputPoints = _xs, OutputPoints = _ys });
+
+        // ── Live values ──────────────────────────────────────────────────────────
+
+        /// <summary>Lowest and highest gauge value received since the servo was loaded; null before the first.</summary>
+        public double? SeenMin { get; private set; }
+        public double? SeenMax { get; private set; }
+
+        /// <summary>The gauge's value in ProSim now; null hides the marker.</summary>
+        public void SetLive(double? gauge)
+        {
+            if (gauge == _live) return;
+            _live = gauge;
+            if (gauge != null && (SeenMin == null || gauge < SeenMin || gauge > SeenMax))
+            {
+                SeenMin = Math.Min(gauge.Value, SeenMin ?? gauge.Value);
+                SeenMax = Math.Max(gauge.Value, SeenMax ?? gauge.Value);
+                Sync();   // the graph widens to show it
+            }
+            Invalidate();
+        }
+
+        public void ForgetLive()
+        {
+            SeenMin = SeenMax = _live = null;
+            Sync();
+        }
+
+        /// <summary>Where a running test holds the servo; null hides the line.</summary>
+        public void SetServo(double? position)
+        {
+            if (position == _servo) return;
+            _servo = position;
+            Invalidate();
+        }
+
+        // ── Layout ───────────────────────────────────────────────────────────────
+
+        protected override void OnResize(EventArgs e) { base.OnResize(e); Relayout(); }
+
+        private void Relayout()
+        {
+            if (_btnClear == null) return;
+            _plot = new Rectangle(44, 8, Math.Max(40, Width - 44 - 14), Math.Max(60, Height - 8 - 20 - 34));
+            int y = _plot.Bottom + 26, x = 0;
+            void Place(Control c, int gap, int dy = 0) { c.Location = new Point(x, y + dy); x += (c is Label ? c.PreferredSize.Width : c.Width) + gap; }
+            Place(_lblGauge, 2, 4);
+            Place(_nudX, 6);
+            Place(_lblServo, 2, 4);
+            Place(_nudY, 8);
+            Place(_btnAdd, 4, -1);
+            Place(_btnRemove, 4, -1);
+            Place(_btnClear, 0, -1);
+            Invalidate();
+        }
+
+        private void Sync()
+        {
+            if (_drag < 0) FitAxis();
+            _updating = true;
+            try
+            {
+                _nudX.Enabled = _nudY.Enabled = _btnRemove.Enabled = Selected;
+                _btnClear.Enabled = _xs.Count > 0;
+                _nudX.Increment = (decimal)Math.Max(0.001, Step(_axisMax - _axisMin));
+                _nudY.Increment = (decimal)Math.Max(0.01, Step(_yMax - _yMin));
+                Show(_nudX, Selected ? _xs[_selected] : 0);
+                Show(_nudY, Selected ? _ys[_selected] : 0);
+            }
+            finally { _updating = false; }
+            Invalidate();
+        }
+
+        private static void Show(NumericUpDown nud, double v)
+            => nud.Value = Math.Max(nud.Minimum, Math.Min(nud.Maximum, (decimal)Math.Round(Math.Max(-1e6, Math.Min(1e6, v)), nud.DecimalPlaces)));
+
+        // Across: every point and every value seen, with some room to drag the end points outwards
+        private void FitAxis()
+        {
+            var shown = new List<double>(_xs);
+            if (SeenMin != null) { shown.Add(SeenMin.Value); shown.Add(SeenMax.Value); }
+            if (shown.Count == 0) { _axisMin = _yMin; _axisMax = _yMax; return; }
+            double lo = shown.Min(), hi = shown.Max(), room = hi > lo ? (hi - lo) * 0.06 : Math.Max(1, Math.Abs(lo) * 0.5);
+            _axisMin = lo - room;
+            _axisMax = hi + room;
+        }
+
+        // 1/1000 to 1/100 of the span, as a round number
+        private static double Step(double span) => Form1.NiceStep(span) / 10;
+        private static double RoundTo(double v, double step) => Math.Round(Math.Round(v / step) * step, 6);
+        private double RoundX(double x) => RoundTo(x, Step(_axisMax - _axisMin));
+        private double RoundY(double y) => RoundTo(y, Step(_yMax - _yMin));
+
+        // ── Mouse ────────────────────────────────────────────────────────────────
+
+        private float XToPx(double x) => (float)(_plot.Left + (x - _axisMin) / (_axisMax - _axisMin) * _plot.Width);
+        private float YToPx(double y) => (float)(_plot.Bottom - (Math.Max(_yMin, Math.Min(_yMax, y)) - _yMin) / (_yMax - _yMin) * _plot.Height);
+        private double PxToX(int px) => _axisMin + (Math.Max(_plot.Left, Math.Min(_plot.Right, px)) - _plot.Left) / (double)_plot.Width * (_axisMax - _axisMin);
+        private double PxToY(int py) => _yMin + (_plot.Bottom - Math.Max(_plot.Top, Math.Min(_plot.Bottom, py))) / (double)_plot.Height * (_yMax - _yMin);
+
+        private int HitPoint(Point p)
+        {
+            int best = -1;
+            double bestD = HitRadius;
+            for (int i = 0; i < _xs.Count; i++)
+            {
+                double dx = XToPx(_xs[i]) - p.X, dy = YToPx(_ys[i]) - p.Y, d = Math.Sqrt(dx * dx + dy * dy);
+                if (d <= bestD) { bestD = d; best = i; }
+            }
+            return best;
+        }
+
+        // A click adds a point on the line, or anywhere while there is no line yet
+        private bool CanAddAt(Point p) => _plot.Contains(p) && (_xs.Count < 2 || Math.Abs(YToPx(Eval(PxToX(p.X))) - p.Y) <= 10);
+
+        protected override void OnMouseDown(MouseEventArgs e)
+        {
+            base.OnMouseDown(e);
+            Focus();
+            int hit = HitPoint(e.Location);
+            if (e.Button == MouseButtons.Right) { RemovePoint(hit); return; }
+            if (e.Button != MouseButtons.Left) return;
+            bool add = hit < 0 && CanAddAt(e.Location);
+            _drag = 0;   // (the graph holds still from here)
+            if (add) hit = Insert(RoundX(PxToX(e.X)), RoundY(PxToY(e.Y)));
+            _drag = _selected = hit;
+            if (add) Changed(); else Sync();
+            Pick();
+        }
+
+        protected override void OnMouseMove(MouseEventArgs e)
+        {
+            base.OnMouseMove(e);
+            if (_drag >= 0)
+            {
+                double x = RoundX(PxToX(e.X)), y = RoundY(PxToY(e.Y));
+                if (x == _xs[_drag] && y == _ys[_drag]) return;
+                MoveTo(_drag, x, y);
+                Changed();
+                Pick();
+                return;
+            }
+            int hit = HitPoint(e.Location);
+            Cursor = hit >= 0 ? Cursors.Hand : CanAddAt(e.Location) ? Cursors.Cross : Cursors.Default;
+            if (hit != _hover) { _hover = hit; Invalidate(); }
+        }
+
+        protected override void OnMouseUp(MouseEventArgs e)
+        {
+            base.OnMouseUp(e);
+            if (_drag < 0) return;
+            _drag = -1;
+            Sync();
+        }
+
+        protected override void OnMouseLeave(EventArgs e) { base.OnMouseLeave(e); if (_hover >= 0) { _hover = -1; Invalidate(); } }
+
+        protected override void OnKeyDown(KeyEventArgs e)
+        {
+            base.OnKeyDown(e);
+            if (e.KeyCode == Keys.Delete) RemovePoint(_selected);
+        }
+
+        // ── Painting ─────────────────────────────────────────────────────────────
+
+        protected override void OnPaint(PaintEventArgs e)
+        {
+            base.OnPaint(e);
+            var g = e.Graphics;
+            g.SmoothingMode = SmoothingMode.AntiAlias;
+            g.FillRectangle(Brushes.White, _plot);
+            using (var grid = new Pen(Grid))
+            using (var text = new SolidBrush(Theme.Muted))
+            using (var right = new StringFormat { Alignment = StringAlignment.Far, LineAlignment = StringAlignment.Center })
+            using (var center = new StringFormat { Alignment = StringAlignment.Center })
+            {
+                for (int i = 0; i <= 4; i++)
+                {
+                    double yv = _yMin + (_yMax - _yMin) * i / 4;
+                    float y = YToPx(yv);
+                    g.DrawLine(grid, _plot.Left, y, _plot.Right, y);
+                    g.DrawString(yv.ToString("0.##"), Font, text, new RectangleF(0, y - 8, _plot.Left - 4, 16), right);
+                }
+                // Across: the points themselves are what matters, so the marks are at their values (where there is room)
+                float free = float.MinValue;
+                foreach (double xv in _xs.Count > 0 ? (IEnumerable<double>)_xs : Enumerable.Range(0, 5).Select(i => _axisMin + (_axisMax - _axisMin) * i / 4))
+                {
+                    float x = XToPx(xv);
+                    g.DrawLine(grid, x, _plot.Top, x, _plot.Bottom);
+                    string s = xv.ToString("0.##");
+                    float w = g.MeasureString(s, Font).Width;
+                    if (x - w / 2 < free) continue;
+                    g.DrawString(s, Font, text, new RectangleF(x - 40, _plot.Bottom + 3, 80, 16), center);
+                    free = x + w / 2;
+                }
+            }
+            using (var border = new Pen(Theme.Border)) g.DrawRectangle(border, _plot);
+
+            var clip = g.Save();
+            g.SetClip(_plot);
+            var line = new List<PointF> { new PointF(_plot.Left, YToPx(Eval(_axisMin))) };
+            if (_xs.Count > 0) line.AddRange(_xs.Select((x, i) => new PointF(XToPx(x), YToPx(_ys[i]))));
+            else line.AddRange(new[] { _yMin, _yMax }.Where(v => v > _axisMin && v < _axisMax).Select(v => new PointF(XToPx(v), YToPx(v))));
+            line.Add(new PointF(_plot.Right, YToPx(Eval(_axisMax))));
+            using (var pen = new Pen(_xs.Count >= 2 ? Theme.Accent : Theme.Disabled, 2.5f) { LineJoin = LineJoin.Round, DashStyle = _xs.Count >= 2 ? DashStyle.Solid : DashStyle.Dash })
+                g.DrawLines(pen, line.ToArray());
+
+            using (var servo = new Pen(Theme.Success, 1.5f) { DashStyle = DashStyle.Dash })
+                if (_servo != null) g.DrawLine(servo, _plot.Left, YToPx(_servo.Value), _plot.Right, YToPx(_servo.Value));
+            if (_live != null)
+                using (var pen = new Pen(Orange, 1.5f) { DashStyle = DashStyle.Dash })
+                    g.DrawLine(pen, XToPx(_live.Value), _plot.Top, XToPx(_live.Value), _plot.Bottom);
+            g.Restore(clip);
+
+            for (int i = 0; i < _xs.Count; i++)
+            {
+                bool hot = i == _hover || i == _drag || i == _selected;
+                float r = hot ? 7 : 6, x = XToPx(_xs[i]), y = YToPx(_ys[i]);
+                using (var b = new SolidBrush(i == _selected ? Theme.Accent : Color.White)) g.FillEllipse(b, x - r, y - r, r * 2, r * 2);
+                using (var pen = new Pen(Theme.Accent, 2f)) g.DrawEllipse(pen, x - r, y - r, r * 2, r * 2);
+            }
+
+            int shown = _drag >= 0 ? _drag : _hover >= 0 ? _hover : _selected;
+            string note = shown >= 0 && shown < _xs.Count ? $"Gauge {_xs[shown]:0.###}  →  servo {_ys[shown]:0.##}"
+                : _xs.Count == 0 ? "No points: the gauge value is the position. Click to add one."
+                : _xs.Count == 1 ? "Add at least one more point." : null;
+            if (note != null)
+                using (var text = new SolidBrush(Theme.Muted)) g.DrawString(note, Font, text, _plot.Left + 6, _plot.Top + 4);
+        }
+    }
+}

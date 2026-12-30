@@ -20,6 +20,7 @@ ProSim supports Phidgets natively; this application adds features it doesn't hav
 | **Voltage In** | Potentiometers and analogue sensors, with an editable response curve |
 | **DC Motors** | Follow a ProSim position using a potentiometer for feedback, or run forward/backward by DataRef |
 | **BL DC Motors** | Motorised throttles and speed brake, following a ProSim position |
+| **Servos** | RC servos on a Phidgets servo controller, following a ProSim gauge |
 | **Links** | Drive outputs directly from an input, without ProSim (for example a panel light dimmer) |
 | **Buttons** | On-screen buttons that write to ProSim or operate a Link |
 

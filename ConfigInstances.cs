@@ -37,6 +37,7 @@ namespace Phidgets2Prosim
         public List<PhidgetsVoltageInputInst> PhidgetsVoltageInputInstances { get; set; }
         public List<PhidgetsBLDCMotorInst> PhidgetsBLDCMotorInstances { get; set; }
         public List<PhidgetsDCMotorInst> PhidgetsDCMotorInstances { get; set; }
+        public List<PhidgetsServoInst> PhidgetsServoInstances { get; set; }
         public List<PhidgetsLinkInst> PhidgetsLinkInstances { get; set; }
         public List<PhidgetsVoltageOutputInst> PhidgetsVoltageOutputInstances { get; set; }
         public List<PhidgetsEncoderInst> PhidgetsEncoderInstances { get; set; }
@@ -223,6 +224,47 @@ namespace Phidgets2Prosim
 		public PhidgetsVoltageInputInst VoltageInput { get; set; } = null;
 
 		public MotorTuningOptions Options { get; set; } = new MotorTuningOptions();
+	}
+
+
+	// An RC servo on a Phidgets servo controller. Positions, speed and acceleration are in the units set by Min/MaxPosition.
+	public class PhidgetsServoInst : PhidgetDevice
+	{
+		// Prosim gauge ref the servo follows
+		public string RefTargetPos { get; set; }
+
+		// (Optional) Gauge values and the servo position for each. Leave both out to use the gauge value as the position
+		public List<double> InputPoints { get; set; } = null;
+		public List<double> OutputPoints { get; set; } = null;
+
+		// Positions at the min and max pulse width
+		public double MinPosition { get; set; } = 0;
+		public double MaxPosition { get; set; } = 180;
+
+		// Pulse widths in microseconds at the two ends of the travel (see the servo's data sheet)
+		public double MinPulseWidth { get; set; } = 1000;
+		public double MaxPulseWidth { get; set; } = 2000;
+
+		// Turn the other way within the same range
+		public bool Reversed { get; set; } = false;
+
+		// Use VelocityLimit and Acceleration. Off: every move is as fast as the servo can
+		public bool SpeedRamping { get; set; } = true;
+
+		// Position units per second
+		public double VelocityLimit { get; set; } = 200;
+
+		// Position units per second squared
+		public double Acceleration { get; set; } = 1000;
+
+		// (Optional) Share of the available torque, 0 to 1. Only for controllers that have it
+		public double? Torque { get; set; } = null;
+
+		// (Optional) Servo supply voltage: 5, 6 or 7.4. Only for controllers that have it; shared by all their servos
+		public double? Voltage { get; set; } = null;
+
+		// Stop driving the servo this long after it arrived, in milliseconds. 0 = always hold the position
+		public int ReleaseAfterMs { get; set; } = 0;
 	}
 
 

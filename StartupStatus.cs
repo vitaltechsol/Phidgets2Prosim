@@ -17,19 +17,20 @@ namespace Phidgets2Prosim
         public const string VoltageIn  = "Voltage In";
         public const string DCMotors   = "DC Motors";
         public const string BLDCMotors = "BL DC Motors";
+        public const string Servos     = "Servos";
         public const string TrimWheel  = "Trim Wheel";
         public const string Links      = "Links";
 
         /// <summary>Dashboard order.</summary>
         public static readonly string[] All =
-            { Outputs, Gates, Audio, Inputs, MultiInput, Encoders, VoltageOut, VoltageIn, DCMotors, BLDCMotors, TrimWheel, Links };
+            { Outputs, Gates, Audio, Inputs, MultiInput, Encoders, VoltageOut, VoltageIn, DCMotors, BLDCMotors, Servos, TrimWheel, Links };
 
         /// <summary>Input-side devices are only opened once ProSim is connected.</summary>
         public static bool NeedsProSim(string category) => category == Inputs || category == MultiInput || category == VoltageIn;
 
         /// <summary>Few but important devices: each hub card lists them one by one.</summary>
         public static bool IsDrive(string category) =>
-            category == DCMotors || category == BLDCMotors || category == VoltageOut || category == TrimWheel;
+            category == DCMotors || category == BLDCMotors || category == Servos || category == VoltageOut || category == TrimWheel;
 
         public static string Singular(string category)
         {
@@ -41,6 +42,7 @@ namespace Phidgets2Prosim
                 case Encoders:   return "Encoder";
                 case DCMotors:   return "DC Motor";
                 case BLDCMotors: return "BL DC Motor";
+                case Servos:     return "Servo";
                 case Links:      return "Link";
                 default:         return category;
             }
@@ -123,6 +125,8 @@ namespace Phidgets2Prosim
                     return Join(nameof(PhidgetsBLDCMotorInst), b.Serial, b.HubPort, b.RefTargetPos);
                 case PhidgetsDCMotorInst d:
                     return Join(nameof(PhidgetsDCMotorInst), d.Serial, d.HubPort, d.RefTargetPos);
+                case PhidgetsServoInst s:
+                    return Join(nameof(PhidgetsServoInst), s.Serial, s.HubPort, s.Channel, s.RefTargetPos);
                 case PhidgetsVoltageOutputInst v:
                     return Join(nameof(PhidgetsVoltageOutputInst), v.Serial, v.HubPort, v.SinChannel, v.ProsimDataRef);
                 case PhidgetsMultiInputInst m:

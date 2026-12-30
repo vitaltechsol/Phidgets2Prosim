@@ -22,6 +22,7 @@ Phidgets2Prosim connects Phidgets VINT hubs and modules to ProSim-AR 737. Everyt
   - [Voltage In (potentiometers)](#voltage-in-potentiometers)
   - [DC Motors](#dc-motors)
   - [BL DC Motors](#bl-dc-motors)
+  - [Servos](#servos)
   - [Links](#links)
   - [Buttons](#buttons)
 - [Special Drives](#special-drives)
@@ -154,7 +155,7 @@ Press **Add**. A network hub is connected straight away; the [Dashboard](#dashbo
 
 All mapping types share the same page layout.
 
-1. **Category tabs** at the top: Outputs, Gates, Audio, Inputs, Multi-Input, Encoders, Voltage Out, Voltage In, DC Motors, BL DC Motors, Links, Buttons.
+1. **Category tabs** at the top: Outputs, Gates, Audio, Inputs, Multi-Input, Encoders, Voltage Out, Voltage In, DC Motors, BL DC Motors, Servos, Links, Buttons.
 2. **Mapping list** on the left: every saved mapping of the selected category, with its **Phidget** (serial), **Port** (or `USB`), **Channel** and **DataRef** (or `var: <name>` for a mapping set to Variable). The list is sorted by DataRef; click the **Phidget** header to sort by hub, port and channel, and click **DataRef** to go back. Type in the search box to filter by DataRef or name.
 3. **Editor** on the right: the form for the selected mapping.
 
@@ -449,6 +450,62 @@ Drives a brushless DC motor to follow a ProSim position, for example motorised t
 
 ---
 
+## Servos
+
+Moves an RC servo to follow a ProSim gauge, using a Phidgets servo controller (for example the 16x RC Servo Phidget or the PhidgetAdvancedServo). The servo controls its own position, so it needs no potentiometer and no tuning.
+
+**Common fields:** Phidget, Port and Channel (the servo's connector on the controller).
+
+**ProSim**
+
+| Field | Description |
+|---|---|
+| Target position | The gauge the servo follows, without the `system.gauge.` prefix, for example `G_PED_ELEV_TRIM`. The full name also works. |
+
+**Servo**
+
+| Field | Default | Description |
+|---|---|---|
+| Min / Max position | 0 / 180 | The positions at the two ends of the travel. The units are yours: degrees, or the scale of the gauge. |
+| Min / Max pulse (µs) | 1000 / 2000 | The pulse widths at the two ends of the travel, from the servo's data sheet. The defaults suit most servos. For more travel, widen them in small steps and stop before the servo hits its end stop. |
+| Servo voltage | Not set | Supply voltage of the servos (5, 6 or 7.4 V), on controllers that can set it. It is **shared by every servo on the controller**: use the same value on all of them, and no more than the servos are rated for. |
+| Reverse direction | off | Turn the other way within the same range. |
+
+**Gauge scale**
+
+The graph shows which servo position goes with which gauge value: the ProSim gauge value across, the servo position up. The servo moves in a straight line between the points and stops at the first and last one. Without points, the gauge value itself is the position.
+
+- **Add** a point: click the line, or press **+ Add**.
+- **Move** a point: drag it, or select it and type its values in **Gauge** and **Servo**.
+- **Remove** a point: right-click it, or select it and press **Remove**. **Clear** removes all of them.
+
+ProSim only tells the application the value of a gauge, not its range or its marks. So the easiest way to make the scale is with the real needle, with ProSim connected:
+
+1. Pick the **Target position** and press **Test**.
+2. In the simulator, move the gauge to a mark. **ProSim gauge now** and the orange line show the value ProSim sends, and the lowest and highest value seen so far.
+3. Drag **Servo position** until the needle is on the same mark, then press **Set point**.
+4. Repeat for each mark, then **Save**.
+
+For the elevator trim gauge (`G_PED_ELEV_TRIM`), a new scale starts with points at 0, 5, 10, 15 and 17: only their servo positions are left to set. While the test runs, selecting or dragging a point moves the servo there.
+
+**Test** also works without ProSim, to try the range and the motion. The servo and motion settings apply while it runs. The servo already running on that channel hands it to the test and takes it back when the test ends.
+
+**Motion**
+
+| Field | Default | Description |
+|---|---|---|
+| Limit speed and acceleration | on | Smooth motion using the two settings below. Off: every move is as fast as the servo can. |
+| Max speed | 200 | Position units per second. |
+| Acceleration | 1000 | Position units per second, per second. |
+| Torque | 1 | Share of the available torque, on controllers that can set it. Left at 1 it is not sent. |
+| Release after (ms) | 0 | Stop driving the servo this long after it arrived, so it does not buzz or heat up. It no longer holds its position then, and is driven again at the next change. 0 = always hold. |
+
+Values beyond what the controller accepts are kept within its limits, which the form shows while the test runs.
+
+The servo stays released when the application starts, until ProSim sends the first value. Its first move is at full speed, because the controller cannot know where the servo is.
+
+---
+
 ## Links
 
 Drives one or more outputs directly from an input, **without ProSim**. For example, a potentiometer that dims all the panel backlighting, or a switch that turns a light on.
@@ -575,7 +632,7 @@ Defaults for dimmable and blinking outputs. Changes are saved automatically.
 
 | Change | Takes effect |
 |---|---|
-| Inputs, Multi-Input, Encoders, Voltage In, Links, Buttons | Immediately after **Save** (a Link also picks up changes to the Outputs and Voltage Outs it uses right away) |
+| Inputs, Multi-Input, Encoders, Voltage In, Servos, Links, Buttons | Immediately after **Save** (a Link also picks up changes to the Outputs and Voltage Outs it uses right away) |
 | Outputs, Gates, Audio, Voltage Out, DC Motors, BL DC Motors, Special Drives, hubs | After restarting the application |
 
 The editor and the console log tell you when a restart is needed ("Saved (restart to apply)").

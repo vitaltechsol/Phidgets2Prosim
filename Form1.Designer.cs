@@ -103,7 +103,7 @@ namespace Phidgets2Prosim
             };
             this.lblSidebarVersion = new Label
             {
-                Dock = DockStyle.Bottom, Height = 24, Text = "v2.0.1", Font = Theme.Small, ForeColor = Hex(0x475569),
+                Dock = DockStyle.Bottom, Height = 24, Text = "v2.1.0", Font = Theme.Small, ForeColor = Hex(0x475569),
                 TextAlign = ContentAlignment.MiddleLeft, Padding = new Padding(18, 0, 0, 0), BackColor = Color.Transparent,
             };
 
@@ -419,7 +419,7 @@ namespace Phidgets2Prosim
                 int h = this.flowCategories.GetPreferredSize(new Size(w, 0)).Height + this.flowCategories.Margin.Vertical;
                 SetRowHeight(devicesLayout, 0, h);
             };
-            string[] categories = { "Outputs", "Gates", "Audio", "Inputs", "Multi-Input", "Encoders", "Voltage Out", "Voltage In", "DC Motors", "BL DC Motors", "Links", "Buttons" };
+            string[] categories = { "Outputs", "Gates", "Audio", "Inputs", "Multi-Input", "Encoders", "Voltage Out", "Voltage In", "DC Motors", "BL DC Motors", "Servos", "Links", "Buttons" };
             foreach (var cat in categories) strip.AddTab(cat, cat);
             devicesLayout.Controls.Add(this.flowCategories, 0, 0);
             devicesLayout.SetColumnSpan(this.flowCategories, 2);
@@ -506,6 +506,7 @@ namespace Phidgets2Prosim
 
             host.Controls.Add(BuildDCMotorEditor());
             host.Controls.Add(BuildBldcMotorEditor());
+            host.Controls.Add(BuildServoEditor());
             host.Controls.Add(BuildLinkEditor());
             editor.Controls.Add(host, 0, 2);
 
