@@ -86,6 +86,9 @@ namespace Phidgets2Prosim
                     nudTrimHubPort.Value = ClampToRange(v.HubPort, nudTrimHubPort.Minimum, nudTrimHubPort.Maximum);
                     chkTrimReversed.Checked   = v.Reversed;
                     chkTrimAccelerate.Checked = v.Accelerate;
+                    sldTrimAccelerate.Value = v.AccelerateLevel;
+                    chkTrimReverseStop.Checked = v.ReverseOnStop;
+                    sldTrimReverseStop.Value = v.ReverseOnStopMs;
                     SetSpecialNud(txtTrimDirtyUp, t == null ? 1 : v.DirtyUp);
                     SetSpecialNud(txtTrimDirtyDown, t == null ? 1 : v.DirtyDown);
                     SetSpecialNud(txtTrimCleanUp, t == null ? 1 : v.CleanUp);
@@ -147,6 +150,9 @@ namespace Phidgets2Prosim
                     t.HubPort = (int)nudTrimHubPort.Value;
                     t.Reversed = chkTrimReversed.Checked;
                     t.Accelerate = chkTrimAccelerate.Checked;
+                    t.AccelerateLevel = sldTrimAccelerate.ValueOr(t.AccelerateLevel);
+                    t.ReverseOnStop = chkTrimReverseStop.Checked;
+                    t.ReverseOnStopMs = (int)sldTrimReverseStop.Value;
                     t.DirtyUp = (double)txtTrimDirtyUp.Value;
                     t.DirtyDown = (double)txtTrimDirtyDown.Value;
                     t.CleanUp = (double)txtTrimCleanUp.Value;

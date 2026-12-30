@@ -552,14 +552,22 @@ If one of the outputs can't be found or opened (its name changed, or its module 
 
 ## Buttons
 
-Software buttons on the sidebar (under **ProSim Shortcuts**). Hold one down to press it; let go to release it.
+Software buttons on the sidebar (under **ProSim Shortcuts**).
+
+**Type** chooses how a button works:
+
+- **Momentary** (default): on while you hold it down, off when you let go.
+- **Toggle**: click once to turn it on. It stays on, and lit, until you click it again.
+- **Send Once**: each click sends one **Value**. There is no on or off, and nothing is sent when you let go. Not available for a Link switch.
 
 **Connect to** chooses what the button does:
 
-- **ProSim DataRef**: sends **On value** (default 1) to a ProSim DataRef while held, and **Off value** (default 0) when released. A short name such as `S_FLIGHT_DEK_DOOR` is a switch (`system.switches.` is added for you); a full name starting with `system.` is used as it is, so a button can write any kind of DataRef. These buttons are greyed out while ProSim is not connected.
-- **Link switch**: pick a switch Input that a [Link](#links) reads. While the button is held, the Link works as if that switch were on (and the switch's variable takes its Active value); when released, the switch's real position counts again. This works without ProSim.
+- **ProSim DataRef**: sends **On value** (default 1) to a ProSim DataRef when the button turns on, and **Off value** (default 0) when it turns off. A short name such as `S_FLIGHT_DEK_DOOR` is a switch (`system.switches.` is added for you); a full name starting with `system.` is used as it is, so a button can write any kind of DataRef. These buttons are greyed out while ProSim is not connected.
+- **Link switch**: pick a switch Input that a [Link](#links) reads. While the button is on, the Link works as if that switch were on (and the switch's variable takes its Active value); when it is off, the switch's real position counts again. This works without ProSim.
 
 **Button name** is shown in the list and on the sidebar button.
+
+A Toggle shows what you last clicked, not the switch's position in ProSim. When ProSim disconnects, its Toggle buttons go back to off without sending anything. A Toggle that you delete, or whose settings (other than its name) you change, while it is on is turned off first. Closing the application leaves it as it is in ProSim.
 
 ---
 
@@ -578,6 +586,9 @@ Uses a DC motor to spin the stabiliser trim wheel, with different speeds dependi
 | Phidget / Hub port | Where the trim motor's controller is connected. |
 | Reverse motor direction | Flip the direction of rotation. |
 | Accelerate as the wheel spins | Speed up the longer the wheel keeps turning. |
+| Acceleration | Shown when *Accelerate* is on. How quickly the wheel gets to full speed: from about 15 seconds (0) to 1 second (100). The default, 50, takes about 4 seconds. |
+| Reverse on stop | Drive the motor the other way for a moment when the trim stops, so the wheel does not coast on. On by default. |
+| Reverse time (ms) | Shown when *Reverse on stop* is on. How long the motor is driven the other way, 0 to 500 (default 250). Longer stops a heavy wheel better; too long turns it back. |
 
 **Speeds (0–1)**, where 1 = 100 %. Up and down speeds differ because of the air loads on the trim tab.
 

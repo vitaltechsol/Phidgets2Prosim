@@ -34,6 +34,9 @@ namespace Phidgets2Prosim.Tests
             tw.AccelerateMotor = accelerate;
             tw.AccelerateMotorRate = 50;
             tw.AccelerateMotorIntervalPause = 10;
+            tw.AccelerateLevel = 50;
+            tw.ReverseOnStop = true;
+            tw.ReverseOnStopMs = 250;
             return tw;
         }
 
@@ -176,6 +179,87 @@ namespace Phidgets2Prosim.Tests
             Assert.Equal(0.0, Get(tw, "currentVel"));
             Assert.False(R.Get<bool>(tw, "isMotorMoving"));
         }
+
+        // ── Acceleration level and reverse on stop ────────────────────────────
+
+        [Theory]
+        [InlineData(50, 30)]       // what it always was
+        [InlineData(0, 7.5)]
+        [InlineData(25, 15)]
+        [InlineData(100, 120)]
+        [InlineData(-10, 7.5)]
+        [InlineData(500, 120)]
+        public void The_level_sets_how_fast_the_pauses_shrink(double level, double expected)
+            => Assert.Equal(expected, Custom_TrimWheel.PauseStep(level), 9);
+
+        [Fact]
+        public async Task A_pulse_shortens_the_next_pause_by_the_level()
+        {
+            var tw = Make(accelerate: true);
+            tw.AccelerateLevel = 25;
+            R.Set(tw, "isMotorMoving", true);
+            R.Set(tw, "pulseIntervalPauseReduced", 40.0);
+            R.Call(tw, "Accelerate", null, null);
+            await Task.Delay(300);
+            Assert.Equal(25, Get(tw, "pulseIntervalPauseReduced"), 9);
+        }
+
+        // The gate handler blocks while the motor is driven the other way
+        private static long StopTime(bool reverse, int ms, string gate = Fwd)
+        {
+            var tw = Make();
+            tw.ReverseOnStop = reverse;
+            tw.ReverseOnStopMs = ms;
+            Gate(tw, gate, true);
+            var sw = System.Diagnostics.Stopwatch.StartNew();
+            Gate(tw, gate, false);
+            Assert.Equal(0.0, Get(tw, "currentVel"));
+            return sw.ElapsedMilliseconds;
+        }
+
+        [Theory]
+        [InlineData(Fwd)]
+        [InlineData(Bwd)]
+        public void The_reverse_lasts_as_long_as_set_and_never_over_half_a_second(string gate)
+        {
+            Assert.InRange(StopTime(true, 120, gate), 110, 245);
+            Assert.InRange(StopTime(true, 5000, gate), 490, 2000);
+        }
+
+        [Fact]
+        public void Without_reverse_the_wheel_just_stops()
+        {
+            Assert.InRange(StopTime(false, 500), 0, 200);
+            Assert.InRange(StopTime(true, 0), 0, 200);
+        }
+
+        [Fact]
+        public void An_older_config_keeps_what_the_wheel_did()
+        {
+            var t = Yaml.Parse("CustomTrimWheelInstance:\n  Serial: 5\n").CustomTrimWheelInstance;
+            Assert.Equal((true, 50.0, true, 250), (t.Accelerate, t.AccelerateLevel, t.ReverseOnStop, t.ReverseOnStopMs));
+        }
+
+        [Fact]
+        public void The_form_starts_in_the_middle_and_saves_both_settings() => VoltageCurveUITests.WithForm(form =>
+        {
+            var repo = R.Get<ConfigRepository>(form, "_config");
+            var accel = R.Get<SettingSlider>(form, "sldTrimAccelerate");
+            var reverse = R.Get<SettingSlider>(form, "sldTrimReverseStop");
+            R.Call(form, "LoadSpecialEditor");     // as when the page is opened
+            foreach (var s in new[] { accel, reverse }) Assert.Equal((s.RangeMin + s.RangeMax) / 2, s.Value);
+
+            accel.Value = 80;
+            reverse.Value = 120;
+            R.Get<System.Windows.Forms.CheckBox>(form, "chkTrimReverseStop").Checked = false;
+            R.Call(form, "BtnSaveSpecial_Click", null, null);
+            var t = repo.Load().CustomTrimWheelInstance;
+            Assert.Equal((80.0, false, 120), (t.AccelerateLevel, t.ReverseOnStop, t.ReverseOnStopMs));
+
+            accel.Value = 10;
+            R.Call(form, "LoadSpecialEditor");
+            Assert.Equal((80.0, 120.0), (accel.Value, reverse.Value));
+        });
 
         // ── Pause ─────────────────────────────────────────────────────────────
 

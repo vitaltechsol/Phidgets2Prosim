@@ -940,7 +940,7 @@
                 var cfg = _config.Load();   // a new copy: find the switch in it again
                 var links = LinkNames.LinksReading(cfg, LinkNames.FindInput(cfg, pick.Name))
                     .Select(LinkNames.TitleOf).ToList();
-                lblButtonSwitchInfo.Text = $"While held, {(links.Count == 1 ? "the Link" : "the Links")} {string.Join(", ", links)} " +
+                lblButtonSwitchInfo.Text = $"While {(ButtonTypePicked == ButtonType.Toggle ? "on" : "held")}, {(links.Count == 1 ? "the Link" : "the Links")} {string.Join(", ", links)} " +
                                            $"{(links.Count == 1 ? "works" : "work")} as if this switch were on (active value {sw.InputValue}). Works without ProSim.";
                 lblButtonSwitchInfo.ForeColor = Theme.Muted;
                 return;
@@ -1104,6 +1104,7 @@
                     SetSource(bt.ProsimDataRef, bt.UserVariable);
                     ShowAdvancedPanel(pnlAdvancedProperties_Simple);
                     txtButtonName.Text      = bt.Name ?? "";
+                    cboButtonType.SelectedIndex = (int)PhidgetsButton.TypeOf(bt);
                     txtButtonOnValue.Value  = bt.InputValue;
                     txtButtonOffValue.Value = bt.OffInputValue;
                     break;
@@ -1172,13 +1173,37 @@
                 gridSimple.SetVisible(sldEncoderRate, cat == "Encoders");
                 gridSimple.SetVisible(chkEncoderReversed, cat == "Encoders");
                 sectionEncoderTest.Visible = btnEncoderTest.Visible = lblEncoderTestStatus.Visible = cat == "Encoders";
-                bool button = cat == "Buttons";
-                gridSimple.SetVisible(txtButtonName, button);
-                gridSimple.SetVisible(txtButtonOnValue, button && !variable);    // a Link switch uses the switch's own values
-                gridSimple.SetVisible(txtButtonOffValue, button && !variable);
-                gridSimple.SetVisible(cboButtonSwitch, button && variable);
-                lblButtonSwitchInfo.Visible = button && variable;
+                ApplyButtonFields();
             }
+        }
+
+        // The Button editor's picked type
+        private ButtonType ButtonTypePicked => (ButtonType)Math.Max(0, cboButtonType.SelectedIndex);
+
+        // The Button editor's rows: what the picked type and Connect to use
+        private void ApplyButtonFields()
+        {
+            if (lblButtonSwitchInfo == null || txtButtonOffValue == null) return;   // still being built
+            bool button = _activeDeviceCategory == "Buttons", variable = VariableSource;
+
+            // A Link switch is on or off, with no value to send once
+            const int sendOnce = (int)ButtonType.SendOnce;
+            if (button && variable)
+            {
+                if (cboButtonType.SelectedIndex == sendOnce) cboButtonType.SelectedIndex = (int)ButtonType.Momentary;
+                if (cboButtonType.Items.Count > sendOnce) cboButtonType.Items.RemoveAt(sendOnce);
+            }
+            else if (cboButtonType.Items.Count == sendOnce) cboButtonType.Items.Add("Send Once");
+
+            bool once = ButtonTypePicked == ButtonType.SendOnce;
+            gridSimple.SetVisible(txtButtonName, button);
+            gridSimple.SetVisible(cboButtonType, button);
+            gridSimple.SetVisible(txtButtonOnValue, button && !variable);    // a Link switch uses the switch's own values
+            gridSimple.SetVisible(txtButtonOffValue, button && !variable && !once);
+            gridSimple.LabelOf(txtButtonOnValue).Text = once ? "Value" : "On value";
+            gridSimple.SetVisible(cboButtonSwitch, button && variable);
+            lblButtonSwitchInfo.Visible = button && variable;
+            if (button && variable) UpdateButtonSwitchInfo();
         }
 
         // ── ProSim DataRef or Variable ──────────────────────────────────────────────
@@ -1250,6 +1275,7 @@
             chkEncoderReversed.Checked = false;
             ResetOutputFields();
             txtButtonName.Text = "";
+            cboButtonType.SelectedIndex = 0;
             txtButtonOnValue.Value = 1;
             txtButtonOffValue.Value = 0;
             ResetVoltageFields();
@@ -1636,8 +1662,9 @@
                         b.Serial = 0; b.HubPort = 0; b.Channel = 0; b.ProsimDataRef = prosimRef;   // no hardware
                         b.Name = txtButtonName.Text.NullIfEmpty();
                         b.UserVariable = VariableName();
+                        b.Type          = ButtonTypePicked;
                         b.InputValue    = (int)txtButtonOnValue.Value;
-                        b.OffInputValue = (int)txtButtonOffValue.Value;
+                        b.OffInputValue = b.Type == ButtonType.SendOnce ? 0 : (int)txtButtonOffValue.Value;   // it has none
                         break;
                     }
                     case "Multi-Input":

@@ -187,6 +187,10 @@ CustomTrimWheelInstance:
   CleanDown: 0.4
   APOnClean: 0.5
   APOnDirty: 0.3
+  Accelerate: true
+  AccelerateLevel: 72
+  ReverseOnStop: false
+  ReverseOnStopMs: 130
   Range: [0, 1]
   Encoder:
     Serial: 14
@@ -266,6 +270,7 @@ CustomParkingBrakeInstance:
             var tw = back.CustomTrimWheelInstance;
             Assert.Equal(new[] { 0.0, 1.0 }, tw.Range);
             Assert.Equal(0.15, tw.Encoder.ScaleFactor);
+            Assert.Equal((72.0, false, 130), (tw.AccelerateLevel, tw.ReverseOnStop, tw.ReverseOnStopMs));
             Assert.Equal(650, back.CustomParkingBrakeInstance.ToeBrakeThreshold);
         }
 

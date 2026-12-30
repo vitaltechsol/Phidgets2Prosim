@@ -629,14 +629,20 @@ namespace Phidgets2Prosim
                 "An encoder that can't go that fast uses its maximum; the test shows the rate in use.");
             this.gridSimple.AddCheck(this.chkEncoderReversed, "Turning the encoder one way moves ProSim the other way. Applies live during the test.", full: true);
             this.gridSimple.Add("Button name", this.txtButtonName, "A label for this button, shown in the list and on its ProSim Shortcuts button.", full: true);
+            this.cboButtonType = new ModernComboBox { DropDownStyle = ComboBoxStyle.DropDownList };
+            this.cboButtonType.Items.AddRange(new object[] { "Momentary", "Toggle", "Send Once" });   // in the order of ButtonType
+            this.cboButtonType.SelectedIndex = 0;
+            this.gridSimple.Add("Type", this.cboButtonType, "Momentary: on while held down, off when released. Toggle: click for on, it stays on, click again for off. " +
+                "Send Once: each click sends one value, nothing is sent when released.", full: true);
+            this.cboButtonType.SelectedIndexChanged += (s, e) => ApplyButtonFields();
             this.cboButtonSwitch = new ModernComboBox { DropDownStyle = ComboBoxStyle.DropDownList };
-            this.gridSimple.Add("Switch", this.cboButtonSwitch, "A switch Input that a Link reads, by its variable name. Holding the shortcut button is the same as that switch being on.", full: true);
+            this.gridSimple.Add("Switch", this.cboButtonSwitch, "A switch Input that a Link reads, by its variable name. While the shortcut button is on, it is the same as that switch being on.", full: true);
             this.lblButtonSwitchInfo = this.gridSimple.AddHint("");
             this.cboButtonSwitch.SelectedIndexChanged += (s, e) => UpdateButtonSwitchInfo();
             this.txtButtonOnValue  = new ModernNumeric { Minimum = -2147483648, Maximum = 2147483647, Value = 1 };
             this.txtButtonOffValue = new ModernNumeric { Minimum = -2147483648, Maximum = 2147483647, Value = 0 };
-            this.gridSimple.Add("On value", this.txtButtonOnValue, "Value sent to ProSim while the shortcut button is held down.");
-            this.gridSimple.Add("Off value", this.txtButtonOffValue, "Value sent to ProSim when the shortcut button is released.");
+            this.gridSimple.Add("On value", this.txtButtonOnValue, "Value sent to ProSim when the shortcut button is pressed (Toggle: turned on).");
+            this.gridSimple.Add("Off value", this.txtButtonOffValue, "Value sent to ProSim when the shortcut button is released (Toggle: turned off).");
             InitializeEncoderTestControls(this.gridSimple);
             this.pnlAdvancedProperties_Simple.Controls.Add(this.gridSimple);
         }
@@ -783,6 +789,9 @@ namespace Phidgets2Prosim
             this.nudTrimHubPort = new HubPortComboBox { Value = 1 };
             this.chkTrimReversed = new CheckBox { Text = "Reverse motor direction" };
             this.chkTrimAccelerate = new CheckBox { Text = "Accelerate as the wheel spins", Checked = true };
+            this.sldTrimAccelerate = new SettingSlider(0, 100, 1, 50);
+            this.chkTrimReverseStop = new CheckBox { Text = "Reverse on stop", Checked = true };
+            this.sldTrimReverseStop = new SettingSlider(0, Custom_TrimWheel.MaxReverseOnStopMs, 1, 250, boxIncrement: 10);
             this.txtTrimDirtyUp = SpecialNud(0, 1, 2, 0.05M);
             this.txtTrimDirtyDown = SpecialNud(0, 1, 2, 0.05M);
             this.txtTrimCleanUp = SpecialNud(0, 1, 2, 0.05M);
@@ -802,6 +811,11 @@ namespace Phidgets2Prosim
             t.Add("Hub port", this.nudTrimHubPort);
             t.AddCheck(this.chkTrimReversed);
             t.AddCheck(this.chkTrimAccelerate, "Speed up the longer the wheel keeps turning.", full: true);
+            SliderRow(t, "Acceleration", this.sldTrimAccelerate, "How quickly the wheel gets to full speed: from about 15 seconds (0) to 1 second (100). 50 takes about 4 seconds.");
+            t.AddCheck(this.chkTrimReverseStop, "Drive the motor the other way for a moment when the trim stops, so the wheel does not coast on.", full: true);
+            SliderRow(t, "Reverse time (ms)", this.sldTrimReverseStop, "How long the motor is driven the other way. Longer stops a heavy wheel better; too long turns it back.");
+            this.chkTrimAccelerate.CheckedChanged += (s, e) => t.SetVisible(this.sldTrimAccelerate, this.chkTrimAccelerate.Checked);
+            this.chkTrimReverseStop.CheckedChanged += (s, e) => t.SetVisible(this.sldTrimReverseStop, this.chkTrimReverseStop.Checked);
             t.Section("Speeds (0–1)");
             t.Add("Dirty up", this.txtTrimDirtyUp);
             t.Add("Dirty down", this.txtTrimDirtyDown);
@@ -1030,6 +1044,7 @@ namespace Phidgets2Prosim
         private SettingSlider sldEncoderRate;
         private CheckBox chkEncoderReversed;
         private TextBox txtButtonName;
+        private ComboBox cboButtonType;
         private ComboBox cboButtonSwitch;
         private Label lblButtonSwitchInfo;
         private ModernNumeric txtButtonOnValue, txtButtonOffValue;
@@ -1053,6 +1068,9 @@ namespace Phidgets2Prosim
         private NumericUpDown nudTrimEncScale;
         private CheckBox chkTrimReversed;
         private CheckBox chkTrimAccelerate;
+        private SettingSlider sldTrimAccelerate;
+        private CheckBox chkTrimReverseStop;
+        private SettingSlider sldTrimReverseStop;
         private NumericUpDown txtTrimDirtyUp;
         private NumericUpDown txtTrimDirtyDown;
         private NumericUpDown txtTrimCleanUp;

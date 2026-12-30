@@ -355,6 +355,15 @@ namespace Phidgets2Prosim
 		// Accelerate the trim wheel as it spins
 		public bool Accelerate { get; set; } = true;
 
+		// How quickly it accelerates, 0 (slowest) to 100. Used when Accelerate is on
+		public double AccelerateLevel { get; set; } = 50;
+
+		// Drive the motor the other way for a moment when the trim stops, so the wheel does not coast on
+		public bool ReverseOnStop { get; set; } = true;
+
+		// How long it is driven the other way, in ms (0 to 500). Used when ReverseOnStop is on
+		public int ReverseOnStopMs { get; set; } = 250;
+
 		// Range for motor speed. -1 Is full reverse, 1 is full forward. 0 is stopped. [-1, 1]
 		public List<double> Range { get; set; } = new List<double> { -1.0, 1.0 };
 
@@ -363,18 +372,33 @@ namespace Phidgets2Prosim
 
 	}
 
+	/// <summary>What pressing a sidebar button does. (The editor's Type list has them in this order.)</summary>
+	public enum ButtonType
+	{
+		/// <summary>On while it is held down, off when it is let go.</summary>
+		Momentary,
+		/// <summary>One click turns it on and it stays on; the next click turns it off.</summary>
+		Toggle,
+		/// <summary>Every click sends InputValue once. There is no on or off: nothing is sent when it is let go.</summary>
+		SendOnce,
+	}
+
 	public class PhidgetsButtonInst : PhidgetDevice
 	{
 		// Name of the button
 		public string Name { get; set; }
-		// value to send to prosim when button is on
+
+		// Momentary (default), Toggle or SendOnce
+		public ButtonType Type { get; set; } = ButtonType.Momentary;
+
+		// value to send to prosim when button is on (SendOnce: the value each click sends)
 		public int InputValue { get; set; } = 1;
 
-		// value to send to prosim when button is off
+		// value to send to prosim when button is off (not used by SendOnce)
 		public int OffInputValue { get; set; } = 0;
 
 		// Instead of a ProSim ref (ProsimDataRef empty): the variable name of a switch Input a Link reads. While the
-		// button is held, the Link works as if that switch were on.
+		// button is on, the Link works as if that switch were on (Momentary or Toggle: a switch has no value to send once).
 		public string UserVariable { get; set; }
 	}
 

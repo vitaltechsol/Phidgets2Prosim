@@ -997,7 +997,12 @@ namespace Phidgets2Prosim
                     inst.APOnClean,
                     inst.Accelerate,
                     inst.Range != null ? inst.Range.ToArray() : new double[] { -1.0, 1.0 },
-                    inst.Encoder);
+                    inst.Encoder)
+                {
+                    AccelerateLevel = inst.AccelerateLevel,
+                    ReverseOnStop = inst.ReverseOnStop,
+                    ReverseOnStopMs = inst.ReverseOnStopMs,
+                };
                 TrimWheel.ErrorLog += RaiseError;
                 TrimWheel.InfoLog  += RaiseInfo;
                 TrimWheel.MarkQueued();
