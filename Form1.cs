@@ -76,6 +76,7 @@
             };
             _placement = new WindowPlacement(this, DisplayErrorLog);   // opens where it was last time
             btnResetWindow.Click += (s, e) => _placement.Reset();
+            InitUpdates();
             this.Shown     += new EventHandler(Form1_Shown);
             this.FormClosed += new FormClosedEventHandler(Form1_Closed);
 

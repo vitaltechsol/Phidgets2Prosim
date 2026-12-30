@@ -46,4 +46,4 @@ ProSim supports Phidgets natively; this application adds features it doesn't hav
 
 Requires Windows and Visual Studio with the .NET Framework 4.7.2 targeting pack. Open `Phidgets2Prosim.sln`, restore the NuGet packages and build. Unit tests are in `Phidgets2Prosim.Tests`.
 
-To make a release, run `make-release.cmd` on an up-to-date `master`: it builds the Release configuration and creates `bin\Phidgets2Prosim_v<version>.zip`.
+To make a release, run `make-release.cmd` on an up-to-date `master`: it builds the Release configuration and creates `bin\Phidgets2Prosim_v<version>.zip`. Publish it as a GitHub release with the tag `v<version>` and that zip attached: **Check for updates** in the application looks at the latest release (not at pre-releases).

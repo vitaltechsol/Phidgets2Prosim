@@ -30,6 +30,7 @@ Phidgets2Prosim connects Phidgets VINT hubs and modules to ProSim-AR 737. Everyt
   - [Parking Brake](#parking-brake)
 - [Settings](#settings)
 - [When changes take effect](#when-changes-take-effect)
+- [Updating](#updating)
 - [Upgrading from an older version](#upgrading-from-an-older-version)
 - [Motor tuning guide](#motor-tuning-guide)
 
@@ -71,7 +72,7 @@ The sidebar on the left switches between the pages:
 | **Phidgets** | Find and add the Phidgets the application uses: network hubs and USB devices |
 | **I/O Mappings** | Add, edit and delete the mapping for every channel |
 | **Special Drives** | Trim wheel motor and parking brake |
-| **Settings** | Blink speeds and default dim level for outputs, reset the window position |
+| **Settings** | Blink speeds and default dim level for outputs, reset the window position, check for updates |
 
 Below the pages, **ProSim Shortcuts** lists one button for each [Buttons](#buttons) mapping (only when there are some).
 
@@ -649,6 +650,8 @@ Defaults for dimmable and blinking outputs. Changes are saved automatically.
 
 **Reset window position** puts the window back to its default size, centered on the main monitor. See [Window size and position](#window-size-and-position).
 
+**Check for updates** looks for a newer version. See [Updating](#updating).
+
 ---
 
 ## When changes take effect
@@ -659,6 +662,18 @@ Defaults for dimmable and blinking outputs. Changes are saved automatically.
 | Outputs, Gates, Audio, Voltage Out, DC Motors, BL DC Motors, Special Drives, hubs | After restarting the application |
 
 The editor and the console log tell you when a restart is needed ("Saved (restart to apply)").
+
+---
+
+## Updating
+
+On [Settings](#settings), press **Check for updates**. If there is a newer version on GitHub, the application shows what is new and asks if you want to install it. If you press **Yes**, it downloads the new version, closes, replaces its own files and starts again. All devices stop meanwhile, so don't do it during a flight, and save your changes first.
+
+Your `config.yaml`, other config files, backups, logs and window position are kept. Only `config_sample.yaml`, which is an example, is replaced. If a file can't be replaced, the version you had is put back. What was done is in `Logs\update.log`.
+
+The PC needs internet access, and the application must be in a folder where it may change files (not under *Program Files*).
+
+Versions before 2.1.0 don't have this button: update those by hand, as described below.
 
 ---
 

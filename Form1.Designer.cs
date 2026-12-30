@@ -916,29 +916,45 @@ namespace Phidgets2Prosim
 
             card.Controls.Add(stack);
 
-            var windowCard = new Card { Dock = DockStyle.Top, AutoSize = true, AutoSizeMode = AutoSizeMode.GrowAndShrink, Padding = new Padding(16, 12, 16, 12), Margin = new Padding(0) };
-            var windowStack = NewLayout(1, 3);
-            windowStack.Dock = DockStyle.Top;
-            windowStack.AutoSize = true;
-            windowStack.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100F));
-            windowStack.RowStyles.Add(new RowStyle(SizeType.Absolute, 34F));
-            windowStack.RowStyles.Add(new RowStyle(SizeType.AutoSize));
-            windowStack.RowStyles.Add(new RowStyle(SizeType.AutoSize));
-            windowStack.Controls.Add(NewCardTitle("Window"), 0, 0);
-            windowStack.Controls.Add(new Label
-            {
-                Text = "The window opens where you left it, with the same size. If you can't see it, hold Shift, right-click its taskbar button " +
-                    "and choose \"Reset window position\".",
-                Font = Theme.Small, ForeColor = Theme.Muted, AutoSize = true, Margin = new Padding(0, 0, 0, 8), UseMnemonic = false,
-            }, 0, 1);
             this.btnResetWindow = new ModernButton { Text = "Reset window position", Kind = ButtonKind.Secondary, Size = new Size(170, 32), Margin = new Padding(0) };
             _tips.SetToolTip(this.btnResetWindow, "Go back to the default size, centered on the main monitor.");
-            windowStack.Controls.Add(this.btnResetWindow, 0, 2);
-            windowCard.Controls.Add(windowStack);
+            var windowCard = NewSettingsCard("Window", NewSettingsNote("The window opens where you left it, with the same size. If you can't see it, hold Shift, " +
+                "right-click its taskbar button and choose \"Reset window position\"."), this.btnResetWindow);
 
-            this.pnlPageSettings.Controls.Add(windowCard);     // added last = docks on top, so from the bottom up
-            this.pnlPageSettings.Controls.Add(new Panel { Dock = DockStyle.Top, Height = 12, BackColor = Color.Transparent });
+            this.btnCheckUpdates = new ModernButton { Text = "Check for updates", Kind = ButtonKind.Secondary, Size = new Size(170, 32), Margin = new Padding(0) };
+            _tips.SetToolTip(this.btnCheckUpdates, "Look on GitHub for a newer version. It asks before it installs anything.");
+            this.lblUpdateStatus = NewSettingsNote("");
+            var updatesCard = NewSettingsCard("Updates", this.lblUpdateStatus, this.btnCheckUpdates);
+
+            // added last = docks on top, so from the bottom up
+            this.pnlPageSettings.Controls.Add(updatesCard);
+            this.pnlPageSettings.Controls.Add(new Panel { Dock = DockStyle.Top, Height = 12 });
+            this.pnlPageSettings.Controls.Add(windowCard);
+            this.pnlPageSettings.Controls.Add(new Panel { Dock = DockStyle.Top, Height = 12 });
             this.pnlPageSettings.Controls.Add(card);
+        }
+
+        // A card with a title, a line of text and a button
+        private static Card NewSettingsCard(string title, Label note, ModernButton button)
+        {
+            var card = new Card { Dock = DockStyle.Top, AutoSize = true, AutoSizeMode = AutoSizeMode.GrowAndShrink, Padding = new Padding(16, 12, 16, 12), Margin = new Padding(0) };
+            var stack = NewLayout(1, 3);
+            stack.Dock = DockStyle.Top;
+            stack.AutoSize = true;
+            stack.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100F));
+            stack.RowStyles.Add(new RowStyle(SizeType.Absolute, 34F));
+            stack.RowStyles.Add(new RowStyle(SizeType.AutoSize));
+            stack.RowStyles.Add(new RowStyle(SizeType.AutoSize));
+            stack.Controls.Add(NewCardTitle(title), 0, 0);
+            stack.Controls.Add(note, 0, 1);
+            stack.Controls.Add(button, 0, 2);
+            card.Controls.Add(stack);
+            return card;
+        }
+
+        private static Label NewSettingsNote(string text)
+        {
+            return new Label { Text = text, Font = Theme.Small, ForeColor = Theme.Muted, AutoSize = true, Margin = new Padding(0, 0, 0, 8), UseMnemonic = false };
         }
 
         #endregion
