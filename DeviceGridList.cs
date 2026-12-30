@@ -14,7 +14,7 @@ namespace Phidgets2Prosim
     /// Row text comes from <see cref="DeviceListItem.Label"/> split on tabs: hub, port, channel, value
     /// (a label without tabs is shown whole in the last column).
     /// </summary>
-    internal class DeviceGridList : DataGridView
+    internal class DeviceGridList : BufferedGrid
     {
         private readonly List<DeviceListItem> _items = new List<DeviceListItem>();
         private bool _suppress;

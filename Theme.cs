@@ -321,7 +321,6 @@ namespace Phidgets2Prosim
         public TabStrip()
         {
             DoubleBuffered = true;
-            BackColor = Color.Transparent;
             FlowDirection = FlowDirection.LeftToRight;
             WrapContents = true;
             Padding = new Padding(0);
@@ -346,6 +345,12 @@ namespace Phidgets2Prosim
             Controls.Add(b);
             return b;
         }
+    }
+
+    /// <summary>A table drawn off screen first: without that each cell goes to the screen by itself, which is slow while the window is resized.</summary>
+    internal class BufferedGrid : DataGridView
+    {
+        public BufferedGrid() { DoubleBuffered = true; }
     }
 
     /// <summary>A white rounded panel with a hairline border: the container every view's content sits in.</summary>

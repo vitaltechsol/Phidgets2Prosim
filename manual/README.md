@@ -71,7 +71,7 @@ The sidebar on the left switches between the pages:
 | **Phidgets** | Find and add the Phidgets the application uses: network hubs and USB devices |
 | **I/O Mappings** | Add, edit and delete the mapping for every channel |
 | **Special Drives** | Trim wheel motor and parking brake |
-| **Settings** | Blink speeds and default dim level for outputs |
+| **Settings** | Blink speeds and default dim level for outputs, reset the window position |
 
 Below the pages, **ProSim Shortcuts** lists one button for each [Buttons](#buttons) mapping (only when there are some).
 
@@ -85,6 +85,16 @@ Keyboard shortcuts:
 - **Ctrl+N**: start a new mapping (I/O Mappings)
 - **Del**: delete the selected mapping or Phidget
 - **Esc** in the search box: clear the search
+
+### Window size and position
+
+The window opens where you left it, with the same size (and maximized, if it was). If that place is no longer on any monitor, it opens centered on the main monitor. If you leave it there, it goes back to its old place once the monitor is connected again.
+
+To go back to the default size, centered on the main monitor:
+
+- Press **Reset window position** on [Settings](#settings), or
+- when you can't see the window (for example it is on a monitor that is switched off): hold **Shift**, right-click the application's taskbar button and choose **Reset window position**, or
+- close the application and delete `window.yaml`, next to `config.yaml`.
 
 ---
 
@@ -636,6 +646,8 @@ Defaults for dimmable and blinking outputs. Changes are saved automatically.
 | Fast blink (ms) | 300 | Interval of outputs that ProSim sets to blink fast. |
 | Slow blink (ms) | 600 | Interval of outputs that ProSim sets to blink slowly. |
 | Default dim | 0.7 | Brightness used by dimmed outputs that don't set their own *Dim* value. |
+
+**Reset window position** puts the window back to its default size, centered on the main monitor. See [Window size and position](#window-size-and-position).
 
 ---
 

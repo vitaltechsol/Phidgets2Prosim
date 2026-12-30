@@ -33,6 +33,7 @@
         private object _currentEditingDeviceTag = null;
         private readonly UiLog _log = new UiLog();   // created first: services log into it before the controls exist
         private TaskbarBadge _badge;
+        private readonly WindowPlacement _placement;
         private readonly ErrorBadgeState _badgeState = new ErrorBadgeState();
         private readonly HubPresenceMonitor _hubMonitor = new HubPresenceMonitor();
         private readonly Timer _statusTimer = new Timer { Interval = 1000 };
@@ -73,6 +74,8 @@
                 if (_activeDeviceCategory == "Voltage In" && ProsimRefCatalog.TryParseMax(r.Description, out double max))
                     txtVoltageMax.Value = Math.Max(txtVoltageMax.Minimum, Math.Min(txtVoltageMax.Maximum, (decimal)max));
             };
+            _placement = new WindowPlacement(this, DisplayErrorLog);   // opens where it was last time
+            btnResetWindow.Click += (s, e) => _placement.Reset();
             this.Shown     += new EventHandler(Form1_Shown);
             this.FormClosed += new FormClosedEventHandler(Form1_Closed);
 

@@ -186,7 +186,8 @@ namespace Phidgets2Prosim
 
         private static TableLayoutPanel NewLayout(int cols, int rows)
         {
-            var t = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = cols, RowCount = rows, BackColor = Color.Transparent, Margin = new Padding(0) };
+            // No transparent background: each control that moves would then repaint the card behind it, and resizing the window lags
+            var t = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = cols, RowCount = rows, Margin = new Padding(0) };
             return t;
         }
 
@@ -320,7 +321,7 @@ namespace Phidgets2Prosim
                 AutoSize = false, Dock = DockStyle.Fill, TextAlign = ContentAlignment.MiddleLeft, UseMnemonic = false,
             }, 0, 1);
 
-            this.dgvConfiguredHubs = new DataGridView
+            this.dgvConfiguredHubs = new BufferedGrid
             {
                 AllowUserToAddRows = false, AllowUserToResizeRows = false, SelectionMode = DataGridViewSelectionMode.FullRowSelect,
                 MultiSelect = false, Dock = DockStyle.Fill, AutoSizeColumnsMode = DataGridViewAutoSizeColumnsMode.Fill,
@@ -914,6 +915,29 @@ namespace Phidgets2Prosim
             }, 0, 2);
 
             card.Controls.Add(stack);
+
+            var windowCard = new Card { Dock = DockStyle.Top, AutoSize = true, AutoSizeMode = AutoSizeMode.GrowAndShrink, Padding = new Padding(16, 12, 16, 12), Margin = new Padding(0) };
+            var windowStack = NewLayout(1, 3);
+            windowStack.Dock = DockStyle.Top;
+            windowStack.AutoSize = true;
+            windowStack.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100F));
+            windowStack.RowStyles.Add(new RowStyle(SizeType.Absolute, 34F));
+            windowStack.RowStyles.Add(new RowStyle(SizeType.AutoSize));
+            windowStack.RowStyles.Add(new RowStyle(SizeType.AutoSize));
+            windowStack.Controls.Add(NewCardTitle("Window"), 0, 0);
+            windowStack.Controls.Add(new Label
+            {
+                Text = "The window opens where you left it, with the same size. If you can't see it, hold Shift, right-click its taskbar button " +
+                    "and choose \"Reset window position\".",
+                Font = Theme.Small, ForeColor = Theme.Muted, AutoSize = true, Margin = new Padding(0, 0, 0, 8), UseMnemonic = false,
+            }, 0, 1);
+            this.btnResetWindow = new ModernButton { Text = "Reset window position", Kind = ButtonKind.Secondary, Size = new Size(170, 32), Margin = new Padding(0) };
+            _tips.SetToolTip(this.btnResetWindow, "Go back to the default size, centered on the main monitor.");
+            windowStack.Controls.Add(this.btnResetWindow, 0, 2);
+            windowCard.Controls.Add(windowStack);
+
+            this.pnlPageSettings.Controls.Add(windowCard);     // added last = docks on top, so from the bottom up
+            this.pnlPageSettings.Controls.Add(new Panel { Dock = DockStyle.Top, Height = 12, BackColor = Color.Transparent });
             this.pnlPageSettings.Controls.Add(card);
         }
 
@@ -940,6 +964,7 @@ namespace Phidgets2Prosim
         private Panel pnlPageDevices;
         private Panel pnlPageSpecial;
         private Panel pnlPageSettings;
+        private ModernButton btnResetWindow;
 
         // (Dashboard Page Controls)
         private Panel cardProsimConn;

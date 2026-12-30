@@ -104,6 +104,7 @@
       <SubType>UserControl</SubType>
     </Compile>
     <Compile Include="TaskbarBadge.cs" />
+    <Compile Include="WindowPlacement.cs" />
     <Compile Include="UiLog.cs" />
     <Compile Include="MultiInputEditorUI.cs">
       <SubType>Form</SubType>

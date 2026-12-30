@@ -50,7 +50,7 @@ namespace Phidgets2Prosim
             // 16 channels as two rows of eight check boxes: no scrolling, everything always visible
             this.clbMultiChannels = new ChannelPicker();
 
-            this.dgvMultiMappings = new DataGridView
+            this.dgvMultiMappings = new BufferedGrid
             {
                 ScrollBars = ScrollBars.None, AllowUserToResizeColumns = false, AllowUserToResizeRows = false,
                 AllowUserToAddRows = false, AllowUserToDeleteRows = false, RowHeadersVisible = false,
