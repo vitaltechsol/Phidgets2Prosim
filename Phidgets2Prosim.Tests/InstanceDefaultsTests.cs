@@ -229,6 +229,7 @@ namespace Phidgets2Prosim.Tests
             var b = new PhidgetsButtonInst();
             Assert.Equal(1, b.InputValue);      // a shortcut button sends 1 while held, 0 when released, unless set
             Assert.Equal(0, b.OffInputValue);
+            Assert.Equal(ButtonType.Momentary, b.Type);   // what every button was before there were types
             Assert.Null(b.Name);
         }
 

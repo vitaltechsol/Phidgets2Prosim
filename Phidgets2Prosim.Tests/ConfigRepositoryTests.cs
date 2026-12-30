@@ -301,6 +301,24 @@ PhidgetsOutputInstances:
                 $"hub name '{name}' came back as '{back.FirstOrDefault()?.Name}' (errors: {string.Join("; ", _errors)})");
         }
 
+        [Fact]
+        public void Usb_is_stored_and_removing_one_of_two_equal_models_keeps_the_other()
+        {
+            Write(V2);
+            _repo.SaveHubs(new List<PhidgetsHubInst>
+            {
+                new PhidgetsHubInst { Name = "PhidgetBridge 4-Input", Serial = 1, Usb = true },
+                new PhidgetsHubInst { Name = "PhidgetBridge 4-Input", Serial = 2, Usb = true },
+                new PhidgetsHubInst { Name = "VINT Hub", Serial = 3, Usb = true, HasPorts = true },
+                new PhidgetsHubInst { Name = "hub-mip", Serial = 4 },
+            });
+
+            new HubManager(_repo).Delete("PhidgetBridge 4-Input", 1);
+
+            Assert.Equal(new[] { (2, true, false), (3, true, true), (4, false, false) },
+                _repo.LoadHubs().Select(h => (h.Serial, h.Usb, h.HasPorts)));
+        }
+
         // ── Schema migration ──────────────────────────────────────────────────
 
         [Fact]

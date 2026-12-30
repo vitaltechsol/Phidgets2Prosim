@@ -9,7 +9,7 @@ Phidgets2Prosim connects Phidgets VINT hubs and modules to ProSim-AR 737. Everyt
 - [Installation](#installation)
 - [The main window](#the-main-window)
 - [Dashboard](#dashboard)
-- [Manage Hubs](#manage-hubs)
+- [Phidgets](#phidgets)
 - [I/O Mappings: the basics](#io-mappings-the-basics)
 - Mapping types
   - [Outputs](#outputs)
@@ -22,6 +22,7 @@ Phidgets2Prosim connects Phidgets VINT hubs and modules to ProSim-AR 737. Everyt
   - [Voltage In (potentiometers)](#voltage-in-potentiometers)
   - [DC Motors](#dc-motors)
   - [BL DC Motors](#bl-dc-motors)
+  - [Servos](#servos)
   - [Links](#links)
   - [Buttons](#buttons)
 - [Special Drives](#special-drives)
@@ -29,6 +30,7 @@ Phidgets2Prosim connects Phidgets VINT hubs and modules to ProSim-AR 737. Everyt
   - [Parking Brake](#parking-brake)
 - [Settings](#settings)
 - [When changes take effect](#when-changes-take-effect)
+- [Updating](#updating)
 - [Upgrading from an older version](#upgrading-from-an-older-version)
 - [Motor tuning guide](#motor-tuning-guide)
 
@@ -53,7 +55,7 @@ ProSim DataRefs reference: [ProSim DataRefs list](https://docs.google.com/spread
 On first run the application creates an empty `config.yaml` and opens on the Dashboard. Then:
 
 1. Enter the ProSim IP address on the [Dashboard](#dashboard) and connect.
-2. Add your hubs on [Manage Hubs](#manage-hubs).
+2. Add your hubs and USB devices on the [Phidgets](#phidgets) page.
 3. Create your mappings on [I/O Mappings](#io-mappings-the-basics).
 
 > **Sharing hardware with ProSim:** USB Phidgets already registered in ProSim cannot be used by this application; they must be dedicated to it. Network (Ethernet) hubs can be used by ProSim and this application at the same time.
@@ -67,10 +69,10 @@ The sidebar on the left switches between the pages:
 | Page | Purpose |
 |---|---|
 | **Dashboard** | ProSim connection, status of every hub and device, console log |
-| **Manage Hubs** | Find and add the Phidgets hubs the application uses |
+| **Phidgets** | Find and add the Phidgets the application uses: network hubs and USB devices |
 | **I/O Mappings** | Add, edit and delete the mapping for every channel |
 | **Special Drives** | Trim wheel motor and parking brake |
-| **Settings** | Blink speeds and default dim level for outputs |
+| **Settings** | Blink speeds and default dim level for outputs, reset the window position, check for updates |
 
 Below the pages, **ProSim Shortcuts** lists one button for each [Buttons](#buttons) mapping (only when there are some).
 
@@ -82,8 +84,18 @@ Keyboard shortcuts:
 
 - **Ctrl+S**: save the mapping (I/O Mappings and Special Drives)
 - **Ctrl+N**: start a new mapping (I/O Mappings)
-- **Del**: delete the selected mapping or hub
+- **Del**: delete the selected mapping or Phidget
 - **Esc** in the search box: clear the search
+
+### Window size and position
+
+The window opens where you left it, with the same size (and maximized, if it was). If that place is no longer on any monitor, it opens centered on the main monitor. If you leave it there, it goes back to its old place once the monitor is connected again.
+
+To go back to the default size, centered on the main monitor:
+
+- Press **Reset window position** on [Settings](#settings), or
+- when you can't see the window (for example it is on a monitor that is switched off): hold **Shift**, right-click the application's taskbar button and choose **Reset window position**, or
+- close the application and delete `window.yaml`, next to `config.yaml`.
 
 ---
 
@@ -98,7 +110,7 @@ Below that, two tabs:
 
 - **Banner**: the overall state, for example *All 60 devices running*, *Starting up…*, *Waiting for ProSim*, or which devices are not detected.
 - **Devices by type**: one tile per mapping type with how many are running (for example `58 / 60`). Click a tile to open that type on I/O Mappings.
-- **Hub cards**: one card per hub, in alphabetical order, with its state (*Connected*, *Checking devices…*, *Waits for ProSim*, *Not reachable*, *Disabled*…) and a hint on what to check. A card lists its motors and gauges one by one, and under **NOT DETECTED** the mappings whose device does not answer. Click a card's header to open or close it. Mappings on a USB device, on a hub that is not in your list, or with no hub selected get cards of their own.
+- **Phidgets**: one card per hub or USB device, in alphabetical order, with its state (*Connected*, *Checking devices…*, *Waits for ProSim*, *Not reachable*, *Disabled*…) and a hint on what to check. A card lists its motors and gauges one by one, and under **NOT DETECTED** the mappings whose device does not answer. Click a card's header to open or close it. Mappings on a USB device or hub that is not in your list, or with no Phidget selected, get cards of their own.
 
 Each device shows as *Running*, *Starting…*, *Waits for ProSim* (inputs are opened once ProSim connects) or *Not detected*.
 
@@ -110,30 +122,43 @@ You don't need to restart the application. When a hub comes back (after losing p
 
 ---
 
-## Manage Hubs
+## Phidgets
 
-Every mapping is attached to a hub, so add your hubs before you create mappings.
+Every mapping is attached to a hub or to a USB Phidget, so add yours before you create mappings.
 
 The page has two parts:
 
-- **Hubs on the network** (right): when you open the page, the application searches for hubs automatically. This takes a few seconds. Each hub found is listed with its **Serial**, **Model**, **Network host** and **Status** (`New` or `✓ Added`). Hubs plugged into this PC by USB are found too and show `local` as their network host. Press **Find hubs** to search again.
-- **Your hubs** (left): the hubs the application opens at startup.
+- **Found on USB and network** (right): when you open the page, the application searches automatically for hubs on the network and Phidgets plugged into this PC by USB. This takes a few seconds. Each one found is listed with its **Serial**, **Model**, **Connection** (`USB`, or the hub's server name) and **Status** (`New` or `✓ Added`). Press **Find Phidgets** to search again.
+- **Your Phidgets** (left): the hubs and USB devices you can pick in your mappings. A USB device is listed by its model.
 
 Both lists are in alphabetical order by name (numbers in a name count as numbers, so `OH-2` comes before `OH-10`).
 
-**To add a hub:** select it in *Hubs on the network* and press **Add selected**, or double-click it. You can select several at once.
+**To add a Phidget:** select it in *Found on USB and network* and press **Add selected**, or double-click it. You can select several at once.
 
-**To stop using a hub without removing it:** untick **Enabled**. It is saved straight away.
+**To stop using a network hub without removing it:** untick **Enabled**. It is saved straight away. (USB Phidgets are always enabled.)
 
-**To remove a hub:** select it in *Your hubs* and press **Remove selected** (or the Del key). Mappings that use the hub are kept, so you can add the hub again later and they will work again.
+**To remove a Phidget:** select it in *Your Phidgets* and press **Remove selected** (or the Del key). Mappings that use it are kept, so you can add it again later.
 
-If a hub is not found:
+If a Phidget is not found:
 
-- Check that it is powered and on the same network as this PC.
+- USB: check the cable, and that the Phidget drivers are installed.
+- Hub: check that it is powered and on the same network as this PC.
 - Close the Phidgets Control Panel.
-- Press **Find hubs** again.
+- Press **Find Phidgets** again.
+- Add it by hand (see below).
 
-> **Tip:** Give your Ethernet hubs descriptive names in the hub's web interface (for example `hub-mip`, `hub-overhead`). The name appears as the network host and makes it easier to pick the right hub when mapping.
+**To add a Phidget the search does not find:** press **Add manually** under the search results and fill in the form:
+
+- **Connection**: *Network hub*, or *USB Phidget* for a device plugged straight into this PC.
+- **Server name** (network hub): what Phidget's software calls the hub's *ServerName*, for example `hub5000-MIP-1`. The hub's IP address works too, for example `192.168.1.50`.
+- **Name** (USB Phidget, optional): any name, to recognize it in your mappings.
+- **Serial number**: digits only, for example `668522`. For a hub, use the hub's own serial number, not that of a module plugged into it.
+
+The Phidget Control Panel shows the server name and the serial number.
+
+Press **Add**. A network hub is connected straight away; the [Dashboard](#dashboard) shows whether it answers.
+
+> **Tip:** Give your Ethernet hubs descriptive names in the hub's web interface (for example `hub-mip`, `hub-overhead`). The name appears as the connection and makes it easier to pick the right hub when mapping.
 
 ---
 
@@ -141,18 +166,18 @@ If a hub is not found:
 
 All mapping types share the same page layout.
 
-1. **Category tabs** at the top: Outputs, Gates, Audio, Inputs, Multi-Input, Encoders, Voltage Out, Voltage In, DC Motors, BL DC Motors, Links, Buttons.
-2. **Mapping list** on the left: every saved mapping of the selected category, with its **Hub** (serial), **Port** (or `USB`), **Channel** and **DataRef** (or `var: <name>` for a mapping set to Variable). The list is sorted by DataRef; click the **Hub** header to sort by hub, port and channel, and click **DataRef** to go back. Type in the search box to filter by DataRef or name.
+1. **Category tabs** at the top: Outputs, Gates, Audio, Inputs, Multi-Input, Encoders, Voltage Out, Voltage In, DC Motors, BL DC Motors, Servos, Links, Buttons.
+2. **Mapping list** on the left: every saved mapping of the selected category, with its **Phidget** (serial), **Port** (or `USB`), **Channel** and **DataRef** (or `var: <name>` for a mapping set to Variable). The list is sorted by DataRef; click the **Phidget** header to sort by hub, port and channel, and click **DataRef** to go back. Type in the search box to filter by DataRef or name.
 3. **Editor** on the right: the form for the selected mapping.
 
-A mapping whose device is not detected is shown in **red** in the list (it updates while the page is open). Hover over its DataRef for a reminder; the [Dashboard](#dashboard) shows its hub's state.
+A mapping whose device is not detected is shown in **red** in the list (it updates while the page is open). Hover over its DataRef for a reminder; the [Dashboard](#dashboard) shows its Phidget's state.
 
 ### Add a mapping
 
 1. Choose the category tab. The editor opens on an empty **New …** form. (You can also press **+ New** or Ctrl+N at any time.)
 2. Fill in the common fields at the top of the form:
-   - **Hub**: the hub the module is plugged into. Only hubs added on [Manage Hubs](#manage-hubs) appear here.
-   - **Port**: the hub port (0–7) the module is connected to, or **USB** for a module connected straight to the PC.
+   - **Phidget**: the hub the module is plugged into, or the USB device itself. Only those added on the [Phidgets](#phidgets) page appear here.
+   - **Port**: the hub port (0–7) the module is connected to, or **USB** for a device connected straight to the PC. When you pick a USB device, the port is set to **USB** for you and has no other choice.
    - **Channel**: the channel on the module (for example the input number on a digital input board).
    - **Connect to** (Inputs, Outputs, Voltage In and Voltage Out): **ProSim DataRef** to talk to ProSim, or **Variable (name)** to give the mapping a name instead. A [Link](#links) picks its input and outputs by that name. (Buttons have a Connect to of their own; see [Buttons](#buttons).)
    - **ProSim DataRef**: start typing and pick from the suggestions; any part of the name matches. Each category only suggests the DataRefs that fit it (for example Inputs suggest switches, Outputs suggest indicators), and you don't need to type the `system.switches.` / `system.indicators.` prefix. The full list of DataRefs is loaded from ProSim when it connects; until then the last known list is used.
@@ -160,7 +185,7 @@ A mapping whose device is not detected is shown in **red** in the list (it updat
 3. Fill in the fields specific to the type (described below). Hover over a field label to see a short explanation. On Inputs, Outputs, Gates and Audio these fields are folded under **Advanced**: click it to show them. It stays open (or closed) as you move between mappings and categories.
 4. Press **Save** (Ctrl+S). The mapping appears in the list and stays selected, so further saves update it. A mapping set to Variable shows as `var: <name>` in the list.
 
-Some types don't use every common field: Voltage Out and Multi-Input have no Channel, motors have no Channel or DataRef, Links have no hub of their own (their input and output carry the wiring), and Buttons have no Hub, Port or Channel (they are on-screen buttons).
+Some types don't use every common field: Voltage Out and Multi-Input have no Channel, motors have no Channel or DataRef, Links have no hub of their own (their input and output carry the wiring), and Buttons have no Phidget, Port or Channel (they are on-screen buttons).
 
 ### Edit a mapping
 
@@ -180,7 +205,7 @@ Most types have a **Test (not saved)** section at the bottom of the form. It use
 
 Turns a digital output (LED, lamp, relay) on and off from a ProSim indicator DataRef.
 
-**Common fields:** Hub, Port, Channel, ProSim DataRef (an indicator, for example `I_MIP_GEAR_NOSE_DOWN`).
+**Common fields:** Phidget, Port, Channel, ProSim DataRef (an indicator, for example `I_MIP_GEAR_NOSE_DOWN`).
 
 **Behaviour**
 
@@ -238,7 +263,7 @@ Same as Gates, but driven by a ProSim **audio** DataRef (for example `Gear_warni
 
 Sends a value to a ProSim switch DataRef when a digital input (switch, push button) changes.
 
-**Common fields:** Hub, Port, Channel, ProSim DataRef (a switch, for example `S_FIRE_FAULT_TEST`).
+**Common fields:** Phidget, Port, Channel, ProSim DataRef (a switch, for example `S_FIRE_FAULT_TEST`).
 
 **Values**
 
@@ -267,7 +292,7 @@ Set **Connect to** to **Variable** to use the switch with a [Link](#links) (or t
 
 Combines several digital inputs into **one** ProSim switch. This is common with OEM rotary and multi-position switches, where each position closes a different combination of contacts.
 
-**Common fields:** Hub, Port, ProSim DataRef. There is no single Channel; you choose the channels below.
+**Common fields:** Phidget, Port, ProSim DataRef. There is no single Channel; you choose the channels below.
 
 **1 · Channels:** tick every channel the switch is wired to on that hub port (at least 2, at most 8).
 
@@ -302,7 +327,7 @@ Every call shows in the **Console log** as an `[API]` line with the result (for 
 
 Sends the count of a rotary encoder to a ProSim encoder DataRef.
 
-**Common fields:** Hub, Port, Channel, ProSim DataRef.
+**Common fields:** Phidget, Port, Channel, ProSim DataRef.
 
 | Field | Default | Description |
 |---|---|---|
@@ -320,7 +345,7 @@ Sends the count of a rotary encoder to a ProSim encoder DataRef.
 
 Drives an OEM gauge or indicator from a ProSim value using a Phidgets voltage output module.
 
-**Common fields:** Hub, Port, ProSim DataRef (for example `G_MIP_BRAKE_PRESSURE`). There is no Channel.
+**Common fields:** Phidget, Port, ProSim DataRef (for example `G_MIP_BRAKE_PRESSURE`). There is no Channel.
 
 | Field | Description |
 |---|---|
@@ -339,7 +364,7 @@ Set **Connect to** to **Variable** to drive the gauge from a [Link](#links) inst
 
 Reads a potentiometer or other analogue sensor and sends a value to a ProSim analogue DataRef (for example `A_ASP2_VHF_1_VOLUME`).
 
-**Common fields:** Hub, Port, Channel, ProSim DataRef.
+**Common fields:** Phidget, Port, Channel, ProSim DataRef.
 
 | Field | Default | Description |
 |---|---|---|
@@ -366,7 +391,7 @@ Set **Connect to** to **Variable** to use the pot with a [Link](#links) (a dimme
 
 Drives a brushed DC motor to follow a ProSim position (for example the rudder or aileron trim indicator), optionally with a potentiometer for position feedback.
 
-**Common fields:** Hub and Port only.
+**Common fields:** Phidget and Port only.
 
 **ProSim**
 
@@ -411,7 +436,7 @@ During either test, the motor already running on that port (and its sensor) hand
 
 Drives a brushless DC motor to follow a ProSim position, for example motorised throttles or the speed brake lever.
 
-**Common fields:** Hub and Port only.
+**Common fields:** Phidget and Port only.
 
 **ProSim** (DataRefs written in full)
 
@@ -433,6 +458,62 @@ Drives a brushless DC motor to follow a ProSim position, for example motorised t
 **Speed & Motion** and **PID & Accuracy:** optional fine-tuning, one slider per setting. See the [Motor tuning guide](#motor-tuning-guide).
 
 **Test** (needs ProSim connected): press **Test** and move the **Target** slider (0–254). It stands in for the target DataRef: the motor follows it, using the current position from ProSim. The motor holds still until you move the slider and ProSim has sent a position. Offset, acceleration, direction and tuning apply while it runs. The motor running on that port hands its channel to the test meanwhile.
+
+---
+
+## Servos
+
+Moves an RC servo to follow a ProSim gauge, using a Phidgets servo controller (for example the 16x RC Servo Phidget or the PhidgetAdvancedServo). The servo controls its own position, so it needs no potentiometer and no tuning.
+
+**Common fields:** Phidget, Port and Channel (the servo's connector on the controller).
+
+**ProSim**
+
+| Field | Description |
+|---|---|
+| Target position | The gauge the servo follows, without the `system.gauge.` prefix, for example `G_PED_ELEV_TRIM`. The full name also works. |
+
+**Servo**
+
+| Field | Default | Description |
+|---|---|---|
+| Min / Max position | 0 / 180 | The positions at the two ends of the travel. The units are yours: degrees, or the scale of the gauge. |
+| Min / Max pulse (µs) | 1000 / 2000 | The pulse widths at the two ends of the travel, from the servo's data sheet. The defaults suit most servos. For more travel, widen them in small steps and stop before the servo hits its end stop. |
+| Servo voltage | Not set | Supply voltage of the servos (5, 6 or 7.4 V), on controllers that can set it. It is **shared by every servo on the controller**: use the same value on all of them, and no more than the servos are rated for. |
+| Reverse direction | off | Turn the other way within the same range. |
+
+**Gauge scale**
+
+The graph shows which servo position goes with which gauge value: the ProSim gauge value across, the servo position up. The servo moves in a straight line between the points and stops at the first and last one. Without points, the gauge value itself is the position.
+
+- **Add** a point: click the line, or press **+ Add**.
+- **Move** a point: drag it, or select it and type its values in **Gauge** and **Servo**.
+- **Remove** a point: right-click it, or select it and press **Remove**. **Clear** removes all of them.
+
+ProSim only tells the application the value of a gauge, not its range or its marks. So the easiest way to make the scale is with the real needle, with ProSim connected:
+
+1. Pick the **Target position** and press **Test**.
+2. In the simulator, move the gauge to a mark. **ProSim gauge now** and the orange line show the value ProSim sends, and the lowest and highest value seen so far.
+3. Drag **Servo position** until the needle is on the same mark, then press **Set point**.
+4. Repeat for each mark, then **Save**.
+
+For the elevator trim gauge (`G_PED_ELEV_TRIM`), a new scale starts with points at 0, 5, 10, 15 and 17: only their servo positions are left to set. While the test runs, selecting or dragging a point moves the servo there.
+
+**Test** also works without ProSim, to try the range and the motion. The servo and motion settings apply while it runs. The servo already running on that channel hands it to the test and takes it back when the test ends.
+
+**Motion**
+
+| Field | Default | Description |
+|---|---|---|
+| Limit speed and acceleration | on | Smooth motion using the two settings below. Off: every move is as fast as the servo can. |
+| Max speed | 200 | Position units per second. |
+| Acceleration | 1000 | Position units per second, per second. |
+| Torque | 1 | Share of the available torque, on controllers that can set it. Left at 1 it is not sent. |
+| Release after (ms) | 0 | Stop driving the servo this long after it arrived, so it does not buzz or heat up. It no longer holds its position then, and is driven again at the next change. 0 = always hold. |
+
+Values beyond what the controller accepts are kept within its limits, which the form shows while the test runs.
+
+The servo stays released when the application starts, until ProSim sends the first value. Its first move is at full speed, because the controller cannot know where the servo is.
 
 ---
 
@@ -482,14 +563,22 @@ If one of the outputs can't be found or opened (its name changed, or its module 
 
 ## Buttons
 
-Software buttons on the sidebar (under **ProSim Shortcuts**). Hold one down to press it; let go to release it.
+Software buttons on the sidebar (under **ProSim Shortcuts**).
+
+**Type** chooses how a button works:
+
+- **Momentary** (default): on while you hold it down, off when you let go.
+- **Toggle**: click once to turn it on. It stays on, and lit, until you click it again.
+- **Send Once**: each click sends one **Value**. There is no on or off, and nothing is sent when you let go. Not available for a Link switch.
 
 **Connect to** chooses what the button does:
 
-- **ProSim DataRef**: sends **On value** (default 1) to a ProSim DataRef while held, and **Off value** (default 0) when released. A short name such as `S_FLIGHT_DEK_DOOR` is a switch (`system.switches.` is added for you); a full name starting with `system.` is used as it is, so a button can write any kind of DataRef. These buttons are greyed out while ProSim is not connected.
-- **Link switch**: pick a switch Input that a [Link](#links) reads. While the button is held, the Link works as if that switch were on (and the switch's variable takes its Active value); when released, the switch's real position counts again. This works without ProSim.
+- **ProSim DataRef**: sends **On value** (default 1) to a ProSim DataRef when the button turns on, and **Off value** (default 0) when it turns off. A short name such as `S_FLIGHT_DEK_DOOR` is a switch (`system.switches.` is added for you); a full name starting with `system.` is used as it is, so a button can write any kind of DataRef. These buttons are greyed out while ProSim is not connected.
+- **Link switch**: pick a switch Input that a [Link](#links) reads. While the button is on, the Link works as if that switch were on (and the switch's variable takes its Active value); when it is off, the switch's real position counts again. This works without ProSim.
 
 **Button name** is shown in the list and on the sidebar button.
+
+A Toggle shows what you last clicked, not the switch's position in ProSim. When ProSim disconnects, its Toggle buttons go back to off without sending anything. A Toggle that you delete, or whose settings (other than its name) you change, while it is on is turned off first. Closing the application leaves it as it is in ProSim.
 
 ---
 
@@ -505,9 +594,12 @@ Uses a DC motor to spin the stabiliser trim wheel, with different speeds dependi
 
 | Field | Description |
 |---|---|
-| Hub / Hub port | Where the trim motor's controller is connected. |
+| Phidget / Hub port | Where the trim motor's controller is connected. |
 | Reverse motor direction | Flip the direction of rotation. |
 | Accelerate as the wheel spins | Speed up the longer the wheel keeps turning. |
+| Acceleration | Shown when *Accelerate* is on. How quickly the wheel gets to full speed: from about 15 seconds (0) to 1 second (100). The default, 50, takes about 4 seconds. |
+| Reverse on stop | Drive the motor the other way for a moment when the trim stops, so the wheel does not coast on. On by default. |
+| Reverse time (ms) | Shown when *Reverse on stop* is on. How long the motor is driven the other way, 0 to 500 (default 250). Longer stops a heavy wheel better; too long turns it back. |
 
 **Speeds (0–1)**, where 1 = 100 %. Up and down speeds differ because of the air loads on the trim tab.
 
@@ -519,7 +611,7 @@ Uses a DC motor to spin the stabiliser trim wheel, with different speeds dependi
 
 **Range (−1 to 1):** **Minimum** and **Maximum** limit the motor command. Minimum must be lower than Maximum.
 
-**Encoder (optional):** tick **Use an encoder for the manual trim wheel position** and set the encoder's **Hub**, **Hub port**, **Channel** and **Scale factor**.
+**Encoder (optional):** tick **Use an encoder for the manual trim wheel position** and set the encoder's **Phidget**, **Hub port**, **Channel** and **Scale factor**.
 
 ### Parking Brake
 
@@ -556,23 +648,39 @@ Defaults for dimmable and blinking outputs. Changes are saved automatically.
 | Slow blink (ms) | 600 | Interval of outputs that ProSim sets to blink slowly. |
 | Default dim | 0.7 | Brightness used by dimmed outputs that don't set their own *Dim* value. |
 
+**Reset window position** puts the window back to its default size, centered on the main monitor. See [Window size and position](#window-size-and-position).
+
+**Check for updates** looks for a newer version. See [Updating](#updating).
+
 ---
 
 ## When changes take effect
 
 | Change | Takes effect |
 |---|---|
-| Inputs, Multi-Input, Encoders, Voltage In, Links, Buttons | Immediately after **Save** (a Link also picks up changes to the Outputs and Voltage Outs it uses right away) |
+| Inputs, Multi-Input, Encoders, Voltage In, Servos, Links, Buttons | Immediately after **Save** (a Link also picks up changes to the Outputs and Voltage Outs it uses right away) |
 | Outputs, Gates, Audio, Voltage Out, DC Motors, BL DC Motors, Special Drives, hubs | After restarting the application |
 
 The editor and the console log tell you when a restart is needed ("Saved (restart to apply)").
 
 ---
 
+## Updating
+
+On [Settings](#settings), press **Check for updates**. If there is a newer version on GitHub, the application shows what is new and asks if you want to install it. If you press **Yes**, it downloads the new version, closes, replaces its own files and starts again. All devices stop meanwhile, so don't do it during a flight, and save your changes first.
+
+Your `config.yaml`, other config files, backups, logs and window position are kept. Only `config_sample.yaml`, which is an example, is replaced. If a file can't be replaced, the version you had is put back. What was done is in `Logs\update.log`.
+
+The PC needs internet access, and the application must be in a folder where it may change files (not under *Program Files*).
+
+Versions before 2.1.0 don't have this button: update those by hand, as described below.
+
+---
+
 ## Upgrading from an older version
 
 - Copy your existing `config.yaml` into the new installation folder before you start the application.
-- Older versions listed hubs by name only. On first start the application upgrades the file automatically, searches the network to fill in each hub's serial number, and keeps a backup of the original file as `config.yaml.v1.bak`. Afterwards, open **Manage Hubs** to check that all your hubs are listed with a serial number.
+- Older versions listed hubs by name only. On first start the application upgrades the file automatically, searches the network to fill in each hub's serial number, and keeps a backup of the original file as `config.yaml.v1.bak`. Afterwards, open the **Phidgets** page to check that all your hubs are listed with a serial number.
 - All your existing mappings appear on the I/O Mappings page and can be edited there. Settings that the editor doesn't show (for example the advanced SIN/COS settings of a Voltage Out) are kept when you save.
 - Links made with an older version carried their own hub, port and channel. Those links no longer run and show **(not found)** in the list. Set the input and the output to **Connect to: Variable** with a name, then pick them in the link.
 - Links can now drive several outputs. A link saved by the previous version keeps its input, but its output is dropped: open the link under **Links**, pick the output again (and press **+ Add output** for any more), then **Save**.

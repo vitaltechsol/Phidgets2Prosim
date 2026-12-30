@@ -1,4 +1,6 @@
 using System;
+using System.Collections.Generic;
+using System.Linq;
 using System.Reflection;
 using Phidget22.Events;
 using Xunit;
@@ -294,6 +296,111 @@ namespace Phidgets2Prosim.Tests
             Assert.True(log.Any("inputValue: True"));
             Assert.True(log.Any("offInputValue False"));
             Assert.Empty(log.Errors);
+        }
+
+        // ── Types ─────────────────────────────────────────────────────────────
+
+        private static (ButtonPress press, List<string> sent) Press(ButtonType type, bool isOn = false)
+        {
+            var sent = new List<string>();
+            return (new ButtonPress(type, () => sent.Add("on"), () => sent.Add("off"), isOn), sent);
+        }
+
+        private static void Click(ButtonPress p) { p.Press(); p.Release(); }
+
+        [Fact]
+        public void A_momentary_button_is_on_only_while_held()
+        {
+            var (p, sent) = Press(ButtonType.Momentary);
+            p.Press();
+            p.Press();                       // the same press
+            Assert.True(p.IsOn);
+            Assert.Equal(new[] { "on" }, sent);
+            p.Release();
+            p.Release();                     // mouse up, then the capture is lost: one release
+            Assert.False(p.IsOn);
+            Assert.Equal(new[] { "on", "off" }, sent);
+        }
+
+        [Fact]
+        public void A_toggle_stays_on_until_the_next_click()
+        {
+            var (p, sent) = Press(ButtonType.Toggle);
+            int changes = 0;
+            p.Changed += () => changes++;
+            Click(p);
+            Assert.True(p.IsOn);
+            Assert.Equal(new[] { "on" }, sent);
+            Click(p);
+            Assert.False(p.IsOn);
+            Assert.Equal(new[] { "on", "off" }, sent);
+            Click(p);
+            Assert.Equal(new[] { "on", "off", "on" }, sent);
+            Assert.Equal(3, changes);
+        }
+
+        [Fact]
+        public void A_send_once_button_sends_its_value_on_every_click_and_nothing_on_release()
+        {
+            var (p, sent) = Press(ButtonType.SendOnce);
+            p.Press();
+            Assert.Equal(new[] { "on" }, sent);
+            p.Release();
+            Assert.Equal(new[] { "on" }, sent);
+            Click(p);
+            Assert.Equal(new[] { "on", "on" }, sent);
+            Assert.False(p.IsOn);
+            p.TurnOff();
+            Assert.Equal(2, sent.Count);
+        }
+
+        [Fact]
+        public void A_toggle_made_again_while_on_goes_off_with_the_next_click()
+        {
+            var (p, sent) = Press(ButtonType.Toggle, isOn: true);
+            Assert.Empty(sent);
+            Click(p);
+            Assert.Equal(new[] { "off" }, sent);
+        }
+
+        [Fact]
+        public void A_forgotten_toggle_is_off_without_sending()
+        {
+            var (p, sent) = Press(ButtonType.Toggle);
+            Click(p);
+            p.Forget();
+            Assert.False(p.IsOn);
+            Click(p);
+            Assert.Equal(new[] { "on", "on" }, sent);
+        }
+
+        [Fact]
+        public void The_type_is_read_and_written_and_momentary_is_left_out()
+        {
+            var cfg = Yaml.Parse(@"
+PhidgetsButtonInstances:
+  - Name: Old
+    ProsimDataRef: S_A
+  - Name: Stays
+    ProsimDataRef: S_B
+    Type: Toggle
+  - Name: Once
+    ProsimDataRef: S_C
+    Type: SendOnce
+    InputValue: 5
+");
+            Assert.Equal(new[] { ButtonType.Momentary, ButtonType.Toggle, ButtonType.SendOnce }, cfg.PhidgetsButtonInstances.Select(b => b.Type).ToArray());
+            Assert.DoesNotContain("Type", ConfigYaml.TextOf(cfg.PhidgetsButtonInstances[0]));
+            Assert.Contains("Type: Toggle", ConfigYaml.TextOf(cfg.PhidgetsButtonInstances[1]));
+            Assert.Contains("Type: SendOnce", ConfigYaml.TextOf(cfg.PhidgetsButtonInstances[2]));
+        }
+
+        [Fact]
+        public void A_link_switch_can_be_a_toggle_but_not_send_once()
+        {
+            Assert.Equal(ButtonType.Toggle, PhidgetsButton.TypeOf(new PhidgetsButtonInst { UserVariable = "Door", Type = ButtonType.Toggle }));
+            Assert.Equal(ButtonType.Momentary, PhidgetsButton.TypeOf(new PhidgetsButtonInst { UserVariable = "Door", Type = ButtonType.SendOnce }));
+            Assert.Equal(ButtonType.SendOnce, PhidgetsButton.TypeOf(new PhidgetsButtonInst { ProsimDataRef = "S_A", Type = ButtonType.SendOnce }));
         }
     }
 }

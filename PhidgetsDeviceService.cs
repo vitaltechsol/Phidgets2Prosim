@@ -23,6 +23,7 @@ namespace Phidgets2Prosim
         public PhidgetsVoltageOutput[] VoltageOutputs{ get; } = new PhidgetsVoltageOutput[100];
         public PhidgetsBLDCMotor[]     BLDCMotors    { get; } = new PhidgetsBLDCMotor[10];
         public PhidgetsDCMotor[]       DCMotors      { get; } = new PhidgetsDCMotor[10];
+        public PhidgetsServo[]         Servos        { get; } = new PhidgetsServo[100];
         public PhidgetsEncoder[]       Encoders      { get; } = new PhidgetsEncoder[20];
         public List<PhidgetsButton>    Buttons       { get; } = new List<PhidgetsButton>();
         public List<PhidgetsLink>      Links         { get; } = new List<PhidgetsLink>();
@@ -143,6 +144,7 @@ namespace Phidgets2Prosim
                 LoadVoltageOutputs(config);
                 LoadBLDCMotors(config);
                 LoadDCMotors(config);
+                LoadServos(config);
                 LoadEncoders(config);
                 LoadButtons(config);
                 LoadLinks(PlanLinks(config));
@@ -262,6 +264,7 @@ namespace Phidgets2Prosim
                         case PhidgetsInput i:        i.Close();      break;
                         case PhidgetsVoltageInput v: v.Close();      break;
                         case PhidgetsEncoder e:      e.Close();      break;
+                        case PhidgetsServo s:        s.Close();      break;
                     }
                 }
                 return lent;
@@ -275,7 +278,7 @@ namespace Phidgets2Prosim
             {
                 if (_shutDown) return;
                 var running = new HashSet<PhidgetDevice>(Outputs.Concat<PhidgetDevice>(Gates).Concat(AudioOutputs)
-                    .Concat(Inputs).Concat(VoltageInputs).Concat(RunningEncoders()).Concat(Links));
+                    .Concat(Inputs).Concat(VoltageInputs).Concat(RunningEncoders()).Concat(Servos).Concat(Links));
                 foreach (var d in lent.Where(running.Contains))
                 {
                     switch (d)
@@ -285,6 +288,7 @@ namespace Phidgets2Prosim
                         case PhidgetsInput i:        i.Open();       break;
                         case PhidgetsVoltageInput v: v.Reconnect();  break;
                         case PhidgetsEncoder e:      _ = e.Open();   break;
+                        case PhidgetsServo s:        s.Reconnect();  break;
                     }
                 }
             }
@@ -319,6 +323,10 @@ namespace Phidgets2Prosim
                         return true;
                     case DeviceCategories.Encoders:   // open since startup, with or without ProSim
                         Reload("Encoders", Encoders, cfg.PhidgetsEncoderInstances, d => d.Close(), kept => LoadEncoders(cfg, kept));
+                        return true;
+                    case DeviceCategories.Servos:
+                        Reload("Servos", Servos, cfg.PhidgetsServoInstances, d => d.Close(), kept => LoadServos(cfg, kept));
+                        if (_motorsStarted) StartMotors();   // else they open with the other motors, once those start
                         return true;
                     case "Outputs":
                     case "Voltage Out":
@@ -765,11 +773,38 @@ namespace Phidgets2Prosim
             }
         }
 
-        // Motors (and the trim wheel) are created at startup but opened last, by StartMotors. A motor controller that does not
+        private void LoadServos(Config config, KeptDevices kept = null)
+        {
+            BeginStatus(DeviceCategories.Servos);
+            if (config?.PhidgetsServoInstances == null) return;
+            int idx = 0;
+            foreach (var inst in config.PhidgetsServoInstances)
+            {
+                try
+                {
+                    Servos[idx] = KeptOr(kept, ConfigYaml.TextOf(inst), () =>
+                    {
+                        var d = new PhidgetsServo(inst, _connection);
+                        d.ErrorLog += RaiseError;
+                        d.InfoLog  += RaiseInfo;
+                        d.MarkQueued();
+                        QueueMotor(d.OpenAsync);
+                        return d;
+                    });
+                }
+                catch (Exception ex) { RaiseError($"Error loading servo config (index {idx}): {ex.Message}"); }
+                Track(DeviceCategories.Servos, StatusEntry.NameOf(ProsimRefCatalog.WithoutPrefix(inst.RefTargetPos, ProsimRefCatalog.Gauges), "Servo"), inst.Serial, inst.HubPort, inst.Channel, At(Servos, idx)).Key = StatusEntry.KeyOf(inst);
+                idx++;
+            }
+        }
+
+        // Motors (servos and the trim wheel too) are created at startup but opened last, by StartMotors. A motor controller that does not
         // answer makes the Phidget22 library wait ~10 s per attempt, and while it waits the opens of every other channel, on
         // every hub, are held up too. Opening the motors after everything else keeps a dead motor from stalling the cockpit.
         private readonly List<Func<System.Threading.Tasks.Task>> _queuedMotorOpens = new List<Func<System.Threading.Tasks.Task>>();
         private readonly List<System.Threading.Tasks.Task> _motorOpens = new List<System.Threading.Tasks.Task>();
+
+        private volatile bool _motorsStarted;   // StartMotors was called: what is queued later need not wait
 
         private void QueueMotor(Func<System.Threading.Tasks.Task> open)
         {
@@ -783,6 +818,7 @@ namespace Phidgets2Prosim
         public int StartMotors()
         {
             if (_shutDown) return 0;
+            _motorsStarted = true;
             Func<System.Threading.Tasks.Task>[] queued;
             lock (_motorOpens)
             {
@@ -858,6 +894,7 @@ namespace Phidgets2Prosim
         {
             foreach (var d in BLDCMotors) yield return d;
             foreach (var d in DCMotors)   yield return d;
+            foreach (var d in Servos)     yield return d;
             yield return TrimWheel;   // its motor and encoder
         }
 
@@ -960,7 +997,12 @@ namespace Phidgets2Prosim
                     inst.APOnClean,
                     inst.Accelerate,
                     inst.Range != null ? inst.Range.ToArray() : new double[] { -1.0, 1.0 },
-                    inst.Encoder);
+                    inst.Encoder)
+                {
+                    AccelerateLevel = inst.AccelerateLevel,
+                    ReverseOnStop = inst.ReverseOnStop,
+                    ReverseOnStopMs = inst.ReverseOnStopMs,
+                };
                 TrimWheel.ErrorLog += RaiseError;
                 TrimWheel.InfoLog  += RaiseInfo;
                 TrimWheel.MarkQueued();

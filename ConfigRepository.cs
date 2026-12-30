@@ -186,11 +186,11 @@ namespace Phidgets2Prosim
                 }
                 if (!written) result.Append(newBlock);
                 File.WriteAllText(ConfigFile, result.ToString().TrimEnd() + Environment.NewLine);
-                RaiseInfo("Hubs config saved.");
+                RaiseInfo("Phidgets list saved.");
             }
             catch (Exception ex)
             {
-                RaiseError("Error saving hubs: " + ex.Message);
+                RaiseError("Error saving the Phidgets list: " + ex.Message);
             }
         }
 
@@ -315,6 +315,8 @@ namespace Phidgets2Prosim
                 sb.AppendLine("   - Name: "    + YamlScalar(h.Name));
                 sb.AppendLine("     Serial: "  + h.Serial);
                 sb.AppendLine("     Enabled: " + h.Enabled.ToString().ToLower());
+                if (h.Usb)      sb.AppendLine("     Usb: true");
+                if (h.HasPorts) sb.AppendLine("     HasPorts: true");
             }
             return sb.ToString();
         }

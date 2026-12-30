@@ -50,7 +50,7 @@ namespace Phidgets2Prosim
             // 16 channels as two rows of eight check boxes: no scrolling, everything always visible
             this.clbMultiChannels = new ChannelPicker();
 
-            this.dgvMultiMappings = new DataGridView
+            this.dgvMultiMappings = new BufferedGrid
             {
                 ScrollBars = ScrollBars.None, AllowUserToResizeColumns = false, AllowUserToResizeRows = false,
                 AllowUserToAddRows = false, AllowUserToDeleteRows = false, RowHeadersVisible = false,
@@ -376,7 +376,7 @@ namespace Phidgets2Prosim
             var hub = SelectedHub();
             if (hub == null)
             {
-                MessageBox.Show("Select a hub first.", "Test", MessageBoxButtons.OK, MessageBoxIcon.Information);
+                MessageBox.Show("Select a Phidget first.", "Test", MessageBoxButtons.OK, MessageBoxIcon.Information);
                 return;
             }
 

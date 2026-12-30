@@ -87,7 +87,7 @@ namespace Phidgets2Prosim
             var hub = SelectedHub();
             if (hub == null || !int.TryParse(cboDeviceChannel.Text, out int channel))
             {
-                MessageBox.Show(hub == null ? "Select a hub first." : "Select a channel first.", "Test", MessageBoxButtons.OK, MessageBoxIcon.Information);
+                MessageBox.Show(hub == null ? "Select a Phidget first." : "Select a channel first.", "Test", MessageBoxButtons.OK, MessageBoxIcon.Information);
                 return;
             }
 

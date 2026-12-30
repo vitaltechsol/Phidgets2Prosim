@@ -33,6 +33,7 @@
         private object _currentEditingDeviceTag = null;
         private readonly UiLog _log = new UiLog();   // created first: services log into it before the controls exist
         private TaskbarBadge _badge;
+        private readonly WindowPlacement _placement;
         private readonly ErrorBadgeState _badgeState = new ErrorBadgeState();
         private readonly HubPresenceMonitor _hubMonitor = new HubPresenceMonitor();
         private readonly Timer _statusTimer = new Timer { Interval = 1000 };
@@ -73,6 +74,9 @@
                 if (_activeDeviceCategory == "Voltage In" && ProsimRefCatalog.TryParseMax(r.Description, out double max))
                     txtVoltageMax.Value = Math.Max(txtVoltageMax.Minimum, Math.Min(txtVoltageMax.Maximum, (decimal)max));
             };
+            _placement = new WindowPlacement(this, DisplayErrorLog);   // opens where it was last time
+            btnResetWindow.Click += (s, e) => _placement.Reset();
+            InitUpdates();
             this.Shown     += new EventHandler(Form1_Shown);
             this.FormClosed += new FormClosedEventHandler(Form1_Closed);
 
@@ -107,16 +111,25 @@
             btnSaveProsimIP.Click    += BtnSaveProsimIP_Click;
             btnConnectProsim.Click   += BtnConnectProsim_Click;
 
-            // Wire Hubs page
+            // A Phidget known to be on USB has no hub port: its mappings always use "USB"
+            LinkPortToHub(cboDeviceHub, nudDeviceHubPort);
+            LinkPortToHub(cboDeviceHub, nudDcViHubPort);   // the DC motor's sensor is on the same Phidget as the motor
+            LinkPortToHub(cboTrimHub, nudTrimHubPort);
+            LinkPortToHub(cboTrimEncHub, nudTrimEncHubPort);
+
+            // Wire Phidgets page
             btnDeleteHub.Click        += BtnDeleteHub_Click;
             btnScan.Click             += BtnScan_Click;
             btnAddFromDiscovered.Click += BtnAddFromDiscovered_Click;
+            btnAddManually.Click      += (s, e) => ShowManualPhidgetForm(true);
             lvDiscoveredHubs.SelectedIndexChanged += (s, e) => UpdateHubButtons();
             lvDiscoveredHubs.DoubleClick += (s, e) => BtnAddFromDiscovered_Click(s, e);
             dgvConfiguredHubs.SelectionChanged += (s, e) => UpdateHubButtons();
             dgvConfiguredHubs.KeyDown += DgvConfiguredHubs_KeyDown;
             dgvConfiguredHubs.CurrentCellDirtyStateChanged += DgvConfiguredHubs_CurrentCellDirtyStateChanged;
             dgvConfiguredHubs.CellValueChanged += DgvConfiguredHubs_CellValueChanged;
+            // Enabled connects to a hub's network server; a USB Phidget has none, so there is nothing to untick
+            dgvConfiguredHubs.CellBeginEdit += (s, e) => e.Cancel = dgvConfiguredHubs.Rows[e.RowIndex].DataBoundItem is PhidgetsHubInst h && h.Usb;
 
             // Wire Devices page category filter
             foreach (Control c in flowCategories.Controls)
@@ -174,7 +187,7 @@
             if (page == pnlPageHubs)
             {
                 LoadHubsGrid();
-                // Hubs are only added from the network, so look for them as soon as the page is first opened
+                // Phidgets are mostly added from the search, so look for them as soon as the page is first opened
                 if (!_hubsScanned) BtnScan_Click(null, EventArgs.Empty);
             }
             if (page == pnlPageDevices) LoadDeviceListForCategory(_activeDeviceCategory);
@@ -522,6 +535,7 @@
             total += cfg.PhidgetsVoltageOutputInstances?.Count ?? 0;
             total += cfg.PhidgetsBLDCMotorInstances?.Count ?? 0;
             total += cfg.PhidgetsDCMotorInstances?.Count ?? 0;
+            total += cfg.PhidgetsServoInstances?.Count ?? 0;
             total += cfg.PhidgetsEncoderInstances?.Count ?? 0;
             total += cfg.PhidgetsButtonInstances?.Count ?? 0;
             total += cfg.PhidgetsLinkInstances?.Count ?? 0;
@@ -559,7 +573,7 @@
             Debug.WriteLine("closed");
         }
 
-        // ── Hub page ──────────────────────────────────────────────────────────────
+        // ── Phidgets page (hubs and USB Phidgets) ──────────────────────────────────────────────────────────────
         private void LoadHubsGrid()
         {
             try
@@ -575,9 +589,9 @@
 
                 if (dgvConfiguredHubs.Columns.Count == 0)
                 {
-                    dgvConfiguredHubs.Columns.Add(new DataGridViewTextBoxColumn { Name = "colName", HeaderText = "Network host", DataPropertyName = "Name", FillWeight = 50, ReadOnly = true });
-                    dgvConfiguredHubs.Columns.Add(new DataGridViewTextBoxColumn { Name = "colSerial", HeaderText = "Serial", DataPropertyName = "Serial", FillWeight = 30, ReadOnly = true });
-                    dgvConfiguredHubs.Columns.Add(new DataGridViewCheckBoxColumn { Name = "colEnabled", HeaderText = "Enabled", DataPropertyName = "Enabled", FillWeight = 20, ReadOnly = false });
+                    dgvConfiguredHubs.Columns.Add(new DataGridViewTextBoxColumn { Name = "colName", HeaderText = "Name", DataPropertyName = "Name", FillWeight = 50, ReadOnly = true });
+                    dgvConfiguredHubs.Columns.Add(new DataGridViewTextBoxColumn { Name = "colSerial", HeaderText = "Serial", DataPropertyName = "Serial", AutoSizeMode = DataGridViewAutoSizeColumnMode.None, Width = 72, ReadOnly = true });
+                    dgvConfiguredHubs.Columns.Add(new DataGridViewCheckBoxColumn { Name = "colEnabled", HeaderText = "Enabled", DataPropertyName = "Enabled", AutoSizeMode = DataGridViewAutoSizeColumnMode.None, Width = 72, ReadOnly = false });
                 }
 
                 dgvConfiguredHubs.DataSource = new BindingList<PhidgetsHubInst>(hubs);
@@ -589,7 +603,7 @@
                 UpdateDiscoveredHubsDisplay();
                 UpdateHubButtons();
             }
-            catch (Exception ex) { DisplayErrorLog("Error loading hubs: " + ex.Message); }
+            catch (Exception ex) { DisplayErrorLog("Error loading the Phidgets list: " + ex.Message); }
             finally { _isLoadingHubsGrid = false; }
         }
 
@@ -623,10 +637,10 @@
         private void BtnDeleteHub_Click(object sender, EventArgs e)
         {
             if (dgvConfiguredHubs.SelectedRows.Count == 0) return;
-            var name = dgvConfiguredHubs.SelectedRows[0].Cells["colName"].Value?.ToString() ?? "";
-            if (MessageBox.Show($"Remove hub '{name}'?\n\nMappings that use it keep their serial number; you can add the hub again later.",
-                    "Remove hub", MessageBoxButtons.YesNo, MessageBoxIcon.Question) != DialogResult.Yes) return;
-            _hubs.Delete(name);
+            if (!(dgvConfiguredHubs.SelectedRows[0].DataBoundItem is PhidgetsHubInst hub)) return;
+            if (MessageBox.Show($"Remove '{HubText(hub)}'?\n\nMappings that use it keep their serial number; you can add it again later.",
+                    "Remove Phidget", MessageBoxButtons.YesNo, MessageBoxIcon.Question) != DialogResult.Yes) return;
+            _hubs.Delete(hub.Name, hub.Serial);
             LoadHubsGrid();
         }
 
@@ -646,7 +660,7 @@
             btnScan.Enabled = false;
             btnScan.Text = "Searching…";
             lblScanStatus.ForeColor = Theme.Muted;
-            lblScanStatus.Text = "Searching the network for hubs… this takes a few seconds.";
+            lblScanStatus.Text = "Searching USB and the network… this takes a few seconds.";
             lvDiscoveredHubs.Items.Clear();
             _discoveredHubs = new List<DiscoveredHubInfo>();
             bool failed = false;
@@ -654,16 +668,22 @@
             try
             {
                 _discoveredHubs = await _hubWorkflow.ScanAsync();
+                var listed = _hubs.GetAll();
+                if (_hubWorkflow.MarkUsb(listed, _discoveredHubs))
+                {
+                    _hubs.SaveAll(listed);
+                    LoadHubsGrid();
+                }
             }
             catch (Exception ex)
             {
                 failed = true;
-                DisplayErrorLog("Error scanning for hubs: " + ex.Message);
+                DisplayErrorLog("Error searching for Phidgets: " + ex.Message);
             }
 
             _isScanningHubs = false;
             btnScan.Enabled = true;
-            btnScan.Text = "Find hubs";
+            btnScan.Text = "Find Phidgets";
             UpdateDiscoveredHubsDisplay();
 
             if (failed)
@@ -673,14 +693,14 @@
             }
             else if (_discoveredHubs.Count == 0)
             {
-                lblScanStatus.Text = "No hubs found. Make sure the hub is powered, on this network, then press Find hubs.";
+                lblScanStatus.Text = "Nothing found. Check the USB cable, or the hub's power and network, then search again or add it manually.";
             }
             else
             {
                 var configured = _hubWorkflow.GetConfiguredSerials(_hubs.GetAll());   // (once, not once per hub found)
                 int fresh = _discoveredHubs.Count(h => !configured.Contains(h.Serial));
                 lblScanStatus.Text = fresh == 0
-                    ? "All hubs found are already in your list."
+                    ? "All Phidgets found are already in your list."
                     : $"{_discoveredHubs.Count} found. Select one and press Add selected (or double-click it).";
             }
         }
@@ -693,11 +713,11 @@
             lvDiscoveredHubs.Items.Clear();
             var configuredSerials = _hubWorkflow.GetConfiguredSerials(_hubs.GetAll());
 
-            foreach (var hub in _discoveredHubs.OrderBy(h => h.ServerName, NaturalComparer.Instance).ThenBy(h => h.Serial))
+            foreach (var hub in _discoveredHubs.OrderBy(h => h.Connection, NaturalComparer.Instance).ThenBy(h => h.Serial))
             {
                 var item = new ListViewItem(hub.Serial.ToString());
                 item.SubItems.Add(hub.DeviceName);
-                item.SubItems.Add(hub.ServerName);
+                item.SubItems.Add(hub.Connection);
                 bool added = configuredSerials.Contains(hub.Serial);
                 item.SubItems.Add(added ? "✓ Added" : "New");
                 item.Tag = hub;
@@ -726,11 +746,11 @@
             if (!anyAdded) return;
 
             _hubs.SaveAll(configuredHubs);
-            DisplayInfoLog("Hub(s) added from network scan.");
+            DisplayInfoLog("Phidget(s) added to your list.");
             LoadHubsGrid();
             var nowConfigured = _hubWorkflow.GetConfiguredSerials(configuredHubs);
             if (_discoveredHubs.All(h => nowConfigured.Contains(h.Serial)))
-                lblScanStatus.Text = "All hubs found are already in your list.";
+                lblScanStatus.Text = "All Phidgets found are already in your list.";
         }
 
         // ── Devices / Mapping Studio page ─────────────────────────────────────────
@@ -746,7 +766,7 @@
                 return;
             }
 
-            // Hubs are app-wide and may have changed on the Hubs page: refresh the shared dropdown, keep the selection
+            // Hubs are app-wide and may have changed on the Phidgets page: refresh the shared dropdown, keep the selection
             string selected = cboDeviceHub.Text;
             PopulateHubDropdown(cboDeviceHub, Hubs());
             if (cboDeviceHub.Items.Contains(selected)) cboDeviceHub.Text = selected;
@@ -826,6 +846,9 @@
                     case BldcMotorCategory:
                         Fill(cfg.PhidgetsBLDCMotorInstances, x => x.RefTargetPos, x => BuildDeviceListLabel(x.Serial, x.HubPort, null, x.RefTargetPos));
                         break;
+                    case ServoCategory:
+                        Fill(cfg.PhidgetsServoInstances, x => x.RefTargetPos, x => BuildDeviceListLabel(x.Serial, x.HubPort, x.Channel, ProsimRefCatalog.WithoutPrefix(x.RefTargetPos, ProsimRefCatalog.Gauges)));
+                        break;
                     case LinkCategory:
                         Fill(cfg.PhidgetsLinkInstances, x => x.Name ?? x.Input, x => LinkLabel(cfg, x));
                         break;
@@ -853,6 +876,7 @@
                 case "Encoders":      return "Encoder";
                 case "DC Motors":     return "DC Motor";
                 case "BL DC Motors":  return "BL DC Motor";
+                case ServoCategory:   return "Servo";
                 case "Links":         return "Link";
                 case "Buttons":       return "Button";
                 default:              return category; // Audio, Multi-Input, Voltage Out/In
@@ -920,7 +944,7 @@
                 var cfg = _config.Load();   // a new copy: find the switch in it again
                 var links = LinkNames.LinksReading(cfg, LinkNames.FindInput(cfg, pick.Name))
                     .Select(LinkNames.TitleOf).ToList();
-                lblButtonSwitchInfo.Text = $"While held, {(links.Count == 1 ? "the Link" : "the Links")} {string.Join(", ", links)} " +
+                lblButtonSwitchInfo.Text = $"While {(ButtonTypePicked == ButtonType.Toggle ? "on" : "held")}, {(links.Count == 1 ? "the Link" : "the Links")} {string.Join(", ", links)} " +
                                            $"{(links.Count == 1 ? "works" : "work")} as if this switch were on (active value {sw.InputValue}). Works without ProSim.";
                 lblButtonSwitchInfo.ForeColor = Theme.Muted;
                 return;
@@ -1067,6 +1091,12 @@
                 case PhidgetsBLDCMotorInst bl:
                     LoadBldcMotorEditor(bl, hubs);
                     break;
+                case PhidgetsServoInst sv:
+                    lblCardItemTitle.Text = "Edit Servo";
+                    SetHubAndPortChannel(sv.Serial, sv.HubPort, sv.Channel, hubs);
+                    ShowServo(sv);
+                    ShowAdvancedPanel(pnlAdvancedProperties_Servos);
+                    break;
                 case PhidgetsLinkInst lk:
                     LoadLinkEditor(lk);
                     break;
@@ -1078,6 +1108,7 @@
                     SetSource(bt.ProsimDataRef, bt.UserVariable);
                     ShowAdvancedPanel(pnlAdvancedProperties_Simple);
                     txtButtonName.Text      = bt.Name ?? "";
+                    cboButtonType.SelectedIndex = (int)PhidgetsButton.TypeOf(bt);
                     txtButtonOnValue.Value  = bt.InputValue;
                     txtButtonOffValue.Value = bt.OffInputValue;
                     break;
@@ -1094,6 +1125,7 @@
             yield return pnlAdvancedProperties_Simple;
             yield return pnlAdvancedProperties_DCMotors;
             yield return pnlAdvancedProperties_BLDCMotors;
+            yield return pnlAdvancedProperties_Servos;
             yield return pnlAdvancedProperties_Links;
         }
 
@@ -1145,13 +1177,37 @@
                 gridSimple.SetVisible(sldEncoderRate, cat == "Encoders");
                 gridSimple.SetVisible(chkEncoderReversed, cat == "Encoders");
                 sectionEncoderTest.Visible = btnEncoderTest.Visible = lblEncoderTestStatus.Visible = cat == "Encoders";
-                bool button = cat == "Buttons";
-                gridSimple.SetVisible(txtButtonName, button);
-                gridSimple.SetVisible(txtButtonOnValue, button && !variable);    // a Link switch uses the switch's own values
-                gridSimple.SetVisible(txtButtonOffValue, button && !variable);
-                gridSimple.SetVisible(cboButtonSwitch, button && variable);
-                lblButtonSwitchInfo.Visible = button && variable;
+                ApplyButtonFields();
             }
+        }
+
+        // The Button editor's picked type
+        private ButtonType ButtonTypePicked => (ButtonType)Math.Max(0, cboButtonType.SelectedIndex);
+
+        // The Button editor's rows: what the picked type and Connect to use
+        private void ApplyButtonFields()
+        {
+            if (lblButtonSwitchInfo == null || txtButtonOffValue == null) return;   // still being built
+            bool button = _activeDeviceCategory == "Buttons", variable = VariableSource;
+
+            // A Link switch is on or off, with no value to send once
+            const int sendOnce = (int)ButtonType.SendOnce;
+            if (button && variable)
+            {
+                if (cboButtonType.SelectedIndex == sendOnce) cboButtonType.SelectedIndex = (int)ButtonType.Momentary;
+                if (cboButtonType.Items.Count > sendOnce) cboButtonType.Items.RemoveAt(sendOnce);
+            }
+            else if (cboButtonType.Items.Count == sendOnce) cboButtonType.Items.Add("Send Once");
+
+            bool once = ButtonTypePicked == ButtonType.SendOnce;
+            gridSimple.SetVisible(txtButtonName, button);
+            gridSimple.SetVisible(cboButtonType, button);
+            gridSimple.SetVisible(txtButtonOnValue, button && !variable);    // a Link switch uses the switch's own values
+            gridSimple.SetVisible(txtButtonOffValue, button && !variable && !once);
+            gridSimple.LabelOf(txtButtonOnValue).Text = once ? "Value" : "On value";
+            gridSimple.SetVisible(cboButtonSwitch, button && variable);
+            lblButtonSwitchInfo.Visible = button && variable;
+            if (button && variable) UpdateButtonSwitchInfo();
         }
 
         // ── ProSim DataRef or Variable ──────────────────────────────────────────────
@@ -1181,7 +1237,7 @@
         private void ApplySourceRows()
         {
             bool variable = VariableSource;
-            bool isMotor = _activeDeviceCategory == DcMotorCategory || _activeDeviceCategory == BldcMotorCategory;
+            bool isMotor = _activeDeviceCategory == DcMotorCategory || _activeDeviceCategory == BldcMotorCategory || _activeDeviceCategory == ServoCategory;
             bool button = _activeDeviceCategory == "Buttons";
             string second = button ? "Link switch" : "Variable (name)";
             if (!Equals(cboDeviceSource.Items[1], second)) cboDeviceSource.Items[1] = second;
@@ -1223,6 +1279,7 @@
             chkEncoderReversed.Checked = false;
             ResetOutputFields();
             txtButtonName.Text = "";
+            cboButtonType.SelectedIndex = 0;
             txtButtonOnValue.Value = 1;
             txtButtonOffValue.Value = 0;
             ResetVoltageFields();
@@ -1233,6 +1290,7 @@
             ShowEditorPanel(null);
             ResetDcMotorEditor();
             ResetBldcMotorEditor();
+            ResetServoEditor();
             ResetLinkEditor();
         }
 
@@ -1254,10 +1312,14 @@
             return new List<PhidgetsHubInst>(_hubsCache);
         }
 
+        // While a USB device is picked in the hub dropdown, its port dropdown is "USB" and nothing else
+        private void LinkPortToHub(ComboBox hub, HubPortComboBox port) =>
+            hub.SelectedIndexChanged += (s, e) => port.UsbOnly = hub.SelectedIndex >= 0 && Hubs().Any(h => h.IsUsbDevice && HubText(h) == hub.Text);
+
         /// <summary>The hub picked in the mapping editor's hub dropdown, or null.</summary>
         private PhidgetsHubInst SelectedHub() => Hubs().FirstOrDefault(h => HubText(h) == cboDeviceHub.Text);
 
-        // Hub list is app-wide (configured on the Hubs page); every category shares the same dropdown
+        // Hub list (USB Phidgets included) is app-wide, configured on the Phidgets page; every category shares the same dropdown
         private void PopulateHubDropdown(ComboBox cbo, List<PhidgetsHubInst> hubs)
         {
             cbo.Items.Clear();
@@ -1342,6 +1404,9 @@
                     break;
                 case BldcMotorCategory:
                     NewBldcMotorEditor();
+                    break;
+                case ServoCategory:
+                    ShowAdvancedPanel(pnlAdvancedProperties_Servos);
                     break;
                 case LinkCategory:
                     NewLinkEditor();
@@ -1497,6 +1562,7 @@
             }
             // A running test yields to the saved mapping, which needs its channel (the input tests give back all the inputs)
             var lentEncoders = category == "Encoders" ? StopEncoderTestForReload() : null;
+            if (category == ServoCategory) StopServoTestForReload();
             StopInputTests();
             int apply = _latestApply.AddOrUpdate(category, 1, (k, n) => n + 1);
             QueueDeviceWork("applying " + category, () =>
@@ -1569,6 +1635,14 @@
                         enc.UpdateRate = sldEncoderRate.ValueIfChanged;
                         break;
                     }
+                    case ServoCategory:
+                    {
+                        cfg.PhidgetsServoInstances = cfg.PhidgetsServoInstances ?? new List<PhidgetsServoInst>();
+                        var sv = EditTarget(cfg.PhidgetsServoInstances, idx, out at, out isNew);
+                        if (!TryReadServo(sv)) return;   // (cfg is only a copy until it is written)
+                        sv.Serial = serial; sv.HubPort = hubPort; sv.Channel = channel;
+                        break;
+                    }
                     case "Gates":
                     {
                         cfg.PhidgetsGateInstances = cfg.PhidgetsGateInstances ?? new List<PhidgetsGateInst>();
@@ -1592,8 +1666,9 @@
                         b.Serial = 0; b.HubPort = 0; b.Channel = 0; b.ProsimDataRef = prosimRef;   // no hardware
                         b.Name = txtButtonName.Text.NullIfEmpty();
                         b.UserVariable = VariableName();
+                        b.Type          = ButtonTypePicked;
                         b.InputValue    = (int)txtButtonOnValue.Value;
-                        b.OffInputValue = (int)txtButtonOffValue.Value;
+                        b.OffInputValue = b.Type == ButtonType.SendOnce ? 0 : (int)txtButtonOffValue.Value;   // it has none
                         break;
                     }
                     case "Multi-Input":
@@ -1660,6 +1735,7 @@
                     case "Buttons":     Remove(cfg.PhidgetsButtonInstances); break;
                     case LinkCategory:  Remove(cfg.PhidgetsLinkInstances); break;
                     case BldcMotorCategory: Remove(cfg.PhidgetsBLDCMotorInstances); break;
+                    case ServoCategory: Remove(cfg.PhidgetsServoInstances); break;
                     case "Multi-Input": Remove(cfg.PhidgetsMultiInputInstances); break;
                     case "Voltage Out": Remove(cfg.PhidgetsVoltageOutputInstances); break;
                     case "Voltage In":  Remove(cfg.PhidgetsVoltageInputInstances); break;
@@ -1725,7 +1801,7 @@
                     try
                     {
                         var discovered = _hubWorkflow.ScanAsync().GetAwaiter().GetResult();
-                        foreach (var hub in discovered)
+                        foreach (var hub in discovered.Where(d => !d.Usb))   // (old lists only have network names)
                         {
                             var match = workingHubs.FirstOrDefault(h => h.Serial <= 0 &&
                                 string.Equals(h.Name, hub.ServerName, StringComparison.OrdinalIgnoreCase));

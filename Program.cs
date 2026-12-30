@@ -12,9 +12,22 @@ namespace Phidgets2Prosim
 		/// The main entry point for the application.
 		/// </summary>
 		[STAThread]
-		static void Main()
+		static void Main(string[] args)
 		{
+			if (UpdateInstaller.IsInstall(args))
+			{
+				Application.EnableVisualStyles();
+				Application.SetCompatibleTextRenderingDefault(false);
+				UpdateInstaller.Run(args);
+				return;
+			}
+
 			FileLogger.Init();
+			if (args.Length == 2 && args[0] == UpdateInstaller.UpdatedArg)
+			{
+				FileLogger.LogInfo("Updated to version " + Updater.Current);
+				Updater.CleanUpAfter(args[1]);
+			}
 
 			// Catches exceptions raised on the UI thread's message loop,
 			// including exceptions rethrown from "async void" methods whose
@@ -52,7 +65,7 @@ namespace Phidgets2Prosim
 
 			try
 			{
-				Application.Run(new Form1());
+				RunApp();
 				FileLogger.LogSessionEnd(true);
 			}
 			catch (Exception ex)
@@ -66,5 +79,9 @@ namespace Phidgets2Prosim
 				FileLogger.Shutdown();
 			}
 		}
+
+		// On its own: the update installer runs without the libraries Form1 needs
+		[System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.NoInlining)]
+		private static void RunApp() => Application.Run(new Form1());
 	}
 }

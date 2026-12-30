@@ -14,6 +14,7 @@ namespace Phidgets2Prosim
         public event Action<string> ErrorLog;
 
         private readonly ConfigRepository _repo;
+        private readonly HashSet<string> _registered = new HashSet<string>(StringComparer.OrdinalIgnoreCase);   // network hosts
 
         public HubManager(ConfigRepository repo)
         {
@@ -29,15 +30,16 @@ namespace Phidgets2Prosim
             var hubs = _repo.LoadHubs();
             hubs.Add(hub);
             _repo.SaveHubs(hubs);
-            RaiseInfo("Hub added: " + hub.Name);
+            RaiseInfo("Phidget added: " + hub.Name);
         }
 
-        public void Delete(string name)
+        // By name and serial: two USB Phidgets of the same model have the same name
+        public void Delete(string name, int serial)
         {
             var hubs = _repo.LoadHubs();
-            hubs.RemoveAll(h => h.Name == name);
+            hubs.RemoveAll(h => h.Name == name && h.Serial == serial);
             _repo.SaveHubs(hubs);
-            RaiseInfo("Hub deleted: " + name);
+            RaiseInfo($"Phidget removed: {name} ({serial})");
         }
 
         public void SaveAll(List<PhidgetsHubInst> hubs)
@@ -48,15 +50,16 @@ namespace Phidgets2Prosim
         // ── Runtime registration ─────────────────────────────────────────────────
 
         /// <summary>
-        /// Registers enabled hubs with the Phidget22 network layer.
-        /// Called once at startup after config is loaded.
+        /// Registers enabled hubs with the Phidget22 network layer: at startup after config is loaded, and when one is added
+        /// by hand. A host that is registered already is skipped.
         /// </summary>
         public void RegisterHubs(List<PhidgetsHubInst> hubs)
         {
             if (hubs == null) return;
             foreach (var hub in hubs)
             {
-                if (!hub.Enabled) continue;
+                if (!hub.Enabled || hub.Usb) continue;   // USB: there is no network server to connect to
+                lock (_registered) if (!_registered.Add(hub.Name ?? "")) continue;
                 try
                 {
                     Net.AddServer(hub.Name, hub.Name, 5661, "", 0);
@@ -65,6 +68,7 @@ namespace Phidgets2Prosim
                 }
                 catch (Exception ex)
                 {
+                    lock (_registered) _registered.Remove(hub.Name ?? "");
                     RaiseError("Cannot find Hub " + hub.Name + ": " + ex.Message);
                 }
             }

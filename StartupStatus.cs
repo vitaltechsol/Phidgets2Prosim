@@ -17,19 +17,20 @@ namespace Phidgets2Prosim
         public const string VoltageIn  = "Voltage In";
         public const string DCMotors   = "DC Motors";
         public const string BLDCMotors = "BL DC Motors";
+        public const string Servos     = "Servos";
         public const string TrimWheel  = "Trim Wheel";
         public const string Links      = "Links";
 
         /// <summary>Dashboard order.</summary>
         public static readonly string[] All =
-            { Outputs, Gates, Audio, Inputs, MultiInput, Encoders, VoltageOut, VoltageIn, DCMotors, BLDCMotors, TrimWheel, Links };
+            { Outputs, Gates, Audio, Inputs, MultiInput, Encoders, VoltageOut, VoltageIn, DCMotors, BLDCMotors, Servos, TrimWheel, Links };
 
         /// <summary>Input-side devices are only opened once ProSim is connected.</summary>
         public static bool NeedsProSim(string category) => category == Inputs || category == MultiInput || category == VoltageIn;
 
         /// <summary>Few but important devices: each hub card lists them one by one.</summary>
         public static bool IsDrive(string category) =>
-            category == DCMotors || category == BLDCMotors || category == VoltageOut || category == TrimWheel;
+            category == DCMotors || category == BLDCMotors || category == Servos || category == VoltageOut || category == TrimWheel;
 
         public static string Singular(string category)
         {
@@ -41,6 +42,7 @@ namespace Phidgets2Prosim
                 case Encoders:   return "Encoder";
                 case DCMotors:   return "DC Motor";
                 case BLDCMotors: return "BL DC Motor";
+                case Servos:     return "Servo";
                 case Links:      return "Link";
                 default:         return category;
             }
@@ -123,6 +125,8 @@ namespace Phidgets2Prosim
                     return Join(nameof(PhidgetsBLDCMotorInst), b.Serial, b.HubPort, b.RefTargetPos);
                 case PhidgetsDCMotorInst d:
                     return Join(nameof(PhidgetsDCMotorInst), d.Serial, d.HubPort, d.RefTargetPos);
+                case PhidgetsServoInst s:
+                    return Join(nameof(PhidgetsServoInst), s.Serial, s.HubPort, s.Channel, s.RefTargetPos);
                 case PhidgetsVoltageOutputInst v:
                     return Join(nameof(PhidgetsVoltageOutputInst), v.Serial, v.HubPort, v.SinChannel, v.ProsimDataRef);
                 case PhidgetsMultiInputInst m:
@@ -198,6 +202,8 @@ namespace Phidgets2Prosim
     {
         public int Serial { get; set; }
         public string Name { get; set; }
+        /// <summary>Not a hub but a device plugged straight into this PC.</summary>
+        public bool UsbDevice { get; set; }
         public Health Health { get; set; }
         /// <summary>Short badge text: "Connected", "Not reachable", …</summary>
         public string StateText { get; set; }
@@ -355,10 +361,14 @@ namespace Phidgets2Prosim
                 bool? seen = hubSeen == null ? (bool?)null : SafeCheck(() => hubSeen(serial));
 
                 var hs = new HubStatus { Serial = serial };
-                hs.Name = hub != null ? (string.IsNullOrWhiteSpace(hub.Name) ? "Hub" : hub.Name)
-                        : serial <= 0 ? "No hub selected"
-                        : onHub.All(e => e.Parts.Where(p => p.Serial == serial).All(p => p.HubPort < 0)) ? "USB device"
+                hs.UsbDevice = hub != null ? hub.IsUsbDevice
+                             : serial > 0 && onHub.All(e => e.Parts.Where(p => p.Serial == serial).All(p => p.HubPort < 0));
+                hs.Name = !string.IsNullOrWhiteSpace(hub?.Name) ? hub.Name
+                        : serial <= 0 ? "No Phidget selected"
+                        : hs.UsbDevice ? "USB device"
+                        : hub != null ? "Hub"
                         : "Hub not in your list";
+                string it = hs.UsbDevice ? "The device" : "The hub";
 
                 foreach (var cat in DeviceCategories.All)
                 {
@@ -383,14 +393,14 @@ namespace Phidgets2Prosim
                 if (serial <= 0)
                 {
                     hs.Health = Health.Failed;
-                    hs.StateText = "No hub";
-                    hs.Hint = "These mappings have no hub selected. Open them on I/O Mappings and pick a hub.";
+                    hs.StateText = "Not selected";
+                    hs.Hint = "These mappings have no Phidget selected. Open them on I/O Mappings and pick one.";
                 }
                 else if (hub != null && !hub.Enabled)
                 {
                     hs.Health = onHub.Count > 0 ? Health.Failed : Health.Off;
                     hs.StateText = "Disabled";
-                    hs.Hint = onHub.Count > 0 ? "This hub is unticked on Manage Hubs, but mappings use it." : "";
+                    hs.Hint = onHub.Count > 0 ? "This hub is unticked on the Phidgets page, but mappings use it." : "";
                 }
                 else if (anyAttached || seen == true)
                 {
@@ -399,19 +409,20 @@ namespace Phidgets2Prosim
                     {
                         hs.Health = Health.Warning;
                         hs.StateText = "Connected";
-                        hs.Hint = "The hub answers, but some devices on it are not detected. Check their cables and ports.";
+                        hs.Hint = hs.UsbDevice ? "The device answers, but some of its channels are not detected. Check the channel numbers."
+                                               : "The hub answers, but some devices on it are not detected. Check their cables and ports.";
                     }
                     else if (anyStarting)
                     {
                         hs.Health = Health.Starting;
                         hs.StateText = "Checking devices…";
-                        hs.Hint = "The hub answers. Its devices are still being opened.";
+                        hs.Hint = it + (hs.UsbDevice ? " answers. Its channels are still being opened." : " answers. Its devices are still being opened.");
                     }
                     else if (anyWaiting)
                     {
                         hs.Health = Health.Waiting;
                         hs.StateText = "Waits for ProSim";
-                        hs.Hint = "The hub answers. Its inputs are checked once ProSim connects.";
+                        hs.Hint = it + " answers. Its inputs are checked once ProSim connects.";
                     }
                     else
                     {
@@ -456,7 +467,7 @@ namespace Phidgets2Prosim
         }
 
         private static string UnreachableHint(HubStatus hs) =>
-            hs.Name == "USB device"
+            hs.UsbDevice
                 ? "Check that the device is plugged into this PC."
                 : "Check that it is powered and on the same network. Its devices open by themselves once it answers.";
 
@@ -504,7 +515,7 @@ namespace Phidgets2Prosim
             {
                 snap.Overall = Health.Off;
                 snap.Headline = "Nothing set up yet";
-                snap.Details.Add("Add your hubs on Manage Hubs, then map devices on I/O Mappings.");
+                snap.Details.Add("Add your hubs and USB devices on the Phidgets page, then map them on I/O Mappings.");
                 return;
             }
 
@@ -512,17 +523,17 @@ namespace Phidgets2Prosim
             {
                 snap.Overall = Health.Failed;
                 var parts = new List<string>();
-                if (hubsDown.Count > 0) parts.Add(hubsDown.Count == 1 ? "1 hub not reachable" : hubsDown.Count + " hubs not reachable");
+                if (hubsDown.Count > 0) parts.Add(hubsDown.Count == 1 ? "1 Phidget not reachable" : hubsDown.Count + " Phidgets not reachable");
                 if (failed > 0) parts.Add(failed + " of " + snap.Total + (snap.Total == 1 ? " device" : " devices") + " not detected");
                 snap.Headline = string.Join(" · ", parts);
 
                 foreach (var h in hubsDown.Take(3))
                     snap.Details.Add(h.Serial > 0 ? $"{h.Name} ({h.Serial}): {h.StateText.ToLowerInvariant()}. {h.Hint}" : h.Hint);
-                if (hubsDown.Count > 3) snap.Details.Add($"…and {hubsDown.Count - 3} more hubs.");
+                if (hubsDown.Count > 3) snap.Details.Add($"…and {hubsDown.Count - 3} more.");
 
                 var missing = snap.Categories.Where(c => c.Failed > 0)
                     .Select(c => c.Failed + " " + (c.Failed == 1 ? DeviceCategories.Singular(c.Category) : c.Category)).ToList();
-                if (missing.Count > 0) snap.Details.Add("Not detected: " + string.Join(", ", missing) + ". The hub cards below show which ones.");
+                if (missing.Count > 0) snap.Details.Add("Not detected: " + string.Join(", ", missing) + ". The Phidget cards below show which ones.");
                 if (waiting > 0 && !prosimConnected) snap.Details.Add(waiting + " inputs start when ProSim connects.");
                 return;
             }
@@ -546,7 +557,7 @@ namespace Phidgets2Prosim
             snap.Overall = Health.Ok;
             snap.Headline = snap.Total == 1 ? "The device is running" : $"All {snap.Total} devices running";
             int reached = snap.Hubs.Count(h => h.Health == Health.Ok);
-            if (reached > 0) snap.Details.Add(reached == 1 ? "1 hub connected." : reached + " hubs connected.");
+            if (reached > 0) snap.Details.Add(reached == 1 ? "1 Phidget connected." : reached + " Phidgets connected.");
         }
 
         private static bool SafeCheck(Func<bool> f)

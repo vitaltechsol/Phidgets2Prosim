@@ -14,7 +14,7 @@ namespace Phidgets2Prosim
     /// Row text comes from <see cref="DeviceListItem.Label"/> split on tabs: hub, port, channel, value
     /// (a label without tabs is shown whole in the last column).
     /// </summary>
-    internal class DeviceGridList : DataGridView
+    internal class DeviceGridList : BufferedGrid
     {
         private readonly List<DeviceListItem> _items = new List<DeviceListItem>();
         private bool _suppress;
@@ -46,7 +46,7 @@ namespace Phidgets2Prosim
             ScrollBars = ScrollBars.Vertical;
             ShowCellToolTips = true;
 
-            AddColumn("Hub", 54, false);
+            AddColumn("Phidget", 58, false);
             AddColumn("Port", 16, false);       // "Port", abbreviated; values are 0-5 or "USB"
             AddColumn("Channel", 24, false);
             AddColumn("DataRef", 0, true);
@@ -165,7 +165,7 @@ namespace Phidgets2Prosim
             row.Tag = failed;
             row.DefaultCellStyle = failed ? FailedStyle : new DataGridViewCellStyle();   // empty: back to the grid's style
             string dataRef = CellsOf(_items[i])[ColRef];
-            row.Cells[ColRef].ToolTipText = failed ? dataRef + "\nNot detected: see the Dashboard for its hub." : dataRef;
+            row.Cells[ColRef].ToolTipText = failed ? dataRef + "\nNot detected: see its Phidget on the Dashboard." : dataRef;
         }
 
         private void AddColumn(string header, int width, bool fill)

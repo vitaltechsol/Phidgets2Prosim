@@ -143,7 +143,7 @@ namespace Phidgets2Prosim
             var hub = SelectedHub();
             string refCurrent = txtBldcRefCurrentPos.Text.Trim();
             string problem =
-                hub == null ? "Select a Phidgets hub first." :
+                hub == null ? "Select a Phidget first." :
                 refCurrent == "" ? "Set the Current position ref first: it is how the motor knows where it is." :
                 !_prosim.IsConnected ? "Connect to ProSim first: the motor needs the current position from ProSim to follow the slider." : null;
             if (problem != null)
@@ -265,7 +265,7 @@ namespace Phidgets2Prosim
             var hub = SelectedHub();
             if (hub == null)
             {
-                MessageBox.Show("Select a Phidgets hub for this motor.", "BL DC Motor", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+                MessageBox.Show("Select a Phidget for this motor.", "BL DC Motor", MessageBoxButtons.OK, MessageBoxIcon.Warning);
                 return;
             }
             if (string.IsNullOrWhiteSpace(txtBldcRefTurnOn.Text) || string.IsNullOrWhiteSpace(txtBldcRefCurrentPos.Text) || string.IsNullOrWhiteSpace(txtBldcRefTargetPos.Text))

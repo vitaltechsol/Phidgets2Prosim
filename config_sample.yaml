@@ -2387,6 +2387,10 @@ CustomTrimWheelInstance:
     CleanDown: 0.4
     APOnClean: 0.5
     APOnDirty: 0.3
+    Accelerate: true
+    AccelerateLevel: 50    # how quickly it accelerates, 0 to 100
+    ReverseOnStop: true    # drive the motor the other way for a moment when the trim stops
+    ReverseOnStopMs: 250   # for how long, 0 to 500
     Encoder:
       Serial: 618534
       Channel: 0
@@ -2394,6 +2398,8 @@ CustomTrimWheelInstance:
       ScaleFactor: 0.15
 
 PhidgetsButtonInstances:
+  # Type: Momentary (default: on while held), Toggle (click for on, click again for off) or SendOnce (each click sends
+  # InputValue once; there is no OffInputValue)
   - Name: Door Unlock
     ProsimDataRef: S_FLIGHT_DEK_DOOR
     InputValue: 2
@@ -2449,6 +2455,26 @@ PhidgetsDCMotorInstances:
       TickMs: 15 
       SetpointSlewPerTick: 0.012 
         
+PhidgetsServoInstances:
+  # RC servos on a Phidgets servo controller. Without InputPoints / OutputPoints the gauge value is the position.
+  - Serial: 668066
+    HubPort: 4
+    Channel: 0
+    RefTargetPos: G_PED_ELEV_TRIM
+    InputPoints:  [0, 5, 10, 15, 17]       # gauge values
+    OutputPoints: [20, 60, 100, 140, 160]  # servo position for each
+    MinPosition: 0
+    MaxPosition: 180
+    MinPulseWidth: 1000              # microseconds, see the servo's data sheet
+    MaxPulseWidth: 2000
+    SpeedRamping: true
+    VelocityLimit: 200               # position units per second
+    Acceleration: 1000
+    #Reversed: true
+    #ReleaseAfterMs: 2000            # stop driving the servo when idle
+    #Voltage: 6                      # 5, 6 or 7.4; shared by every servo on the controller
+    #Torque: 0.8                     # only for controllers that have it
+
 PhidgetsLinkInstances:
   # Drives one or more Outputs (or Voltage Outs) straight from an Input (or Voltage In), with no ProSim. The ends are
   # picked by their UserVariable: the Input / Outputs must be set to Variable (a name and no ProsimDataRef). Every

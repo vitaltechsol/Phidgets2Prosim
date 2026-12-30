@@ -205,7 +205,7 @@ namespace Phidgets2Prosim
         Tab,
         /// <summary>Sidebar navigation item.</summary>
         Nav,
-        /// <summary>Small momentary button on the sidebar (ProSim Shortcuts): lights up while held.</summary>
+        /// <summary>Small button on the sidebar (ProSim Shortcuts): lights up while held, or while Selected (a toggle that is on).</summary>
         Shortcut,
     }
 
@@ -268,9 +268,9 @@ namespace Phidgets2Prosim
                     fore = _selected ? Color.White : _hover ? Hex(0xE2E8F0) : Theme.SidebarText; break;
                 case ButtonKind.Shortcut:
                     radius = 4;
-                    fill = _down ? Theme.Accent : _hover ? Hex(0x334155) : Theme.SidebarHover;
-                    border = _down ? Theme.Accent : Hex(0x334155);
-                    fore = _down || _hover ? Color.White : Hex(0xE2E8F0); break;
+                    fill = _selected && _hover && !_down ? Theme.AccentHover : _down || _selected ? Theme.Accent : _hover ? Hex(0x334155) : Theme.SidebarHover;
+                    border = _down || _selected ? Theme.Accent : Hex(0x334155);
+                    fore = _down || _selected || _hover ? Color.White : Hex(0xE2E8F0); break;
                 default: // Secondary
                     fill = _down ? Theme.Hex(0xF1F5F9) : _hover ? Theme.Hex(0xF8FAFC) : Color.White;
                     border = _hover ? Theme.Disabled : Theme.BorderStrong;
@@ -321,7 +321,6 @@ namespace Phidgets2Prosim
         public TabStrip()
         {
             DoubleBuffered = true;
-            BackColor = Color.Transparent;
             FlowDirection = FlowDirection.LeftToRight;
             WrapContents = true;
             Padding = new Padding(0);
@@ -346,6 +345,12 @@ namespace Phidgets2Prosim
             Controls.Add(b);
             return b;
         }
+    }
+
+    /// <summary>A table drawn off screen first: without that each cell goes to the screen by itself, which is slow while the window is resized.</summary>
+    internal class BufferedGrid : DataGridView
+    {
+        public BufferedGrid() { DoubleBuffered = true; }
     }
 
     /// <summary>A white rounded panel with a hairline border: the container every view's content sits in.</summary>

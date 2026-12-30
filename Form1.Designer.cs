@@ -89,7 +89,7 @@ namespace Phidgets2Prosim
 
             int y = 84;
             this.btnNavDashboard = CreateNavButton("Dashboard", y); y += 40;
-            this.btnNavHubs      = CreateNavButton("Manage Hubs", y); y += 40;
+            this.btnNavHubs      = CreateNavButton("Phidgets", y); y += 40;
             this.btnNavDevices   = CreateNavButton("I/O Mappings", y); y += 40;
             this.btnNavSpecial   = CreateNavButton("Special Drives", y); y += 40;
             this.btnNavSettings  = CreateNavButton("Settings", y);
@@ -103,7 +103,7 @@ namespace Phidgets2Prosim
             };
             this.lblSidebarVersion = new Label
             {
-                Dock = DockStyle.Bottom, Height = 24, Text = "v2.0.1", Font = Theme.Small, ForeColor = Hex(0x475569),
+                Dock = DockStyle.Bottom, Height = 24, Text = "v2.1.0", Font = Theme.Small, ForeColor = Hex(0x475569),
                 TextAlign = ContentAlignment.MiddleLeft, Padding = new Padding(18, 0, 0, 0), BackColor = Color.Transparent,
             };
 
@@ -186,7 +186,8 @@ namespace Phidgets2Prosim
 
         private static TableLayoutPanel NewLayout(int cols, int rows)
         {
-            var t = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = cols, RowCount = rows, BackColor = Color.Transparent, Margin = new Padding(0) };
+            // No transparent background: each control that moves would then repaint the card behind it, and resizing the window lags
+            var t = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = cols, RowCount = rows, Margin = new Padding(0) };
             return t;
         }
 
@@ -292,7 +293,7 @@ namespace Phidgets2Prosim
         }
 
         // ══════════════════════════════════════════════════════════════════════
-        //  Hubs
+        //  Phidgets (hubs and USB Phidgets)
         // ══════════════════════════════════════════════════════════════════════
         private void InitializeHubsPage_Custom()
         {
@@ -304,7 +305,7 @@ namespace Phidgets2Prosim
             content.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 54F));
             content.RowStyles.Add(new RowStyle(SizeType.Percent, 100F));
 
-            // ── Configured hubs ──────────────────────────────────────────────
+            // ── Your Phidgets ──────────────────────────────────────────────
             var cardConfigured = NewCard(new Padding(16, 12, 16, 12), new Padding(0, 0, 14, 0));
             var cl = NewLayout(1, 4);
             cl.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100F));
@@ -313,14 +314,14 @@ namespace Phidgets2Prosim
             cl.RowStyles.Add(new RowStyle(SizeType.Percent, 100F));
             cl.RowStyles.Add(new RowStyle(SizeType.Absolute, 48F));
 
-            cl.Controls.Add(NewCardTitle("Your hubs"), 0, 0);
+            cl.Controls.Add(NewCardTitle("Your Phidgets"), 0, 0);
             cl.Controls.Add(new Label
             {
-                Text = "Hubs this app opens at startup. Untick one to keep it but not use it.", Font = Theme.Small, ForeColor = Theme.Muted,
+                Text = "Untick a network hub to keep it but not use it.", Font = Theme.Small, ForeColor = Theme.Muted,
                 AutoSize = false, Dock = DockStyle.Fill, TextAlign = ContentAlignment.MiddleLeft, UseMnemonic = false,
             }, 0, 1);
 
-            this.dgvConfiguredHubs = new DataGridView
+            this.dgvConfiguredHubs = new BufferedGrid
             {
                 AllowUserToAddRows = false, AllowUserToResizeRows = false, SelectionMode = DataGridViewSelectionMode.FullRowSelect,
                 MultiSelect = false, Dock = DockStyle.Fill, AutoSizeColumnsMode = DataGridViewAutoSizeColumnsMode.Fill,
@@ -328,7 +329,7 @@ namespace Phidgets2Prosim
             };
             this.lblNoHubs = new Label
             {
-                Text = "No hubs yet.\nUse “Find hubs” on the right to add one.", Font = Theme.Body, ForeColor = Theme.Muted,
+                Text = "No Phidgets yet.\nUse “Find Phidgets” on the right to add one.", Font = Theme.Body, ForeColor = Theme.Muted,
                 AutoSize = false, Dock = DockStyle.Fill, TextAlign = ContentAlignment.MiddleCenter, UseMnemonic = false, Visible = false,
             };
             var hubHost = NewLayout(1, 1);
@@ -343,7 +344,7 @@ namespace Phidgets2Prosim
             cardConfigured.Controls.Add(cl);
             content.Controls.Add(cardConfigured, 0, 0);
 
-            // ── Network scan ─────────────────────────────────────────────────
+            // ── USB and network search ─────────────────────────────────────────────────
             var cardDiscovery = NewCard(new Padding(16, 12, 16, 12));
             var dl = NewLayout(1, 4);
             dl.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100F));
@@ -356,9 +357,9 @@ namespace Phidgets2Prosim
             dh.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100F));
             dh.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
             dh.RowStyles.Add(new RowStyle(SizeType.Percent, 100F));
-            this.btnScan = new ModernButton { Text = "Find hubs", Kind = ButtonKind.Secondary, Size = new Size(100, 28), Anchor = AnchorStyles.Right, Margin = new Padding(0) };
-            _tips.SetToolTip(this.btnScan, "Search the network again for Phidgets hubs");
-            dh.Controls.Add(NewCardTitle("Hubs on the network"), 0, 0);
+            this.btnScan = new ModernButton { Text = "Find Phidgets", Kind = ButtonKind.Secondary, Size = new Size(120, 28), Anchor = AnchorStyles.Right, Margin = new Padding(0) };
+            _tips.SetToolTip(this.btnScan, "Search again for Phidgets on USB and hubs on the network");
+            dh.Controls.Add(NewCardTitle("Found on USB and network"), 0, 0);
             dh.Controls.Add(this.btnScan, 1, 0);
             dl.Controls.Add(dh, 0, 0);
 
@@ -377,13 +378,19 @@ namespace Phidgets2Prosim
             };
             this.lvDiscoveredHubs.Columns.Add("Serial", 72);
             this.lvDiscoveredHubs.Columns.Add("Model", 190);
-            this.lvDiscoveredHubs.Columns.Add("Network host", 140);
+            this.lvDiscoveredHubs.Columns.Add("Connection", 140);
             this.lvDiscoveredHubs.Columns.Add("Status", 80);
             dl.Controls.Add(this.lvDiscoveredHubs, 0, 2);
 
             this.btnAddFromDiscovered = new ModernButton { Text = "Add selected", Kind = ButtonKind.Primary, Size = new Size(120, 32), Enabled = false };
-            dl.Controls.Add(Theme.ActionBar(null, this.btnAddFromDiscovered), 0, 3);
+            this.btnAddManually = new ModernButton { Text = "Add manually", Kind = ButtonKind.Secondary, Size = new Size(120, 32) };
+            _tips.SetToolTip(this.btnAddManually, "Enter a hub or USB Phidget the search does not find");
+            dl.Controls.Add(Theme.ActionBar(this.btnAddManually, this.btnAddFromDiscovered), 0, 3);
             cardDiscovery.Controls.Add(dl);
+            // Takes the place of the search results while it is open
+            this.pnlFoundPhidgets = dl;
+            this.pnlManualPhidget = BuildManualPhidgetForm();
+            cardDiscovery.Controls.Add(this.pnlManualPhidget);
             content.Controls.Add(cardDiscovery, 1, 0);
 
             this.pnlPageHubs.Controls.Add(content);
@@ -413,7 +420,7 @@ namespace Phidgets2Prosim
                 int h = this.flowCategories.GetPreferredSize(new Size(w, 0)).Height + this.flowCategories.Margin.Vertical;
                 SetRowHeight(devicesLayout, 0, h);
             };
-            string[] categories = { "Outputs", "Gates", "Audio", "Inputs", "Multi-Input", "Encoders", "Voltage Out", "Voltage In", "DC Motors", "BL DC Motors", "Links", "Buttons" };
+            string[] categories = { "Outputs", "Gates", "Audio", "Inputs", "Multi-Input", "Encoders", "Voltage Out", "Voltage In", "DC Motors", "BL DC Motors", "Servos", "Links", "Buttons" };
             foreach (var cat in categories) strip.AddTab(cat, cat);
             devicesLayout.Controls.Add(this.flowCategories, 0, 0);
             devicesLayout.SetColumnSpan(this.flowCategories, 2);
@@ -500,6 +507,7 @@ namespace Phidgets2Prosim
 
             host.Controls.Add(BuildDCMotorEditor());
             host.Controls.Add(BuildBldcMotorEditor());
+            host.Controls.Add(BuildServoEditor());
             host.Controls.Add(BuildLinkEditor());
             editor.Controls.Add(host, 0, 2);
 
@@ -545,8 +553,8 @@ namespace Phidgets2Prosim
             this.cboDeviceSource.SelectedIndex = 0;
             this.txtDeviceVariable = new ModernTextBox();
 
-            g.Add("Hub", this.cboDeviceHub, "Phidgets hub the device is plugged into (managed on the Manage Hubs page).", full: true);
-            g.Add("Port", this.nudDeviceHubPort, "Hub port, or USB for a device connected straight to the PC.");
+            g.Add("Phidget", this.cboDeviceHub, "Hub the device is plugged into, or the USB Phidget itself (managed on the Phidgets page).", full: true);
+            g.Add("Port", this.nudDeviceHubPort, "Hub port, or USB for a device connected straight to the PC (chosen for you when the Phidget is a USB one).");
             g.Add("Channel", this.cboDeviceChannel, "Channel on the device.");
             g.Add("Connect to", this.cboDeviceSource, "ProSim DataRef: the mapping talks to ProSim. Variable: no ProSim; the mapping gets a name, which Links use to pick their input and output.", full: true);
             g.Add("ProSim DataRef", this.txtDeviceProsimRef, "ProSim DataRef. Start typing to search; any part of the name matches.", full: true);
@@ -622,14 +630,20 @@ namespace Phidgets2Prosim
                 "An encoder that can't go that fast uses its maximum; the test shows the rate in use.");
             this.gridSimple.AddCheck(this.chkEncoderReversed, "Turning the encoder one way moves ProSim the other way. Applies live during the test.", full: true);
             this.gridSimple.Add("Button name", this.txtButtonName, "A label for this button, shown in the list and on its ProSim Shortcuts button.", full: true);
+            this.cboButtonType = new ModernComboBox { DropDownStyle = ComboBoxStyle.DropDownList };
+            this.cboButtonType.Items.AddRange(new object[] { "Momentary", "Toggle", "Send Once" });   // in the order of ButtonType
+            this.cboButtonType.SelectedIndex = 0;
+            this.gridSimple.Add("Type", this.cboButtonType, "Momentary: on while held down, off when released. Toggle: click for on, it stays on, click again for off. " +
+                "Send Once: each click sends one value, nothing is sent when released.", full: true);
+            this.cboButtonType.SelectedIndexChanged += (s, e) => ApplyButtonFields();
             this.cboButtonSwitch = new ModernComboBox { DropDownStyle = ComboBoxStyle.DropDownList };
-            this.gridSimple.Add("Switch", this.cboButtonSwitch, "A switch Input that a Link reads, by its variable name. Holding the shortcut button is the same as that switch being on.", full: true);
+            this.gridSimple.Add("Switch", this.cboButtonSwitch, "A switch Input that a Link reads, by its variable name. While the shortcut button is on, it is the same as that switch being on.", full: true);
             this.lblButtonSwitchInfo = this.gridSimple.AddHint("");
             this.cboButtonSwitch.SelectedIndexChanged += (s, e) => UpdateButtonSwitchInfo();
             this.txtButtonOnValue  = new ModernNumeric { Minimum = -2147483648, Maximum = 2147483647, Value = 1 };
             this.txtButtonOffValue = new ModernNumeric { Minimum = -2147483648, Maximum = 2147483647, Value = 0 };
-            this.gridSimple.Add("On value", this.txtButtonOnValue, "Value sent to ProSim while the shortcut button is held down.");
-            this.gridSimple.Add("Off value", this.txtButtonOffValue, "Value sent to ProSim when the shortcut button is released.");
+            this.gridSimple.Add("On value", this.txtButtonOnValue, "Value sent to ProSim when the shortcut button is pressed (Toggle: turned on).");
+            this.gridSimple.Add("Off value", this.txtButtonOffValue, "Value sent to ProSim when the shortcut button is released (Toggle: turned off).");
             InitializeEncoderTestControls(this.gridSimple);
             this.pnlAdvancedProperties_Simple.Controls.Add(this.gridSimple);
         }
@@ -776,6 +790,9 @@ namespace Phidgets2Prosim
             this.nudTrimHubPort = new HubPortComboBox { Value = 1 };
             this.chkTrimReversed = new CheckBox { Text = "Reverse motor direction" };
             this.chkTrimAccelerate = new CheckBox { Text = "Accelerate as the wheel spins", Checked = true };
+            this.sldTrimAccelerate = new SettingSlider(0, 100, 1, 50);
+            this.chkTrimReverseStop = new CheckBox { Text = "Reverse on stop", Checked = true };
+            this.sldTrimReverseStop = new SettingSlider(0, Custom_TrimWheel.MaxReverseOnStopMs, 1, 250, boxIncrement: 10);
             this.txtTrimDirtyUp = SpecialNud(0, 1, 2, 0.05M);
             this.txtTrimDirtyDown = SpecialNud(0, 1, 2, 0.05M);
             this.txtTrimCleanUp = SpecialNud(0, 1, 2, 0.05M);
@@ -791,10 +808,15 @@ namespace Phidgets2Prosim
             this.nudTrimEncScale = SpecialNud(-100000, 100000, 4, 0.1M);
 
             t.Section("Motor");
-            t.Add("Hub", this.cboTrimHub, "Hub the trim motor is connected to.", full: true);
+            t.Add("Phidget", this.cboTrimHub, "Hub the trim motor is connected to, or its USB controller.", full: true);
             t.Add("Hub port", this.nudTrimHubPort);
             t.AddCheck(this.chkTrimReversed);
             t.AddCheck(this.chkTrimAccelerate, "Speed up the longer the wheel keeps turning.", full: true);
+            SliderRow(t, "Acceleration", this.sldTrimAccelerate, "How quickly the wheel gets to full speed: from about 15 seconds (0) to 1 second (100). 50 takes about 4 seconds.");
+            t.AddCheck(this.chkTrimReverseStop, "Drive the motor the other way for a moment when the trim stops, so the wheel does not coast on.", full: true);
+            SliderRow(t, "Reverse time (ms)", this.sldTrimReverseStop, "How long the motor is driven the other way. Longer stops a heavy wheel better; too long turns it back.");
+            this.chkTrimAccelerate.CheckedChanged += (s, e) => t.SetVisible(this.sldTrimAccelerate, this.chkTrimAccelerate.Checked);
+            this.chkTrimReverseStop.CheckedChanged += (s, e) => t.SetVisible(this.sldTrimReverseStop, this.chkTrimReverseStop.Checked);
             t.Section("Speeds (0–1)");
             t.Add("Dirty up", this.txtTrimDirtyUp);
             t.Add("Dirty down", this.txtTrimDirtyDown);
@@ -807,7 +829,7 @@ namespace Phidgets2Prosim
             t.Add("Maximum", this.nudTrimRangeMax);
             t.Section("Encoder (optional)");
             t.AddCheck(this.chkTrimEncoder, null, full: true);
-            t.Add("Hub", this.cboTrimEncHub, "Hub the encoder is connected to.", full: true);
+            t.Add("Phidget", this.cboTrimEncHub, "Hub the encoder is connected to, or the USB Phidget it is on.", full: true);
             t.Add("Hub port", this.nudTrimEncHubPort);
             t.Add("Channel", this.nudTrimEncChannel);
             t.Add("Scale factor", this.nudTrimEncScale);
@@ -893,7 +915,46 @@ namespace Phidgets2Prosim
             }, 0, 2);
 
             card.Controls.Add(stack);
+
+            this.btnResetWindow = new ModernButton { Text = "Reset window position", Kind = ButtonKind.Secondary, Size = new Size(170, 32), Margin = new Padding(0) };
+            _tips.SetToolTip(this.btnResetWindow, "Go back to the default size, centered on the main monitor.");
+            var windowCard = NewSettingsCard("Window", NewSettingsNote("The window opens where you left it, with the same size. If you can't see it, hold Shift, " +
+                "right-click its taskbar button and choose \"Reset window position\"."), this.btnResetWindow);
+
+            this.btnCheckUpdates = new ModernButton { Text = "Check for updates", Kind = ButtonKind.Secondary, Size = new Size(170, 32), Margin = new Padding(0) };
+            _tips.SetToolTip(this.btnCheckUpdates, "Look on GitHub for a newer version. It asks before it installs anything.");
+            this.lblUpdateStatus = NewSettingsNote("");
+            var updatesCard = NewSettingsCard("Updates", this.lblUpdateStatus, this.btnCheckUpdates);
+
+            // added last = docks on top, so from the bottom up
+            this.pnlPageSettings.Controls.Add(updatesCard);
+            this.pnlPageSettings.Controls.Add(new Panel { Dock = DockStyle.Top, Height = 12 });
+            this.pnlPageSettings.Controls.Add(windowCard);
+            this.pnlPageSettings.Controls.Add(new Panel { Dock = DockStyle.Top, Height = 12 });
             this.pnlPageSettings.Controls.Add(card);
+        }
+
+        // A card with a title, a line of text and a button
+        private static Card NewSettingsCard(string title, Label note, ModernButton button)
+        {
+            var card = new Card { Dock = DockStyle.Top, AutoSize = true, AutoSizeMode = AutoSizeMode.GrowAndShrink, Padding = new Padding(16, 12, 16, 12), Margin = new Padding(0) };
+            var stack = NewLayout(1, 3);
+            stack.Dock = DockStyle.Top;
+            stack.AutoSize = true;
+            stack.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100F));
+            stack.RowStyles.Add(new RowStyle(SizeType.Absolute, 34F));
+            stack.RowStyles.Add(new RowStyle(SizeType.AutoSize));
+            stack.RowStyles.Add(new RowStyle(SizeType.AutoSize));
+            stack.Controls.Add(NewCardTitle(title), 0, 0);
+            stack.Controls.Add(note, 0, 1);
+            stack.Controls.Add(button, 0, 2);
+            card.Controls.Add(stack);
+            return card;
+        }
+
+        private static Label NewSettingsNote(string text)
+        {
+            return new Label { Text = text, Font = Theme.Small, ForeColor = Theme.Muted, AutoSize = true, Margin = new Padding(0, 0, 0, 8), UseMnemonic = false };
         }
 
         #endregion
@@ -919,6 +980,7 @@ namespace Phidgets2Prosim
         private Panel pnlPageDevices;
         private Panel pnlPageSpecial;
         private Panel pnlPageSettings;
+        private ModernButton btnResetWindow;
 
         // (Dashboard Page Controls)
         private Panel cardProsimConn;
@@ -946,6 +1008,7 @@ namespace Phidgets2Prosim
         private ModernButton btnScan;
         private ModernButton btnDeleteHub;
         private ModernButton btnAddFromDiscovered;
+        private ModernButton btnAddManually;
         private Label lblNoHubs;
         private Label lblScanStatus;
 
@@ -1022,6 +1085,7 @@ namespace Phidgets2Prosim
         private SettingSlider sldEncoderRate;
         private CheckBox chkEncoderReversed;
         private TextBox txtButtonName;
+        private ComboBox cboButtonType;
         private ComboBox cboButtonSwitch;
         private Label lblButtonSwitchInfo;
         private ModernNumeric txtButtonOnValue, txtButtonOffValue;
@@ -1045,6 +1109,9 @@ namespace Phidgets2Prosim
         private NumericUpDown nudTrimEncScale;
         private CheckBox chkTrimReversed;
         private CheckBox chkTrimAccelerate;
+        private SettingSlider sldTrimAccelerate;
+        private CheckBox chkTrimReverseStop;
+        private SettingSlider sldTrimReverseStop;
         private NumericUpDown txtTrimDirtyUp;
         private NumericUpDown txtTrimDirtyDown;
         private NumericUpDown txtTrimCleanUp;

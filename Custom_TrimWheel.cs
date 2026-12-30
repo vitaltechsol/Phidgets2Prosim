@@ -37,7 +37,21 @@ namespace Phidgets2Prosim
         public bool AccelerateMotor { get; set; } = true;
         public int AccelerateMotorRate { get; set; } = 550;
         public int AccelerateMotorIntervalPause { get; set; } = 200;
-        private int pulseIntervalPauseReduced = 0;
+        private double pulseIntervalPauseReduced = 0;
+
+        /// <summary>How quickly the wheel gets to full speed: 0 (slowest) to 100, see <see cref="PauseStep"/>.</summary>
+        public double AccelerateLevel { get; set; } = 50;
+
+        /// <summary>Drive the motor the other way for a moment when the trim stops, so the wheel does not coast on.</summary>
+        public bool ReverseOnStop { get; set; } = true;
+        public int ReverseOnStopMs { get; set; } = 250;
+        internal const int MaxReverseOnStopMs = 500;     // ProSim's data waits meanwhile
+
+        /// <summary>
+        /// While accelerating, the motor pauses every <see cref="AccelerateMotorRate"/> ms; this is how many ms shorter each pause
+        /// is than the one before. 30 at level 50; every 25 levels doubles (or halves) it: 7.5 at 0, 120 at 100.
+        /// </summary>
+        internal static double PauseStep(double level) => 30 * Math.Pow(2, (Math.Max(0, Math.Min(100, level)) - 50) / 25);
 
         // Mapping for physical motor range
         private readonly double rangeMin;
@@ -293,12 +307,7 @@ namespace Phidgets2Prosim
                             pulsateTimer = null;
                         }
                         currentVel = 0;
-                        if (wasMoving)
-                        {
-                            // Kickback when stopping (opposite logical direction)
-                            dcm.ApplyVelocity(MapVelocity(0.8));
-                            Thread.Sleep(250);
-                        }
+                        if (wasMoving) KickBack(1);
                         dcm.ApplyVelocity(MapVelocity(currentVel));
                     }
                 }
@@ -333,12 +342,7 @@ namespace Phidgets2Prosim
                             pulsateTimer = null;
                         }
                         currentVel = 0;
-                        if (wasMoving)
-                        {
-                            // Kickback when stopping (opposite logical direction)
-                            dcm.ApplyVelocity(MapVelocity(-0.8));
-                            Thread.Sleep(250);
-                        }
+                        if (wasMoving) KickBack(-1);
                         dcm.ApplyVelocity(MapVelocity(currentVel));
                     }
                 }
@@ -354,14 +358,24 @@ namespace Phidgets2Prosim
 
         }
 
+        // Opposite to the way it was turning; the caller stops the motor after it
+        private void KickBack(int direction)
+        {
+            int ms = Math.Min(ReverseOnStopMs, MaxReverseOnStopMs);
+            if (!ReverseOnStop || ms <= 0) return;
+            dcm.ApplyVelocity(MapVelocity(direction * 0.8));
+            Thread.Sleep(ms);
+        }
+
         private async void Accelerate(object sender, System.Timers.ElapsedEventArgs e)
         {
             if (isMotorMoving)
             {
                 // Pause: motor logical 0 (stop), then resume current logical velocity
                 dcm.ApplyVelocity(MapVelocity(0));
-                await Task.Delay(pulseIntervalPauseReduced);
-                pulseIntervalPauseReduced -= 30;
+                await Task.Delay((int)Math.Round(pulseIntervalPauseReduced));
+                if (!isMotorMoving) return;   // stopped meanwhile: do not cut the reverse short
+                pulseIntervalPauseReduced -= PauseStep(AccelerateLevel);
                 if (pulseIntervalPauseReduced < 0) { pulseIntervalPauseReduced = 0; }
                 dcm.ApplyVelocity(MapVelocity(currentVel));
             }

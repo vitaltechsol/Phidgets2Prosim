@@ -20,6 +20,7 @@ ProSim supports Phidgets natively; this application adds features it doesn't hav
 | **Voltage In** | Potentiometers and analogue sensors, with an editable response curve |
 | **DC Motors** | Follow a ProSim position using a potentiometer for feedback, or run forward/backward by DataRef |
 | **BL DC Motors** | Motorised throttles and speed brake, following a ProSim position |
+| **Servos** | RC servos on a Phidgets servo controller, following a ProSim gauge |
 | **Links** | Drive outputs directly from an input, without ProSim (for example a panel light dimmer) |
 | **Buttons** | On-screen buttons that write to ProSim or operate a Link |
 
@@ -36,7 +37,7 @@ ProSim supports Phidgets natively; this application adds features it doesn't hav
 
 ## Other features
 
-- Finds Phidgets hubs on the network and over USB
+- Finds Phidgets hubs on the network and Phidgets connected by USB
 - Dashboard with the live status of every hub and device, plus a console log
 - Test most mappings before saving them
 - Recovers automatically when a hub or device loses power and comes back
@@ -45,4 +46,4 @@ ProSim supports Phidgets natively; this application adds features it doesn't hav
 
 Requires Windows and Visual Studio with the .NET Framework 4.7.2 targeting pack. Open `Phidgets2Prosim.sln`, restore the NuGet packages and build. Unit tests are in `Phidgets2Prosim.Tests`.
 
-To make a release, run `make-release.cmd` on an up-to-date `master`: it builds the Release configuration and creates `bin\Phidgets2Prosim_v<version>.zip`.
+To make a release, run `make-release.cmd` on an up-to-date `master`: it builds the Release configuration and creates `bin\Phidgets2Prosim_v<version>.zip`. Publish it as a GitHub release with the tag `v<version>` and that zip attached: **Check for updates** in the application looks at the latest release (not at pre-releases).

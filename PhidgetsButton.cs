@@ -34,6 +34,10 @@ namespace Phidgets2Prosim
             return r.StartsWith("system.", StringComparison.OrdinalIgnoreCase) ? r : ProsimRefCatalog.Switches + r;
         }
 
+        /// <summary>The type a Button mapping works as: a Link switch is only ever on or off, so it can't be SendOnce.</summary>
+        public static ButtonType TypeOf(PhidgetsButtonInst inst)
+            => inst.Type == ButtonType.SendOnce && LinkNames.IsVariableMode(inst) ? ButtonType.Momentary : inst.Type;
+
         /// <summary>Lets go of the ProSim ref this button writes to (when it is no longer used).</summary>
         public void Release() => ReleaseRefs();
 
@@ -70,5 +74,59 @@ namespace Phidgets2Prosim
             }
         }
 
+    }
+
+    /// <summary>What a sidebar button does when it is pressed and let go, by its <see cref="ButtonType"/> (UI thread).</summary>
+    internal sealed class ButtonPress
+    {
+        private readonly Action _on, _off;
+        private bool _down;
+
+        /// <param name="isOn">Starts on without sending anything (a toggle that was already on).</param>
+        public ButtonPress(ButtonType type, Action on, Action off, bool isOn = false)
+        {
+            Type = type; _on = on; _off = off; IsOn = isOn;
+        }
+
+        public ButtonType Type { get; }
+        /// <summary>Momentary: held down. Toggle: turned on. SendOnce: never.</summary>
+        public bool IsOn { get; private set; }
+        /// <summary>Raised when <see cref="IsOn"/> changed.</summary>
+        public event Action Changed;
+
+        public void Press()
+        {
+            if (_down) return;
+            _down = true;
+            if (Type == ButtonType.SendOnce) _on();
+            else if (IsOn) TurnOff();   // a toggle's second click
+            else { Set(true); _on(); }
+        }
+
+        /// <summary>The press ended, in whatever way. Only a momentary button does something then.</summary>
+        public void Release()
+        {
+            if (!_down) return;
+            _down = false;
+            if (Type == ButtonType.Momentary) TurnOff();
+        }
+
+        /// <summary>Turns it off if it is on, sending the off value.</summary>
+        public void TurnOff()
+        {
+            if (!IsOn) return;
+            Set(false);
+            _off();
+        }
+
+        /// <summary>Off again without sending anything.</summary>
+        public void Forget() => Set(false);
+
+        private void Set(bool on)
+        {
+            if (IsOn == on) return;
+            IsOn = on;
+            Changed?.Invoke();
+        }
     }
 }
