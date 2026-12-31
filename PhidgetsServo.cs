@@ -83,23 +83,7 @@ namespace Phidgets2Prosim
         /// Without points the value is the position. Always within Min / Max position.
         /// </summary>
         public static double PositionFor(double value, PhidgetsServoInst s)
-        {
-            double y = value;
-            var x = s.InputPoints;
-            if (x != null && x.Count > 0)
-            {
-                int last = x.Count - 1;
-                if (value <= x[0]) y = s.OutputPoints[0];
-                else if (value >= x[last]) y = s.OutputPoints[last];
-                else
-                {
-                    int i = 1;
-                    while (value > x[i]) i++;
-                    y = s.OutputPoints[i - 1] + (s.OutputPoints[i] - s.OutputPoints[i - 1]) * (value - x[i - 1]) / (x[i] - x[i - 1]);
-                }
-            }
-            return Clamp(y, s.MinPosition, s.MaxPosition);
-        }
+            => Clamp(VoltageInterpolator.Linear(value, s.InputPoints, s.OutputPoints), s.MinPosition, s.MaxPosition);
 
         /// <summary>A position as the controller gets it (and back): mirrored within the range when the servo is reversed.</summary>
         public static double Mirror(double position, PhidgetsServoInst s)

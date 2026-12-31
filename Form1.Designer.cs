@@ -508,6 +508,7 @@ namespace Phidgets2Prosim
             host.Controls.Add(BuildDCMotorEditor());
             host.Controls.Add(BuildBldcMotorEditor());
             host.Controls.Add(BuildServoEditor());
+            host.Controls.Add(BuildVoltageOutEditor());
             host.Controls.Add(BuildLinkEditor());
             editor.Controls.Add(host, 0, 2);
 
@@ -684,16 +685,14 @@ namespace Phidgets2Prosim
         }
 
         // ══════════════════════════════════════════════════════════════════════
-        //  Voltage In / Out (one grid; rows are shown per category)
+        //  Voltage In (Voltage Out: see BuildVoltageOutEditor)
         // ══════════════════════════════════════════════════════════════════════
         private void InitializeVoltagesFields_Custom()
         {
             this.gridVoltage = new FormGrid(_tips);
             var grid = this.gridVoltage;
 
-            this.chkVoltageUseSinCos = new CheckBox { Text = "SIN/COS vector outputs" };
             this.chkVoltageUseRange = new CheckBox { Text = "Use 1–5 V range" };
-            this.chkVoltageWrap360 = new CheckBox { Text = "Wrap 360° (gauges)" };
 
             // The raw point lists are the storage behind the curve editor; they are never shown
             this.txtVoltageInputPoints = new ModernTextBox { Text = "0,1" };
@@ -706,26 +705,14 @@ namespace Phidgets2Prosim
             this.txtVoltageMinChange = new ModernNumeric { DecimalPlaces = 4, Increment = 0.001M, Value = 0.002M };
             this.txtVoltageInterval = new ModernNumeric { Maximum = 10000M, Value = 50M };
             this.txtVoltageCurvePower = new ModernNumeric { DecimalPlaces = 2, Increment = 0.1M, Minimum = 0.1M, Value = 2.0M };
-            this.txtVoltageScale = new ModernNumeric { Maximum = 10000, Value = 500M };
-            this.txtVoltageOffset = new ModernNumeric { Minimum = -24, Value = 0M };
-            this.txtVoltageAmplitude = new ModernNumeric { DecimalPlaces = 1, Value = 10M };
 
             grid.Section("Sampling");
             grid.Add("Interval (ms)", this.txtVoltageInterval, "How often the value is updated.");
             grid.Add("Min change", this.txtVoltageMinChange, "Ignore sensor changes smaller than this.");
-
-            // Voltage In
             grid.Add("Max output", this.txtVoltageMax, "Top of the output range: 255, 1024, … Picking a DataRef that ends in [0 - 1024] sets it for you.");
             grid.AddCheck(this.chkVoltageUseRange, "Read volts (1–5 V) instead of the 0–1 ratio.");
             grid.Add("Interpolation", this.cboVoltageInterpolation, "Linear: straight line between points. Curve: power curve. Spline: smooth curve through the points.");
             grid.Add("Power", this.txtVoltageCurvePower, "Curve mode only. 1 = straight line, above 1 = slow start, below 1 = fast start.");
-
-            // Voltage Out
-            grid.Add("Scale factor", this.txtVoltageScale, "Multiplies the ProSim value before it becomes a voltage.");
-            grid.Add("Offset", this.txtVoltageOffset, "Added to the scaled value.");
-            grid.Add("Amplitude (V)", this.txtVoltageAmplitude, "Peak voltage of the output.");
-            grid.AddCheck(this.chkVoltageWrap360, "Wrap angles at 360° (for gauges).");
-            grid.AddCheck(this.chkVoltageUseSinCos, "Drive two outputs with the sine and cosine of the value.");
 
             InitializeVoltageCurveEditor();
             InitializeVoltagePreviewControls();
@@ -1074,11 +1061,6 @@ namespace Phidgets2Prosim
         private NumericUpDown txtVoltageInterval;
         private NumericUpDown txtVoltageCurvePower;
         private CheckBox chkVoltageUseRange;
-        private NumericUpDown txtVoltageScale;
-        private NumericUpDown txtVoltageOffset;
-        private CheckBox chkVoltageUseSinCos;
-        private NumericUpDown txtVoltageAmplitude;
-        private CheckBox chkVoltageWrap360;
 
         // Specific editor fields (Encoders & Buttons)
         private SettingSlider sldEncoderSpeed;

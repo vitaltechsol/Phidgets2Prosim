@@ -268,8 +268,27 @@ namespace Phidgets2Prosim
 	}
 
 
+	// How a Voltage Out turns the gauge value into volts
+	public enum VoltageOutputMode
+	{
+		Scaling,   // value / ScaleFactor + Offset
+		Points     // straight lines between InputPoints / OutputPoints
+	}
+
 	public class PhidgetsVoltageOutputInst : PhidgetDevice
 	{
+		public VoltageOutputMode Mode { get; set; } = VoltageOutputMode.Scaling;
+
+		// Points mode: gauge values (going up) and the volts for each, kept within Min/MaxVoltage. One channel, no SIN/COS
+		public List<double> InputPoints { get; set; } = null;
+		public List<double> OutputPoints { get; set; } = null;
+		public double MinVoltage { get; set; } = 0;
+		public double MaxVoltage { get; set; } = 10;
+		// Points mode: where the editor's graph ends (it does not limit the gauge)
+		public double MaxGaugeValue { get; set; } = 64;
+
+		public PhidgetsVoltageOutputInst Clone() => (PhidgetsVoltageOutputInst)MemberwiseClone();
+
 		// Scale the prosim input value into the output value
 		public double ScaleFactor { get; set; } = 1.0;
 

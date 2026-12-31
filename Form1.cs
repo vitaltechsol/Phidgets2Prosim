@@ -1072,10 +1072,10 @@
                 case PhidgetsVoltageOutputInst v:
                     lblCardItemTitle.Text = "Edit Voltage Output";
                     SetHubAndPortChannel(v.Serial, v.HubPort, 0, hubs);
-                    txtDeviceProsimRef.Text = v.ProsimDataRef ?? "";
+                    txtDeviceProsimRef.Text = ProsimRefCatalog.WithoutPrefix(v.ProsimDataRef, ProsimRefCatalog.Gauges);
                     SetSource(v.ProsimDataRef, v.UserVariable);
-                    ShowAdvancedPanel(pnlAdvancedProperties_Voltages);
-                    LoadVoltageOutputFields(v);
+                    ShowVoltageOut(v);
+                    ShowAdvancedPanel(pnlAdvancedProperties_VoltageOut);
                     break;
                 case PhidgetsVoltageInputInst vi:
                     lblCardItemTitle.Text = "Edit Voltage Input";
@@ -1122,6 +1122,7 @@
             yield return pnlAdvancedProperties_MultiInputs;
             yield return pnlAdvancedProperties_Outputs;
             yield return pnlAdvancedProperties_Voltages;
+            yield return pnlAdvancedProperties_VoltageOut;
             yield return pnlAdvancedProperties_Simple;
             yield return pnlAdvancedProperties_DCMotors;
             yield return pnlAdvancedProperties_BLDCMotors;
@@ -1163,7 +1164,8 @@
         {
             string cat = _activeDeviceCategory;
             bool variable = VariableSource;
-            if (cat == "Voltage Out" || cat == "Voltage In") ReflowVoltageFields(cat == "Voltage Out", variable);
+            if (cat == "Voltage In") ReflowVoltageFields();
+            if (cat == VoltageOutCategory) ShowVoltageOutRows();
             if (IsOutputCategory(cat)) ApplyOutputFieldVisibility(cat == "Gates", cat == "Audio", variable);
             if (cat == "Inputs")
             {
@@ -1291,6 +1293,7 @@
             ResetDcMotorEditor();
             ResetBldcMotorEditor();
             ResetServoEditor();
+            ResetVoltageOutEditor();
             ResetLinkEditor();
         }
 
@@ -1340,6 +1343,7 @@
                 case "Gates":     refPrefixes = new[] { ProsimRefCatalog.Gates };      break;
                 case "Audio":     refPrefixes = new[] { ProsimRefCatalog.Audio };      break;
                 case "Voltage In": refPrefixes = new[] { ProsimRefCatalog.Analog };    break;
+                case VoltageOutCategory: refPrefixes = new[] { ProsimRefCatalog.Gauges }; break;
                 case "Encoders":  refPrefixes = new[] { ProsimRefCatalog.Encoders };   break;
             }
             txtDeviceProsimRef.Prefixes = refPrefixes;
@@ -1416,7 +1420,9 @@
                 case "Audio":
                     ShowAdvancedPanel(pnlAdvancedProperties_Outputs);
                     break;
-                case "Voltage Out":
+                case VoltageOutCategory:
+                    ShowAdvancedPanel(pnlAdvancedProperties_VoltageOut);
+                    break;
                 case "Voltage In":
                     ShowAdvancedPanel(pnlAdvancedProperties_Voltages);
                     break;
@@ -1563,6 +1569,7 @@
             // A running test yields to the saved mapping, which needs its channel (the input tests give back all the inputs)
             var lentEncoders = category == "Encoders" ? StopEncoderTestForReload() : null;
             if (category == ServoCategory) StopServoTestForReload();
+            if (category == VoltageOutCategory) StopVoTestForReload();
             StopInputTests();
             int apply = _latestApply.AddOrUpdate(category, 1, (k, n) => n + 1);
             QueueDeviceWork("applying " + category, () =>
@@ -1687,10 +1694,10 @@
                     {
                         cfg.PhidgetsVoltageOutputInstances = cfg.PhidgetsVoltageOutputInstances ?? new List<PhidgetsVoltageOutputInst>();
                         var v = EditTarget(cfg.PhidgetsVoltageOutputInstances, idx, out at, out isNew);
-                        v.Serial = serial; v.HubPort = hubPort; v.ProsimDataRef = prosimRef;
-                        ReadVoltageOutputFields(v);
+                        if (!TryReadVoltageOut(v)) return;   // (cfg is only a copy until it is written)
+                        v.Serial = serial; v.HubPort = hubPort;
+                        v.ProsimDataRef = prosimRef == null ? null : ProsimRefCatalog.WithoutPrefix(prosimRef, ProsimRefCatalog.Gauges);   // the prefix is added when it is loaded
                         v.UserVariable = VariableName();
-                        if (VariableSource) v.UseSinCos = false;   // a Link drives one channel
                         break;
                     }
                     case "Voltage In":

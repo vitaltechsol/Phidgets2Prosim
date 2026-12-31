@@ -268,6 +268,8 @@ namespace Phidgets2Prosim
                     string hz = o.Frequency.HasValue ? $", {o.Frequency:0.##} Hz" : "";
                     return $"PWM output on {where}. {o.ValueOff * 100:0.#}% – {o.ValueOn * 100:0.#}%{(o.Inverse == true ? ", inverted" : "")}{hz}.";
                 case PhidgetsVoltageOutputInst vo:
+                    if (vo.Mode == VoltageOutputMode.Points)
+                        return $"Voltage output on {where}. Volts from the {vo.InputPoints?.Count ?? 0} points of its graph.";
                     return $"Voltage output on {where}. Volts = value ÷ {vo.ScaleFactor:0.###} + {vo.Offset:0.###}.";
                 default:
                     return "";

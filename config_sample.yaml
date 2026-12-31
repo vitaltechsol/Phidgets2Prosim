@@ -2198,6 +2198,16 @@ PhidgetsMultiInputInstances:
       
 
 PhidgetsVoltageOutputInstances:
+  # Mode: Scaling (default): volts = value / ScaleFactor + Offset. Mode: Points: volts for each gauge value, for example
+  #- Serial: 668015
+  #  HubPort: 3
+  #  ProsimDataRef: G_OH_EGT
+  #  Mode: Points
+  #  InputPoints:  [0, 200, 400, 800, 1100]   # gauge values
+  #  OutputPoints: [0.5, 1.8, 4.2, 7.5, 9.4]  # volts for each
+  #  MinVoltage: 0                            # the output stays within these
+  #  MaxVoltage: 10
+  #  MaxGaugeValue: 1100                      # where the editor's graph ends
   - Serial: 668522
     HubPort: 2
     ScaleFactor: 500

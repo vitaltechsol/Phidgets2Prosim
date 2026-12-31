@@ -54,8 +54,7 @@ namespace Phidgets2Prosim
         /// <summary>The output value for an input value: a duty cycle 0..1 (Output) or volts (Voltage Out).</summary>
         public double Output(double value)
         {
-            if (_volts != null)   // as the Voltage Out treats a ProSim value (a zero scale gives just the offset)
-                return _volts.ScaleFactor != 0 ? PhidgetsVoltageOutput.ToVolts(value, _volts.ScaleFactor, _volts.Offset) : _volts.Offset;
+            if (_volts != null) return PhidgetsVoltageOutput.VoltsFor(value, _volts);   // as the Voltage Out treats a ProSim value
             if (_pwm == null) return 0;
             double t = Level(value);
             if (_pwm.Inverse == true) t = 1 - t;
@@ -251,6 +250,8 @@ namespace Phidgets2Prosim
                 o.Error = o.Entry == null ? $"no Output or Voltage Out named '{o.Name}'" : null;
                 if (o.Entry == null)
                     SendErrorLog($"Link {Title}: {o.Error}. Set that entry to Variable with this name, or remove it from the link in the Links editor.");
+                else if (o.Entry is PhidgetsVoltageOutputInst v && PhidgetsVoltageOutput.ProblemWith(v) is string problem)
+                    SendErrorLog($"Link {Title}: Voltage Out '{o.Name}' stays at 0 V. {problem}");
             }
             if (_outputs.All(o => o.Entry == null)) { LastError = Problems(); return false; }
 

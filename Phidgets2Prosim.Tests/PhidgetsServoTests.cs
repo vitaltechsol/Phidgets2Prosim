@@ -206,17 +206,17 @@ PhidgetsServoInstances:
 
         // ── Gauge scale graph ───────────────────────────────────────────────────
 
-        private static ServoScaleEditor Graph(double[] gauge = null, double[] positions = null)
+        private static GaugeScaleEditor Graph(double[] gauge = null, double[] positions = null)
         {
-            var graph = new ServoScaleEditor();
+            var graph = new GaugeScaleEditor("Servo", "", true);
             graph.ShowPoints(gauge, positions);
             return graph;
         }
 
-        private static void Mouse(ServoScaleEditor graph, string what, float x, float y, MouseButtons button = MouseButtons.Left)
+        private static void Mouse(GaugeScaleEditor graph, string what, float x, float y, MouseButtons button = MouseButtons.Left)
             => R.Call(graph, what, new MouseEventArgs(button, 1, (int)System.Math.Round(x), (int)System.Math.Round(y), 0));
 
-        private static float Px(ServoScaleEditor graph, string axis, double v) => (float)R.Call(graph, axis, v);
+        private static float Px(GaugeScaleEditor graph, string axis, double v) => (float)R.Call(graph, axis, v);
 
         [Fact]
         public void Set_point_adds_in_order_and_corrects_the_point_already_there()
@@ -293,7 +293,7 @@ PhidgetsServoInstances:
         public void A_new_trim_servo_starts_at_the_known_marks_and_a_made_scale_is_kept() => VoltageCurveUITests.WithForm(form =>
         {
             var target = R.Get<Control>(form, "txtServoRefTarget");
-            var graph = R.Get<ServoScaleEditor>(form, "servoScale");
+            var graph = R.Get<GaugeScaleEditor>(form, "servoScale");
             target.Text = "system.gauge.G_MIP_FLAP";
             Assert.Equal(0, graph.Count);          // marks not known
             target.Text = "system.gauge.G_PED_ELEV_TRIM";

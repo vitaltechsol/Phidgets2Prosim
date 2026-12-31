@@ -251,6 +251,7 @@ namespace Phidgets2Prosim
         {
             bool Uses(PhidgetDevice d) => d is PhidgetsLink l
                 ? l.IsRunning && (channels.Contains(l.InputKey) || l.OutputKeys.Any(channels.Contains))
+                : d is PhidgetsVoltageOutput v ? v.ChannelKeys.Any(channels.Contains)
                 : channels.Contains(LinkNames.KeyOf(d.Serial, d.HubPort, d.Channel));
             lock (_reloadLock)
             {
@@ -265,6 +266,7 @@ namespace Phidgets2Prosim
                         case PhidgetsVoltageInput v: v.Close();      break;
                         case PhidgetsEncoder e:      e.Close();      break;
                         case PhidgetsServo s:        s.Close();      break;
+                        case PhidgetsVoltageOutput v: v.Close();     break;
                     }
                 }
                 return lent;
@@ -278,7 +280,7 @@ namespace Phidgets2Prosim
             {
                 if (_shutDown) return;
                 var running = new HashSet<PhidgetDevice>(Outputs.Concat<PhidgetDevice>(Gates).Concat(AudioOutputs)
-                    .Concat(Inputs).Concat(VoltageInputs).Concat(RunningEncoders()).Concat(Servos).Concat(Links));
+                    .Concat(Inputs).Concat(VoltageInputs).Concat(RunningEncoders()).Concat(Servos).Concat(VoltageOutputs).Concat(Links));
                 foreach (var d in lent.Where(running.Contains))
                 {
                     switch (d)
@@ -289,6 +291,7 @@ namespace Phidgets2Prosim
                         case PhidgetsVoltageInput v: v.Reconnect();  break;
                         case PhidgetsEncoder e:      _ = e.Open();   break;
                         case PhidgetsServo s:        s.Reconnect();  break;
+                        case PhidgetsVoltageOutput v: v.Reconnect(); break;
                     }
                 }
             }
@@ -328,8 +331,12 @@ namespace Phidgets2Prosim
                         Reload("Servos", Servos, cfg.PhidgetsServoInstances, d => d.Close(), kept => LoadServos(cfg, kept));
                         if (_motorsStarted) StartMotors();   // else they open with the other motors, once those start
                         return true;
+                    case DeviceCategories.VoltageOut:
+                        // New settings go to the running outputs; only one whose gauge or channel changed is closed and opened
+                        Relink(cfg, () => Reload("Voltage outputs", VoltageOutputs, OwnEntries(cfg, cfg.PhidgetsVoltageOutputInstances), d => d.Close(),
+                            kept => LoadVoltageOutputs(cfg, kept), e => VoltageOutputKey((PhidgetsVoltageOutputInst)e), "kept open"));
+                        return true;
                     case "Outputs":
-                    case "Voltage Out":
                         Relink(cfg, () => { });
                         return false;   // the outputs themselves need a restart; links that use them pick up the change now
                     default:
@@ -357,16 +364,17 @@ namespace Phidgets2Prosim
             return entries?.Where(e => !LinkNames.LeftToLinks(e, owned));
         }
 
-        private void Reload<T>(string what, T[] devices, IEnumerable<object> entries, Action<T> close, Action<KeptDevices> load) where T : PhidgetDevice
+        private void Reload<T>(string what, T[] devices, IEnumerable<object> entries, Action<T> close, Action<KeptDevices> load,
+            Func<object, string> keyOf = null, string keptText = "unchanged") where T : PhidgetDevice
         {
-            var wanted = (entries ?? new object[0]).Select(ConfigYaml.TextOf).ToList();
+            var wanted = (entries ?? new object[0]).Select(keyOf ?? ConfigYaml.TextOf).ToList();
             // (one that gave up opening, or that an editor test closed, is made again)
             var kept = new KeptDevices(devices.Where(d => d != null), wanted, KeyOf, PhidgetDevice.IsInUse);
             Array.Clear(devices, 0, devices.Length);
             foreach (T d in kept.Others) close(d);
             int unchanged = kept.Count;
             load(kept);
-            RaiseInfo($"{what}: {wanted.Count - unchanged} opened, {kept.Others.Count} closed, {unchanged} unchanged.");
+            RaiseInfo($"{what}: {wanted.Count - unchanged} opened, {kept.Others.Count} closed, {unchanged} {keptText}.");
         }
 
         // The config entry each device was made from, as text
@@ -635,7 +643,11 @@ namespace Phidgets2Prosim
             }
         }
 
-        private void LoadVoltageOutputs(Config config)
+        // What a running output is recognised by (an entry that cannot be used matches none, so what ran for it is closed)
+        private static string VoltageOutputKey(PhidgetsVoltageOutputInst inst)
+            => PhidgetsVoltageOutput.ProblemWith(inst) == null ? PhidgetsVoltageOutput.WiringOf(inst) : ConfigYaml.TextOf(inst);
+
+        private void LoadVoltageOutputs(Config config, KeptDevices kept = null)
         {
             BeginStatus(DeviceCategories.VoltageOut);
             if (config?.PhidgetsVoltageOutputInstances == null) return;
@@ -646,31 +658,24 @@ namespace Phidgets2Prosim
                 if (LinkNames.LeftToLinks(inst, owned)) { idx++; continue; }
                 try
                 {
-                    VoltageOutputs[idx] = new PhidgetsVoltageOutput(
-                        inst.Serial, inst.HubPort,
-                        "system.gauge." + inst.ProsimDataRef, _connection);
-                    var vo = VoltageOutputs[idx];
-                    vo.ScaleFactor            = inst.ScaleFactor;
-                    vo.Offset                 = inst.Offset;
-                    vo.Interval               = inst.Interval;
-                    vo.SmoothFactor           = inst.SmoothFactor;
-                    vo.UseSinCos              = inst.UseSinCos;
-                    vo.AmplitudeVolts         = inst.AmplitudeVolts;
-                    vo.WrapDegrees360         = inst.WrapDegrees360;
-                    vo.SwapSinCos             = inst.SwapSinCos;
-                    vo.InvertSin              = inst.InvertSin;
-                    vo.InvertCos              = inst.InvertCos;
-                    vo.SmoothAngleStep        = inst.SmoothAngleStep;
-                    vo.TargetUpdateIntervalMs = inst.TargetUpdateIntervalMs;
-                    vo.TargetFilterAlpha      = inst.TargetFilterAlpha;
-                    vo.DeadbandDegrees        = inst.DeadbandDegrees;
-                    vo.CosSerial              = inst.CosSerial;
-                    vo.CosHubPort             = inst.CosHubPort;
-                    vo.SinChannel             = inst.SinChannel;
-                    vo.CosChannel             = inst.CosChannel;
-                    vo.ErrorLog              += RaiseError;
-                    vo.InfoLog               += RaiseInfo;
-                    _ = vo.Open();
+                    string problem = PhidgetsVoltageOutput.ProblemWith(inst);
+                    if (problem != null) throw new ArgumentException($"{inst.ProsimDataRef}: {problem}");
+                    bool isNew = false;
+                    var vo = VoltageOutputs[idx] = KeptOr(kept, VoltageOutputKey(inst), () =>
+                    {
+                        isNew = true;
+                        var d = new PhidgetsVoltageOutput(
+                            inst.Serial, inst.HubPort,
+                            string.IsNullOrWhiteSpace(inst.ProsimDataRef) ? ProsimRefCatalog.Gauges : ProsimRefCatalog.WithPrefix(inst.ProsimDataRef, ProsimRefCatalog.Gauges),
+                            _connection);
+                        d.ErrorLog += RaiseError;
+                        d.InfoLog  += RaiseInfo;
+                        return d;
+                    });
+                    string settings = ConfigYaml.TextOf(inst);
+                    if (vo.SettingsText != settings) vo.Apply(inst);
+                    vo.SettingsText = settings;
+                    if (isNew) _ = vo.Open();
                 }
                 catch (Exception ex) { RaiseError("Error loading voltage output config: " + ex.Message); }
                 Track(DeviceCategories.VoltageOut, StatusEntry.NameOf(inst.ProsimDataRef), inst.Serial, inst.HubPort, inst.SinChannel, At(VoltageOutputs, idx)).Key = StatusEntry.KeyOf(inst);

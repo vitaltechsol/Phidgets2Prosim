@@ -64,7 +64,7 @@ namespace Phidgets2Prosim
             if (!Enum.TryParse(cboVoltageInterpolation.Text, true, out InterpolationMode mode)) mode = InterpolationMode.Linear;
             curveEditor.Mode = mode;
             // Power exponent is only relevant (and only shown) in Curve mode
-            bool curve = mode == InterpolationMode.Curve && pnlAdvancedProperties_Voltages.Visible && _activeDeviceCategory != "Voltage Out";
+            bool curve = mode == InterpolationMode.Curve && pnlAdvancedProperties_Voltages.Visible;
             gridVoltage.SetVisible(txtVoltageCurvePower, curve);
             curveEditor.CurvePower = (double)txtVoltageCurvePower.Value;
             curveEditor.AxisMax = chkVoltageUseRange.Checked ? 5 : 1;

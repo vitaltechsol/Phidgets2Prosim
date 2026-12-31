@@ -345,18 +345,46 @@ Sends the count of a rotary encoder to a ProSim encoder DataRef.
 
 Drives an OEM gauge or indicator from a ProSim value using a Phidgets voltage output module.
 
-**Common fields:** Phidget, Port, ProSim DataRef (for example `G_MIP_BRAKE_PRESSURE`). There is no Channel.
+**Common fields:** Phidget, Port, ProSim DataRef (for example `G_MIP_BRAKE_PRESSURE`; only gauges are suggested, without their `system.gauge.` prefix). There is no Channel.
+
+**Output**
 
 | Field | Description |
 |---|---|
-| Interval (ms) | How often the output voltage is updated. |
+| Mode | **Scaling** (default) divides the gauge value by one number: right for a gauge with an even scale. **Points** sets the volts for each mark on a graph: for a scale that is not even. Each mode keeps its own settings, so you can switch back. |
+| Interval (ms) | Time between two steps of the needle, 10 to 200 on the slider (the box takes 1 to 10000). Each step is at most 0.1 V (`SmoothFactor` in `config.yaml`), so a shorter interval makes the needle smoother and also faster: 0.1 V every 50 ms is 2 V per second. Phidgets gives no update interval for its voltage outputs; this one is the application's own. |
+
+**Scaling**
+
+| Field | Description |
+|---|---|
 | Scale factor | The ProSim value is **divided** by this number to get volts. Example: ProSim sends 0–5000 and the gauge needs 0–10 V, so Scale factor = 500. |
 | Offset | Volts added after scaling. Example: a gauge that runs from 1 V to 5 V needs Offset = 1. With a −10 V to +10 V module, Offset = −10 makes the range start at −10 V. |
 | Amplitude (V) | Peak voltage of the output (used in SIN/COS mode). |
 | Wrap 360° (gauges) | Treat the value as an angle that wraps at 360° and always turns the short way. Use it for heading-type gauges; leave it off for pitch or roll. |
-| SIN/COS vector outputs | Drive two outputs with the sine and cosine of the value, for synchro-style gauges (for example a standby attitude indicator). |
+| SIN/COS vector outputs | Drive two outputs with the sine and cosine of the value, for synchro-style gauges (for example a standby attitude indicator). Only with Scaling. |
 
-Set **Connect to** to **Variable** to drive the gauge from a [Link](#links) instead of ProSim. The link's value is turned into volts with the same Scale factor and Offset, on one channel (no SIN/COS).
+**Test** drives the gauge as if ProSim sent the **Test gauge value**, so you can check the scale factor and offset without ProSim.
+
+**Points**
+
+| Field | Default | Description |
+|---|---|---|
+| Min / Max voltage | 0 / 10 | The output never leaves this range. Set it to what the gauge can take; use a negative Min voltage for a gauge that needs one, on a ±10 V module. |
+| Max gauge value | 64 | The highest value ProSim sends for this gauge: where the graph ends. It is raised by itself when you set a point beyond it. |
+
+The graph shows which voltage goes with which gauge value: the ProSim gauge value across, the volts up. It works like the [Servos](#servos) graph: click to add a point, drag it or type its values to move it, right-click to remove it. The voltage goes in a straight line between the points and stops at the first and last one. At least 2 points are needed. For [gauges whose marks are known](#servos), a new scale starts with points at those marks: only their voltages are left to set.
+
+The easiest way to make the scale is with the real needle, with ProSim connected:
+
+1. Pick the **ProSim DataRef**, set **Mode** to **Points** and press **Test**.
+2. In the simulator, move the gauge to a mark. **ProSim gauge now** and the orange line show the value ProSim sends.
+3. Drag **Test voltage** until the needle is on the same mark, then press **Set point**.
+4. Repeat for each mark, then **Save**.
+
+In both modes the settings apply while the test runs, and the output already running on that port hands it to the test and takes it back when the test ends. **Save** applies the new settings right away: the needle moves straight to its new place, and only a change of the gauge, Phidget, port or SIN/COS opens the output again.
+
+Set **Connect to** to **Variable** to drive the gauge from a [Link](#links) instead of ProSim. The link's value is turned into volts with the same Scale factor and Offset, or the same points, on one channel (no SIN/COS).
 
 ---
 
@@ -497,7 +525,17 @@ ProSim only tells the application the value of a gauge, not its range or its mar
 3. Drag **Servo position** until the needle is on the same mark, then press **Set point**.
 4. Repeat for each mark, then **Save**.
 
-For the elevator trim gauge (`G_PED_ELEV_TRIM`), a new scale starts with points at 0, 5, 10, 15 and 17: only their servo positions are left to set. While the test runs, selecting or dragging a point moves the servo there.
+For these gauges, whose marks are known, a new scale starts with points at the marks: only their servo positions are left to set.
+
+| Gauge | Marks |
+|---|---|
+| Elevator trim (`G_PED_ELEV_TRIM`) | 0, 5, 10, 15, 17 |
+| APU EGT (`G_OH_EGT`) | 0, 1000, 1100 |
+| Outflow valve (`G_OH_OUTFLOW_VALVE`) | 0, 50, 100 |
+| Duct pressure left and right (`G_OH_DUCT_PRESS_L`, `G_OH_DUCT_PRESS_R`) | 0, 40, 80 |
+| Brake pressure (`G_MIP_BRAKE_PRESSURE`) | 0, 1000, 2000, 3000, 4000 |
+
+While the test runs, selecting or dragging a point moves the servo there.
 
 **Test** also works without ProSim, to try the range and the motion. The servo and motion settings apply while it runs. The servo already running on that channel hands it to the test and takes it back when the test ends.
 
@@ -551,7 +589,7 @@ An input or output can belong to one link only. To drive more outputs from an in
 | Output level at the bottom / top of the input | The Output's **Off** and **On** brightness |
 | Invert | The Output's **Invert signal logic** |
 | PWM frequency | The Output's **Frequency (Hz)** |
-| Volts for a Voltage Out | The Voltage Out's **Scale factor** and **Offset** |
+| Volts for a Voltage Out | The Voltage Out's **Scale factor** and **Offset**, or its points |
 
 The input and outputs a link uses belong to it: they are not opened on their own while the link uses them. An Input set to Variable still sets its variable while a link uses it.
 
@@ -658,8 +696,8 @@ Defaults for dimmable and blinking outputs. Changes are saved automatically.
 
 | Change | Takes effect |
 |---|---|
-| Inputs, Multi-Input, Encoders, Voltage In, Servos, Links, Buttons | Immediately after **Save** (a Link also picks up changes to the Outputs and Voltage Outs it uses right away) |
-| Outputs, Gates, Audio, Voltage Out, DC Motors, BL DC Motors, Special Drives, hubs | After restarting the application |
+| Inputs, Multi-Input, Encoders, Voltage Out, Voltage In, Servos, Links, Buttons | Immediately after **Save** (a Link also picks up changes to the Outputs it uses right away) |
+| Outputs, Gates, Audio, DC Motors, BL DC Motors, Special Drives, hubs | After restarting the application |
 
 The editor and the console log tell you when a restart is needed ("Saved (restart to apply)").
 

@@ -14,7 +14,7 @@ namespace Phidgets2Prosim.Tests
     {
         public static IEnumerable<object[]> Tests => new[]
         {
-            "_outputTest", "_inputTest", "_multiTest", "_voltagePreview", "_linkTest", "_encoderTest", "_dcTest", "_dcPosTest", "_bldcTest",
+            "_outputTest", "_inputTest", "_multiTest", "_voltagePreview", "_linkTest", "_encoderTest", "_dcTest", "_dcPosTest", "_bldcTest", "_servoTest", "_voTest",
         }.Select(t => new object[] { t });
 
         // Opens the I/O Mappings page (taken out of the form, which is not shown, so it counts as visible)

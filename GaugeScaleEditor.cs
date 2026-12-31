@@ -8,10 +8,10 @@ using System.Windows.Forms;
 namespace Phidgets2Prosim
 {
     /// <summary>
-    /// The scale of a servo gauge as a graph: ProSim's gauge value across, the servo position up. Points are dragged, typed, or set
-    /// from the live gauge value (<see cref="SetPoint"/>). Without points the gauge value itself is the position (dashed line).
+    /// The scale of a gauge as a graph: ProSim's gauge value across; what drives the needle (a servo position, volts) up. Points are
+    /// dragged, typed, or set from the live gauge value (<see cref="SetPoint"/>).
     /// </summary>
-    internal sealed class ServoScaleEditor : UserControl
+    internal sealed class GaugeScaleEditor : UserControl
     {
         private const int HitRadius = 9;
         private static readonly Color Orange = Color.FromArgb(234, 88, 12);
@@ -20,23 +20,32 @@ namespace Phidgets2Prosim
         private readonly List<double> _xs = new List<double>(), _ys = new List<double>();
         private double _yMin = 0, _yMax = 180;
         private double _axisMin, _axisMax = 180;      // across; not moved while a point is dragged
-        private double? _live, _servo;
+        private double? _live, _output;
         private int _selected = -1, _drag = -1, _hover = -1;
         private bool _updating;
         private Rectangle _plot;
 
-        private readonly Label _lblGauge, _lblServo;
+        private readonly Label _lblGauge, _lblOutput;
         private readonly ModernNumeric _nudX, _nudY;
         private readonly ModernButton _btnAdd, _btnRemove, _btnClear;
 
         /// <summary>The points were changed by the user or by <see cref="SetPoint"/> (not by <see cref="ShowPoints"/>).</summary>
         public event EventHandler PointsChanged;
 
-        /// <summary>A point was picked or moved: its servo position, so a running test can go there.</summary>
+        /// <summary>A point was picked or moved: its position, so a running test can go there.</summary>
         public event Action<double> PositionPicked;
 
-        public ServoScaleEditor()
+        private readonly string _outputName, _emptyNote;
+        private readonly bool _valueIsPosition;       // without points the gauge value itself is the position (dashed line)
+        private double? _gaugeMax;                    // the end of the graph across, when set (see SetGaugeMax)
+
+        /// <param name="outputName">What goes up: "Servo", "Volts".</param>
+        /// <param name="emptyNote">Shown while there are no points.</param>
+        public GaugeScaleEditor(string outputName, string emptyNote, bool valueIsPosition)
         {
+            _outputName = outputName;
+            _emptyNote = emptyNote;
+            _valueIsPosition = valueIsPosition;
             DoubleBuffered = true;
             SetStyle(ControlStyles.Selectable | ControlStyles.ResizeRedraw, true);
             TabStop = true;
@@ -50,12 +59,12 @@ namespace Phidgets2Prosim
             ModernButton B(string text, int width) => new ModernButton { Text = text, Kind = ButtonKind.Secondary, Size = new Size(width, 24), Font = Theme.Small };
             _lblGauge = L("Gauge");
             _nudX = N(3);
-            _lblServo = L("Servo");
+            _lblOutput = L(outputName);
             _nudY = N(2);
             _btnAdd = B("+ Add", 54);
             _btnRemove = B("Remove", 62);
             _btnClear = B("Clear", 50);
-            Controls.AddRange(new Control[] { _lblGauge, _nudX, _lblServo, _nudY, _btnAdd, _btnRemove, _btnClear });
+            Controls.AddRange(new Control[] { _lblGauge, _nudX, _lblOutput, _nudY, _btnAdd, _btnRemove, _btnClear });
 
             _nudX.ValueChanged += (s, e) => { if (!_updating && Selected) { MoveTo(_selected, (double)_nudX.Value, _ys[_selected]); Changed(); } };
             _nudY.ValueChanged += (s, e) => { if (!_updating && Selected) { MoveTo(_selected, _xs[_selected], (double)_nudY.Value); Changed(); Pick(); } };
@@ -84,7 +93,7 @@ namespace Phidgets2Prosim
             ForgetLive();
         }
 
-        /// <summary>Points at these gauge values, spread evenly by value over the servo's range: a start to adjust from.</summary>
+        /// <summary>Points at these gauge values, spread evenly by value over the output's range: a start to adjust from.</summary>
         public void StartFrom(IList<double> marks)
         {
             double lo = marks.Min(), span = marks.Max() - lo;
@@ -92,7 +101,7 @@ namespace Phidgets2Prosim
             PointsChanged?.Invoke(this, EventArgs.Empty);
         }
 
-        /// <summary>The servo's range (the graph's height). Points keep their positions.</summary>
+        /// <summary>The output's range (the graph's height). Points keep their positions.</summary>
         public void SetPositionRange(double min, double max)
         {
             if (!(min < max) || (min == _yMin && max == _yMax)) return;
@@ -102,7 +111,18 @@ namespace Phidgets2Prosim
         }
 
         /// <summary>
-        /// Says that the needle is right for gauge value <paramref name="gauge"/> with the servo at <paramref name="position"/>: moves the
+        /// Shows gauge values from 0 to <paramref name="max"/> across (wider when a point or a live value is outside). Never set: the
+        /// graph fits the points.
+        /// </summary>
+        public void SetGaugeMax(double max)
+        {
+            if (!(max > 0) || max == _gaugeMax) return;
+            _gaugeMax = max;
+            Sync();
+        }
+
+        /// <summary>
+        /// Says that the needle is right for gauge value <paramref name="gauge"/> with the output at <paramref name="position"/>: moves the
         /// point that is there already (ProSim rarely stops on the exact value again), or adds one.
         /// </summary>
         public void SetPoint(double gauge, double position)
@@ -154,7 +174,7 @@ namespace Phidgets2Prosim
             Pick();
         }
 
-        // Kept between its neighbours and within the servo's range
+        // Kept between its neighbours and within the output's range
         private void MoveTo(int i, double x, double y)
         {
             const double gap = 0.001;
@@ -172,12 +192,11 @@ namespace Phidgets2Prosim
             PointsChanged?.Invoke(this, EventArgs.Empty);
         }
 
-        private double Eval(double x) => PhidgetsServo.PositionFor(x, new PhidgetsServoInst
-            { MinPosition = _yMin, MaxPosition = _yMax, InputPoints = _xs, OutputPoints = _ys });
+        private double Eval(double x) => Math.Max(_yMin, Math.Min(_yMax, VoltageInterpolator.Linear(x, _xs, _ys)));
 
         // ── Live values ──────────────────────────────────────────────────────────
 
-        /// <summary>Lowest and highest gauge value received since the servo was loaded; null before the first.</summary>
+        /// <summary>Lowest and highest gauge value received since the mapping was loaded; null before the first.</summary>
         public double? SeenMin { get; private set; }
         public double? SeenMax { get; private set; }
 
@@ -201,11 +220,11 @@ namespace Phidgets2Prosim
             Sync();
         }
 
-        /// <summary>Where a running test holds the servo; null hides the line.</summary>
-        public void SetServo(double? position)
+        /// <summary>Where a running test holds the output; null hides the line.</summary>
+        public void SetOutput(double? position)
         {
-            if (position == _servo) return;
-            _servo = position;
+            if (position == _output) return;
+            _output = position;
             Invalidate();
         }
 
@@ -221,7 +240,7 @@ namespace Phidgets2Prosim
             void Place(Control c, int gap, int dy = 0) { c.Location = new Point(x, y + dy); x += (c is Label ? c.PreferredSize.Width : c.Width) + gap; }
             Place(_lblGauge, 2, 4);
             Place(_nudX, 6);
-            Place(_lblServo, 2, 4);
+            Place(_lblOutput, 2, 4);
             Place(_nudY, 8);
             Place(_btnAdd, 4, -1);
             Place(_btnRemove, 4, -1);
@@ -254,6 +273,12 @@ namespace Phidgets2Prosim
         {
             var shown = new List<double>(_xs);
             if (SeenMin != null) { shown.Add(SeenMin.Value); shown.Add(SeenMax.Value); }
+            if (_gaugeMax != null)
+            {
+                _axisMin = Math.Min(0, shown.DefaultIfEmpty(0).Min());
+                _axisMax = Math.Max(_gaugeMax.Value, shown.DefaultIfEmpty(0).Max());
+                return;
+            }
             if (shown.Count == 0) { _axisMin = _yMin; _axisMax = _yMax; return; }
             double lo = shown.Min(), hi = shown.Max(), room = hi > lo ? (hi - lo) * 0.06 : Math.Max(1, Math.Abs(lo) * 0.5);
             _axisMin = lo - room;
@@ -378,10 +403,10 @@ namespace Phidgets2Prosim
             else line.AddRange(new[] { _yMin, _yMax }.Where(v => v > _axisMin && v < _axisMax).Select(v => new PointF(XToPx(v), YToPx(v))));
             line.Add(new PointF(_plot.Right, YToPx(Eval(_axisMax))));
             using (var pen = new Pen(_xs.Count >= 2 ? Theme.Accent : Theme.Disabled, 2.5f) { LineJoin = LineJoin.Round, DashStyle = _xs.Count >= 2 ? DashStyle.Solid : DashStyle.Dash })
-                g.DrawLines(pen, line.ToArray());
+                if (_xs.Count > 0 || _valueIsPosition) g.DrawLines(pen, line.ToArray());
 
-            using (var servo = new Pen(Theme.Success, 1.5f) { DashStyle = DashStyle.Dash })
-                if (_servo != null) g.DrawLine(servo, _plot.Left, YToPx(_servo.Value), _plot.Right, YToPx(_servo.Value));
+            using (var output = new Pen(Theme.Success, 1.5f) { DashStyle = DashStyle.Dash })
+                if (_output != null) g.DrawLine(output, _plot.Left, YToPx(_output.Value), _plot.Right, YToPx(_output.Value));
             if (_live != null)
                 using (var pen = new Pen(Orange, 1.5f) { DashStyle = DashStyle.Dash })
                     g.DrawLine(pen, XToPx(_live.Value), _plot.Top, XToPx(_live.Value), _plot.Bottom);
@@ -396,8 +421,8 @@ namespace Phidgets2Prosim
             }
 
             int shown = _drag >= 0 ? _drag : _hover >= 0 ? _hover : _selected;
-            string note = shown >= 0 && shown < _xs.Count ? $"Gauge {_xs[shown]:0.###}  →  servo {_ys[shown]:0.##}"
-                : _xs.Count == 0 ? "No points: the gauge value is the position. Click to add one."
+            string note = shown >= 0 && shown < _xs.Count ? $"Gauge {_xs[shown]:0.###}  →  {_outputName.ToLowerInvariant()} {_ys[shown]:0.##}"
+                : _xs.Count == 0 ? _emptyNote
                 : _xs.Count == 1 ? "Add at least one more point." : null;
             if (note != null)
                 using (var text = new SolidBrush(Theme.Muted)) g.DrawString(note, Font, text, _plot.Left + 6, _plot.Top + 4);

@@ -128,8 +128,12 @@
     <Compile Include="BLDCMotorEditorUI.cs">
       <SubType>Form</SubType>
     </Compile>
-    <Compile Include="ServoScaleEditor.cs">
+    <Compile Include="GaugeMarks.cs" />
+    <Compile Include="GaugeScaleEditor.cs">
       <SubType>UserControl</SubType>
+    </Compile>
+    <Compile Include="VoltageOutEditorUI.cs">
+      <SubType>Form</SubType>
     </Compile>
     <Compile Include="ServoEditorUI.cs">
       <SubType>Form</SubType>

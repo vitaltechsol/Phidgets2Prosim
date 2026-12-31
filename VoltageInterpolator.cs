@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 
 namespace Phidgets2Prosim
 {
@@ -25,6 +26,18 @@ namespace Phidgets2Prosim
                 default: y = Piecewise(x, inPts, outPts, 1.0); break;
             }
             return Clamp(y, max);   // splines can overshoot between points
+        }
+
+        /// <summary>Straight lines between the points (x going up), held at the first / last one beyond them. No points: the value itself.</summary>
+        public static double Linear(double value, IList<double> x, IList<double> y)
+        {
+            if (x == null || x.Count == 0) return value;
+            int last = x.Count - 1;
+            if (value <= x[0]) return y[0];
+            if (value >= x[last]) return y[last];
+            int i = 1;
+            while (value > x[i]) i++;
+            return y[i - 1] + (y[i] - y[i - 1]) * (value - x[i - 1]) / (x[i] - x[i - 1]);
         }
 
         private static double Clamp(double y, double max) => Math.Max(0, Math.Min(max, y));

@@ -13,7 +13,7 @@ namespace Phidgets2Prosim
 
         private Panel pnlAdvancedProperties_Servos;
         private ProsimRefBox txtServoRefTarget;
-        private ServoScaleEditor servoScale;
+        private GaugeScaleEditor servoScale;
         private ModernButton btnServoSetPoint;
         private Label lblServoLive;
         private readonly Timer _servoLiveTimer = new Timer { Interval = 100 };
@@ -57,7 +57,7 @@ namespace Phidgets2Prosim
             DcRow(grid, null, chkServoReversed, "Turn the other way within the same range.");
 
             DcSection(grid, "Gauge scale", "Which servo position goes with which gauge value");
-            servoScale = grid.AddFull(new ServoScaleEditor(), 4);
+            servoScale = grid.AddFull(new GaugeScaleEditor("Servo", "No points: the gauge value is the position. Click to add one.", valueIsPosition: true), 4);
             _tips.SetToolTip(servoScale, "Gauge value across, servo position up. Drag a point, click the line to add one, right-click to remove it.");
             servoScale.PositionPicked += p => { if (_servoTestServo != null) sldServoTest.Value = p; };
             sldServoTest = new SettingSlider(def.MinPosition, def.MaxPosition, 1, (def.MinPosition + def.MaxPosition) / 2, showReset: false);
@@ -178,29 +178,25 @@ namespace Phidgets2Prosim
 
         // ── The gauge in ProSim ───────────────────────────────────────────────────
 
-        // ProSim only gives a gauge's name and its value, not its marks. These are known from real panels (gauge values, as sent).
-        private static readonly Dictionary<string, double[]> KnownGaugeMarks = new Dictionary<string, double[]>(StringComparer.OrdinalIgnoreCase)
-        {
-            ["system.gauge.G_PED_ELEV_TRIM"] = new double[] { 0, 5, 10, 15, 17 },
-        };
-
         private string ServoGaugeName => ProsimRefCatalog.WithPrefix(txtServoRefTarget.Text, ProsimRefCatalog.Gauges);
 
         // Another gauge was picked: what was seen of the old one is not its range; a new scale starts at the marks, when known
         private void ServoGaugeChanged()
         {
             servoScale.ForgetLive();
-            if (servoScale.Count == 0 && KnownGaugeMarks.TryGetValue(ServoGaugeName, out var marks)) servoScale.StartFrom(marks);
+            if (servoScale.Count == 0 && GaugeMarks.TryGet(ServoGaugeName, out var marks)) servoScale.StartFrom(marks);
         }
 
         /// <summary>The gauge's value in ProSim now; null when it is not connected, or has no such gauge or no value yet.</summary>
-        private double? ServoGaugeNow()
+        private double? ServoGaugeNow() => GaugeNow(ServoGaugeName);
+
+        private double? GaugeNow(string name)
         {
             // Only names ProSim lists: a ref stays registered for good, so not one for every letter typed
-            if (!_prosim.IsConnected || ProsimRefCatalog.Find(ServoGaugeName) == null) return null;
+            if (!_prosim.IsConnected || ProsimRefCatalog.Find(name) == null) return null;
             try
             {
-                object value = PhidgetDevice.SharedRef(ServoGaugeName, PhidgetsServo.RefIntervalMs, _prosim.Connection).value;
+                object value = PhidgetDevice.SharedRef(name, PhidgetsServo.RefIntervalMs, _prosim.Connection).value;
                 return value == null ? (double?)null : Convert.ToDouble(value);
             }
             catch { return null; }   // not received yet, or not a number
@@ -209,13 +205,19 @@ namespace Phidgets2Prosim
         private void ShowServoGauge(double? now)
         {
             servoScale.SetLive(now);
-            servoScale.SetServo(_servoTestServo?.Target);
+            servoScale.SetOutput(_servoTestServo?.Target);
             btnServoSetPoint.Enabled = now != null && _servoTestServo?.Target != null;
-            string text = now != null ? $"ProSim gauge now: {now:0.###}  (seen {servoScale.SeenMin:0.###} to {servoScale.SeenMax:0.###})"
-                : ServoGaugeName.Length == 0 ? "Pick the Target position first."
+            ShowGaugeText(lblServoLive, servoScale, ServoGaugeName, now, "Pick the Target position first.");
+        }
+
+        // The line under a gauge scale: the value in ProSim now, or why there is none
+        private void ShowGaugeText(Label label, GaugeScaleEditor scale, string gauge, double? now, string noGauge)
+        {
+            string text = now != null ? $"ProSim gauge now: {now:0.###}  (seen {scale.SeenMin:0.###} to {scale.SeenMax:0.###})"
+                : gauge.Length == 0 ? noGauge
                 : !_prosim.IsConnected ? "Connect to ProSim to see the gauge value here."
                 : "Waiting for this gauge's value from ProSim…";
-            LiveTest.SetStatus(lblServoLive, text, now != null ? Theme.Text : Theme.Muted);
+            LiveTest.SetStatus(label, text, now != null ? Theme.Text : Theme.Muted);
         }
 
         // ── Manual test ───────────────────────────────────────────────────────────
