@@ -284,8 +284,6 @@ namespace Phidgets2Prosim
 		public List<double> OutputPoints { get; set; } = null;
 		public double MinVoltage { get; set; } = 0;
 		public double MaxVoltage { get; set; } = 10;
-		// Points mode: where the editor's graph ends (it does not limit the gauge)
-		public double MaxGaugeValue { get; set; } = 64;
 
 		public PhidgetsVoltageOutputInst Clone() => (PhidgetsVoltageOutputInst)MemberwiseClone();
 

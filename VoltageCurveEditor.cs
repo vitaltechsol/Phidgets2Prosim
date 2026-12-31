@@ -8,7 +8,7 @@ using System.Windows.Forms;
 namespace Phidgets2Prosim
 {
     // Visual editor for a Voltage Input curve. Output is always 0-255; the input axis is the sensor range.
-    // Two points = a simple linear range. Click the line to add points, drag to shape, right-click to remove.
+    // Two points = a simple linear range. Click the line to add points, drag the arrows of a point to shape, right-click to remove.
     internal class VoltageCurveEditor : UserControl
     {
         private double OutMax = 255;
@@ -23,6 +23,7 @@ namespace Phidgets2Prosim
         private readonly List<double> _xs = new List<double> { 0, 1 };
         private readonly List<double> _ys = new List<double> { 0, 255 };
         private int _selected = -1, _drag = -1, _hover = -1;
+        private readonly PointArrows _arrows = new PointArrows();     // of the selected point
         private double? _live;
         private bool _updating;
         private double _axisMax = 1;
@@ -114,9 +115,9 @@ namespace Phidgets2Prosim
 
             Controls.AddRange(new Control[] { lMin, nudMin, lMax, nudMax, chkInvert, btnReset, lSel, lIn, nudSelX, lOut, nudSelY, btnAdd, btnRemove, lblHint });
 
-            nudMin.ValueChanged += (s, e) => { if (_updating) return; MoveTo(0, (double)nudMin.Value, 0); Changed(); };
-            nudMax.ValueChanged += (s, e) => { if (_updating) return; MoveTo(_xs.Count - 1, (double)nudMax.Value, 0); Changed(); };
-            nudSelX.ValueChanged += (s, e) => { if (_updating || !SelValid) return; MoveTo(_selected, (double)nudSelX.Value, _ys[_selected]); Changed(); };
+            nudMin.ValueChanged += (s, e) => { if (_updating) return; MoveX(0, (double)nudMin.Value); Changed(); };
+            nudMax.ValueChanged += (s, e) => { if (_updating) return; MoveX(_xs.Count - 1, (double)nudMax.Value); Changed(); };
+            nudSelX.ValueChanged += (s, e) => { if (_updating || !SelValid) return; MoveX(_selected, (double)nudSelX.Value); Changed(); };
             nudSelY.ValueChanged += (s, e) => { if (_updating || !SelValid) return; _ys[_selected] = (double)nudSelY.Value; Changed(); };
             chkInvert.CheckedChanged += (s, e) =>
             {
@@ -204,7 +205,7 @@ namespace Phidgets2Prosim
                 SetNud(nudSelY, sel ? _ys[_selected] : 0);
                 lblHint.Text = n == 2
                     ? "Linear range. Click the line to add points and shape the curve."
-                    : "Drag points to shape · click the line to add · right-click a point to remove.";
+                    : "Click a point, drag its arrows · click the line to add · right-click removes.";
             }
             finally { _updating = false; }
         }
@@ -226,7 +227,6 @@ namespace Phidgets2Prosim
         private float XToPx(double x) { Axis(out double a, out double b); return (float)(_plot.Left + (x - a) / (b - a) * _plot.Width); }
         private float YToPx(double y) => (float)(_plot.Bottom - Math.Max(0, Math.Min(OutMax, y)) / OutMax * _plot.Height);
         private double PxToX(float px) { Axis(out double a, out double b); return a + (px - _plot.Left) / _plot.Width * (b - a); }
-        private double PxToY(float py) => (_plot.Bottom - py) / _plot.Height * OutMax;
 
         private double Eval(double x)
         {
@@ -248,6 +248,10 @@ namespace Phidgets2Prosim
             return best;
         }
 
+        // The first and last point only move across (Min / Max input)
+        private bool MovesUp => _selected > 0 && _selected < _xs.Count - 1;
+        private PointArrow ArrowAt(Point p) => SelValid && HitPoint(p) < 0 ? PointArrows.At(p, PointPx(_selected), _plot, MovesUp) : PointArrow.None;
+
         private bool NearCurve(Point p)
         {
             if (!_plot.Contains(p)) return false;
@@ -255,13 +259,12 @@ namespace Phidgets2Prosim
         }
 
         // ── Editing ───────────────────────────────────────────────────────────────
-        private void MoveTo(int i, double x, double y)
+        private void MoveX(int i, double x)
         {
             int n = _xs.Count;
             double lo = i == 0 ? Math.Min(0, _xs[0]) : _xs[i - 1] + Eps;
             double hi = i == n - 1 ? Math.Max(_axisMax, _xs[i]) : _xs[i + 1] - Eps;
             _xs[i] = Math.Round(Math.Max(lo, Math.Min(hi, x)), 3);
-            if (i > 0 && i < n - 1) _ys[i] = Math.Round(Math.Max(0, Math.Min(OutMax, y)));
         }
 
         private int InsertPoint(double x)
@@ -306,11 +309,22 @@ namespace Phidgets2Prosim
             int hit = HitPoint(e.Location);
             if (e.Button == MouseButtons.Right) { RemovePoint(hit); return; }
             if (e.Button != MouseButtons.Left) return;
-
-            if (hit < 0 && NearCurve(e.Location)) hit = InsertPoint(PxToX(e.X));
-            _selected = hit;
-            _drag = hit;
-            Changed();
+            var arrow = ArrowAt(e.Location);
+            if (arrow != PointArrow.None)
+            {
+                _drag = _selected;
+                Axis(out double min, out double max);
+                if (PointArrows.IsVertical(arrow)) _arrows.Grab(arrow, e.Location, _ys[_drag], 0, OutMax);
+                else _arrows.Grab(arrow, e.Location, _xs[_drag], min, max);
+                Invalidate();
+                return;
+            }
+            // On a point: only selects it. On the line: a new point
+            int added = hit < 0 && NearCurve(e.Location) ? InsertPoint(PxToX(e.X)) : -1;
+            _selected = added >= 0 ? added : hit;
+            if (added >= 0) { Changed(); return; }
+            Sync();
+            Invalidate();
         }
 
         protected override void OnMouseMove(MouseEventArgs e)
@@ -318,21 +332,25 @@ namespace Phidgets2Prosim
             base.OnMouseMove(e);
             if (_drag >= 0)
             {
-                MoveTo(_drag, PxToX(e.X), PxToY(e.Y));
+                bool up = PointArrows.IsVertical(_arrows.Dragged);
+                double v = _arrows.ValueAt(e.Location, _plot, up ? (Func<double, double>)Math.Round : x => Math.Round(x, 3));
+                if (v == (up ? _ys[_drag] : _xs[_drag])) return;
+                if (up) _ys[_drag] = v; else MoveX(_drag, v);
                 Changed();
                 return;
             }
             int hit = HitPoint(e.Location);
-            Cursor = hit >= 0 ? Cursors.Hand : NearCurve(e.Location) ? Cursors.Cross : Cursors.Default;
-            if (hit != _hover) { _hover = hit; Invalidate(_plot); }
+            var arrow = ArrowAt(e.Location);
+            Cursor = hit >= 0 ? Cursors.Hand : arrow != PointArrow.None ? PointArrows.CursorOf(arrow) : NearCurve(e.Location) ? Cursors.Cross : Cursors.Default;
+            if (hit != _hover || arrow != _arrows.Hot) { _hover = hit; _arrows.Hot = arrow; Invalidate(); }
         }
 
-        protected override void OnMouseUp(MouseEventArgs e) { base.OnMouseUp(e); _drag = -1; }
+        protected override void OnMouseUp(MouseEventArgs e) { base.OnMouseUp(e); _drag = -1; _arrows.Release(); Invalidate(); }
 
         protected override void OnMouseLeave(EventArgs e)
         {
             base.OnMouseLeave(e);
-            if (_hover != -1) { _hover = -1; Invalidate(_plot); }
+            if (_hover != -1 || _arrows.Hot != PointArrow.None) { _hover = -1; _arrows.Hot = PointArrow.None; Invalidate(); }
         }
 
         protected override void OnKeyDown(KeyEventArgs e)
@@ -402,6 +420,7 @@ namespace Phidgets2Prosim
             }
             g.Restore(state);
             // points
+            if (SelValid) _arrows.Draw(g, PointPx(_selected), _plot, MovesUp);
             for (int i = 0; i < _xs.Count; i++)
             {
                 var c = PointPx(i);

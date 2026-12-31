@@ -371,16 +371,15 @@ Drives an OEM gauge or indicator from a ProSim value using a Phidgets voltage ou
 | Field | Default | Description |
 |---|---|---|
 | Min / Max voltage | 0 / 10 | The output never leaves this range. Set it to what the gauge can take; use a negative Min voltage for a gauge that needs one, on a ±10 V module. |
-| Max gauge value | 64 | The highest value ProSim sends for this gauge: where the graph ends. It is raised by itself when you set a point beyond it. |
 
-The graph shows which voltage goes with which gauge value: the ProSim gauge value across, the volts up. It works like the [Servos](#servos) graph: click to add a point, drag it or type its values to move it, right-click to remove it. The voltage goes in a straight line between the points and stops at the first and last one. At least 2 points are needed. For [gauges whose marks are known](#servos), a new scale starts with points at those marks: only their voltages are left to set.
+The graph shows which voltage goes with which gauge value: the ProSim gauge value across, the volts up. It works like the [Servos](#servos) graph: click the line to add a point, click a point to select it, drag its arrows or type its values to move it, right-click to remove it. The voltage goes in a straight line between the points and stops at the first and last one. There are always at least two points: the first and the last are the lowest and highest gauge value. A new graph starts with points at 0 and 64, or at the marks of [gauges whose marks are known](#servos), spread evenly between Min and Max voltage. It keeps following Min and Max voltage until you change a point.
 
 The easiest way to make the scale is with the real needle, with ProSim connected:
 
 1. Pick the **ProSim DataRef**, set **Mode** to **Points** and press **Test**.
 2. In the simulator, move the gauge to a mark. **ProSim gauge now** and the orange line show the value ProSim sends.
 3. Drag **Test voltage** until the needle is on the same mark, then press **Set point**.
-4. Repeat for each mark, then **Save**.
+4. Repeat for each mark, then **Save**. The points at 0 and 64 go away once two marks are set.
 
 In both modes the settings apply while the test runs, and the output already running on that port hands it to the test and takes it back when the test ends. **Save** applies the new settings right away: the needle moves straight to its new place, and only a change of the gauge, Phidget, port or SIN/COS opens the output again.
 
@@ -406,7 +405,7 @@ Reads a potentiometer or other analogue sensor and sends a value to a ProSim ana
 **Response curve:** the graph shows how the sensor reading (horizontal) turns into the value sent to ProSim (vertical).
 
 - Set **Min input** and **Max input** to the readings at the two ends of the pot's travel. **Invert** reverses the direction.
-- Click the line to add a point, drag points to shape the curve, and right-click a point to remove it. You can also select a point and type its **Out** value, or use **+ Add point** and **Remove**.
+- Click the line to add a point, and right-click a point to remove it. To shape the curve, click a point to select it and drag one of its arrows: up and down for the output, left and right for the sensor reading (the first and last point only move left and right). Clicking a point never moves it. You can also type its **In** and **Out** values, or use **+ Add point** and **Remove**.
 - **Reset** returns to a straight line.
 
 **Preview:** press **▶ Preview** and turn the pot. A marker moves along the curve with the live reading and the value it would send, so you can find the readings for Min/Max input and shape the curve. Nothing is sent to ProSim.
@@ -512,18 +511,20 @@ Moves an RC servo to follow a ProSim gauge, using a Phidgets servo controller (f
 
 **Gauge scale**
 
-The graph shows which servo position goes with which gauge value: the ProSim gauge value across, the servo position up. The servo moves in a straight line between the points and stops at the first and last one. Without points, the gauge value itself is the position.
+The graph shows which servo position goes with which gauge value: the ProSim gauge value across, the servo position up. The servo moves in a straight line between the points and stops at the first and last one. There are always at least two points: the first and the last are the lowest and highest gauge value. **Min / Max position** stay the limits of the servo, whatever the points are.
+
+A new graph starts with points at 0 and 64, or at the marks of the gauge when they are known, spread evenly between Min and Max position. It keeps following Min and Max position until you change a point. A servo saved by an older version may have no points: the gauge value itself is then the position (the dashed line), and it stays that way until you add a point.
 
 - **Add** a point: click the line, or press **+ Add**.
-- **Move** a point: drag it, or select it and type its values in **Gauge** and **Servo**.
-- **Remove** a point: right-click it, or select it and press **Remove**. **Clear** removes all of them.
+- **Move** a point: click it to select it, then drag one of its arrows (up and down for the servo position, left and right for the gauge value), or type its values in **Gauge** and **Servo**. Clicking a point never moves it.
+- **Remove** a point: right-click it, or select it and press **Remove**. The last two stay. **Reset** starts the graph again.
 
 ProSim only tells the application the value of a gauge, not its range or its marks. So the easiest way to make the scale is with the real needle, with ProSim connected:
 
 1. Pick the **Target position** and press **Test**.
 2. In the simulator, move the gauge to a mark. **ProSim gauge now** and the orange line show the value ProSim sends, and the lowest and highest value seen so far.
 3. Drag **Servo position** until the needle is on the same mark, then press **Set point**.
-4. Repeat for each mark, then **Save**.
+4. Repeat for each mark, then **Save**. The points at 0 and 64 go away once two marks are set.
 
 For these gauges, whose marks are known, a new scale starts with points at the marks: only their servo positions are left to set.
 
@@ -535,7 +536,7 @@ For these gauges, whose marks are known, a new scale starts with points at the m
 | Duct pressure left and right (`G_OH_DUCT_PRESS_L`, `G_OH_DUCT_PRESS_R`) | 0, 40, 80 |
 | Brake pressure (`G_MIP_BRAKE_PRESSURE`) | 0, 1000, 2000, 3000, 4000 |
 
-While the test runs, selecting or dragging a point moves the servo there.
+While the test runs, selecting a point or dragging it up or down moves the servo there.
 
 **Test** also works without ProSim, to try the range and the motion. The servo and motion settings apply while it runs. The servo already running on that channel hands it to the test and takes it back when the test ends.
 

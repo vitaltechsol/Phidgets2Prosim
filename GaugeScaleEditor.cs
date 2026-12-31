@@ -9,7 +9,8 @@ namespace Phidgets2Prosim
 {
     /// <summary>
     /// The scale of a gauge as a graph: ProSim's gauge value across; what drives the needle (a servo position, volts) up. Points are
-    /// dragged, typed, or set from the live gauge value (<see cref="SetPoint"/>).
+    /// moved with their arrows, typed, or set from the live gauge value (<see cref="SetPoint"/>).
+    /// There are always two at least: the first and the last give the gauge's range. What goes up has limits of its own.
     /// </summary>
     internal sealed class GaugeScaleEditor : UserControl
     {
@@ -22,12 +23,13 @@ namespace Phidgets2Prosim
         private double _axisMin, _axisMax = 180;      // across; not moved while a point is dragged
         private double? _live, _output;
         private int _selected = -1, _drag = -1, _hover = -1;
+        private readonly PointArrows _arrows = new PointArrows();     // of the selected point
         private bool _updating;
         private Rectangle _plot;
 
         private readonly Label _lblGauge, _lblOutput;
         private readonly ModernNumeric _nudX, _nudY;
-        private readonly ModernButton _btnAdd, _btnRemove, _btnClear;
+        private readonly ModernButton _btnAdd, _btnRemove, _btnReset;
 
         /// <summary>The points were changed by the user or by <see cref="SetPoint"/> (not by <see cref="ShowPoints"/>).</summary>
         public event EventHandler PointsChanged;
@@ -36,16 +38,19 @@ namespace Phidgets2Prosim
         public event Action<double> PositionPicked;
 
         private readonly string _outputName, _emptyNote;
-        private readonly bool _valueIsPosition;       // without points the gauge value itself is the position (dashed line)
-        private double? _gaugeMax;                    // the end of the graph across, when set (see SetGaugeMax)
+
+        private static readonly double[] DefaultEnds = { 0, 64 };
+        private string _gauge;
+        private double[] _marks;                      // of that gauge, when known
+        // The ends of a new scale nobody chose: gone once Set point gave two marks (the gauge may only go from 0 to 1)
+        private readonly HashSet<double> _spare = new HashSet<double>();
 
         /// <param name="outputName">What goes up: "Servo", "Volts".</param>
-        /// <param name="emptyNote">Shown while there are no points.</param>
-        public GaugeScaleEditor(string outputName, string emptyNote, bool valueIsPosition)
+        /// <param name="emptyNote">Shown for a saved mapping without points: the gauge value itself is the position (dashed line).</param>
+        public GaugeScaleEditor(string outputName, string emptyNote = null)
         {
             _outputName = outputName;
             _emptyNote = emptyNote;
-            _valueIsPosition = valueIsPosition;
             DoubleBuffered = true;
             SetStyle(ControlStyles.Selectable | ControlStyles.ResizeRedraw, true);
             TabStop = true;
@@ -63,16 +68,16 @@ namespace Phidgets2Prosim
             _nudY = N(2);
             _btnAdd = B("+ Add", 54);
             _btnRemove = B("Remove", 62);
-            _btnClear = B("Clear", 50);
-            Controls.AddRange(new Control[] { _lblGauge, _nudX, _lblOutput, _nudY, _btnAdd, _btnRemove, _btnClear });
+            _btnReset = B("Reset", 50);
+            Controls.AddRange(new Control[] { _lblGauge, _nudX, _lblOutput, _nudY, _btnAdd, _btnRemove, _btnReset });
 
-            _nudX.ValueChanged += (s, e) => { if (!_updating && Selected) { MoveTo(_selected, (double)_nudX.Value, _ys[_selected]); Changed(); } };
-            _nudY.ValueChanged += (s, e) => { if (!_updating && Selected) { MoveTo(_selected, _xs[_selected], (double)_nudY.Value); Changed(); Pick(); } };
+            _nudX.ValueChanged += (s, e) => { if (!_updating && Selected) { MoveX(_selected, (double)_nudX.Value); Changed(); } };
+            _nudY.ValueChanged += (s, e) => { if (!_updating && Selected) { _ys[_selected] = Math.Max(_yMin, Math.Min(_yMax, (double)_nudY.Value)); Changed(); Pick(); } };
             _btnAdd.Click += (s, e) => AddInLargestGap();
             _btnRemove.Click += (s, e) => RemovePoint(_selected);
-            _btnClear.Click += (s, e) => { _xs.Clear(); _ys.Clear(); _selected = _hover = -1; Changed(); };
+            _btnReset.Click += (s, e) => { StartNew(); PointsChanged?.Invoke(this, EventArgs.Empty); };
             Relayout();
-            Sync();
+            StartNew();
         }
 
         // ── Points ───────────────────────────────────────────────────────────────
@@ -80,6 +85,8 @@ namespace Phidgets2Prosim
         public double[] GaugeValues => _xs.ToArray();
         public double[] Positions => _ys.ToArray();
         public int Count => _xs.Count;
+        /// <summary>The scale a new mapping starts with, not touched yet.</summary>
+        public bool IsNew { get; private set; }
         private bool Selected => _selected >= 0 && _selected < _xs.Count;
 
         /// <summary>Shows a saved scale (null or empty: none), exactly as saved, and forgets the live values seen so far.</summary>
@@ -87,18 +94,48 @@ namespace Phidgets2Prosim
         {
             _xs.Clear();
             _ys.Clear();
+            _spare.Clear();
+            IsNew = false;
             if (gauge != null && positions != null)
                 foreach (var p in gauge.Zip(positions, (x, y) => (x, y)).OrderBy(p => p.x)) { _xs.Add(p.x); _ys.Add(p.y); }
             _selected = _hover = _drag = -1;
             ForgetLive();
         }
 
-        /// <summary>Points at these gauge values, spread evenly by value over the output's range: a start to adjust from.</summary>
-        public void StartFrom(IList<double> marks)
+        /// <summary>
+        /// A new scale: points at the marks of the gauge, else two at its likely ends, spread evenly over the output's range. A start to
+        /// adjust from; it follows the gauge and the output's range until it is edited.
+        /// </summary>
+        public void StartNew()
         {
-            double lo = marks.Min(), span = marks.Max() - lo;
-            ShowPoints(marks, marks.Select(m => RoundY(_yMin + (m - lo) / span * (_yMax - _yMin))).ToList());
-            PointsChanged?.Invoke(this, EventArgs.Empty);
+            var at = _marks ?? DefaultEnds;
+            double lo = at[0], span = at[at.Length - 1] - lo;
+            _xs.Clear();
+            _ys.Clear();
+            _spare.Clear();
+            _xs.AddRange(at);
+            _ys.AddRange(at.Select(m => RoundY(_yMin + (m - lo) / span * (_yMax - _yMin))));
+            if (_marks == null) _spare.UnionWith(at);
+            _selected = _hover = _drag = -1;
+            IsNew = true;
+            Sync();
+        }
+
+        /// <summary>The gauge was picked: a new scale starts at its marks, when known. What was seen of another one is not its range.</summary>
+        public void SetGauge(string name)
+        {
+            if (name == _gauge) return;
+            _gauge = name;
+            _marks = GaugeMarks.TryGet(name, out var marks) ? marks : null;
+            ForgetLive();
+            if (IsNew || (_xs.Count == 0 && _marks != null)) StartNew();
+        }
+
+        // Of a saved mapping without points: on the dashed line, so the output does not move for it
+        private void AddEnds()
+        {
+            _xs.AddRange(new[] { _yMin, _yMax });
+            _ys.AddRange(new[] { _yMin, _yMax });
         }
 
         /// <summary>The output's range (the graph's height). Points keep their positions.</summary>
@@ -107,18 +144,7 @@ namespace Phidgets2Prosim
             if (!(min < max) || (min == _yMin && max == _yMax)) return;
             _yMin = min;
             _yMax = max;
-            Sync();
-        }
-
-        /// <summary>
-        /// Shows gauge values from 0 to <paramref name="max"/> across (wider when a point or a live value is outside). Never set: the
-        /// graph fits the points.
-        /// </summary>
-        public void SetGaugeMax(double max)
-        {
-            if (!(max > 0) || max == _gaugeMax) return;
-            _gaugeMax = max;
-            Sync();
+            if (IsNew) StartNew(); else Sync();
         }
 
         /// <summary>
@@ -127,14 +153,31 @@ namespace Phidgets2Prosim
         /// </summary>
         public void SetPoint(double gauge, double position)
         {
-            double near = _xs.Count > 1 ? (_xs[_xs.Count - 1] - _xs[0]) * 0.01 : 1e-3;
+            if (_xs.Count == 0)
+            {
+                AddEnds();
+                _spare.UnionWith(_xs);
+            }
+            var set = _xs.Where(x => !_spare.Contains(x)).ToList();
+            double near = set.Count > 1 ? (set[set.Count - 1] - set[0]) * 0.01 : 1e-3;
             int at = -1;
             for (int i = 0; i < _xs.Count; i++)
-                if (Math.Abs(_xs[i] - gauge) <= near && (at < 0 || Math.Abs(_xs[i] - gauge) < Math.Abs(_xs[at] - gauge))) at = i;
-            if (at >= 0) _ys[at] = position;
-            else at = Insert(Math.Round(gauge, 3), position);
-            _selected = at;
-            Changed();
+                if (Math.Abs(_xs[i] - gauge) <= (_spare.Contains(_xs[i]) ? 1e-3 : near) && (at < 0 || Math.Abs(_xs[i] - gauge) < Math.Abs(_xs[at] - gauge))) at = i;
+            if (at < 0) at = Insert(Math.Round(gauge, 3), position);
+            _ys[at] = position;
+            double mark = _xs[at];
+            _spare.Remove(mark);
+            if (_xs.Count - _spare.Count >= 2)
+            {
+                for (int i = _xs.Count - 1; i >= 0; i--)
+                    if (_spare.Contains(_xs[i])) { _xs.RemoveAt(i); _ys.RemoveAt(i); }
+                _spare.Clear();
+            }
+            _selected = _xs.IndexOf(mark);
+            _hover = -1;
+            IsNew = false;
+            Sync();
+            PointsChanged?.Invoke(this, EventArgs.Empty);
         }
 
         private int Insert(double x, double y)
@@ -149,17 +192,22 @@ namespace Phidgets2Prosim
 
         public void RemovePoint(int i)
         {
-            if (i < 0 || i >= _xs.Count) return;
+            if (i < 0 || i >= _xs.Count || _xs.Count <= 2) return;     // the two ends stay
             _xs.RemoveAt(i);
             _ys.RemoveAt(i);
             _selected = _hover = -1;
             Changed();
         }
 
-        // Without two points: the ends of the graph. Else halfway the widest gap, on the line.
+        // Without points: the two ends, which change nothing yet. Else halfway the widest gap, on the line.
         private void AddInLargestGap()
         {
-            if (_xs.Count < 2)
+            if (_xs.Count == 0)
+            {
+                AddEnds();
+                _selected = 1;
+            }
+            else if (_xs.Count < 2)
             {
                 double x = _xs.Count == 0 || _xs[0] > (_axisMin + _axisMax) / 2 ? _axisMin : _axisMax;
                 _selected = Insert(RoundX(x), RoundY(x == _axisMin ? _yMin : _yMax));
@@ -174,20 +222,21 @@ namespace Phidgets2Prosim
             Pick();
         }
 
-        // Kept between its neighbours and within the output's range
-        private void MoveTo(int i, double x, double y)
+        // Kept between its neighbours
+        private void MoveX(int i, double x)
         {
             const double gap = 0.001;
             if (i > 0) x = Math.Max(x, _xs[i - 1] + gap);
             if (i < _xs.Count - 1) x = Math.Min(x, _xs[i + 1] - gap);
             _xs[i] = Math.Round(x, 6);
-            _ys[i] = Math.Max(_yMin, Math.Min(_yMax, y));
         }
 
         private void Pick() { if (Selected) PositionPicked?.Invoke(_ys[_selected]); }
 
         private void Changed()
         {
+            _spare.Clear();     // edited by hand: every point is meant
+            IsNew = false;
             Sync();
             PointsChanged?.Invoke(this, EventArgs.Empty);
         }
@@ -234,7 +283,7 @@ namespace Phidgets2Prosim
 
         private void Relayout()
         {
-            if (_btnClear == null) return;
+            if (_btnReset == null) return;
             _plot = new Rectangle(44, 8, Math.Max(40, Width - 44 - 14), Math.Max(60, Height - 8 - 20 - 34));
             int y = _plot.Bottom + 26, x = 0;
             void Place(Control c, int gap, int dy = 0) { c.Location = new Point(x, y + dy); x += (c is Label ? c.PreferredSize.Width : c.Width) + gap; }
@@ -244,7 +293,7 @@ namespace Phidgets2Prosim
             Place(_nudY, 8);
             Place(_btnAdd, 4, -1);
             Place(_btnRemove, 4, -1);
-            Place(_btnClear, 0, -1);
+            Place(_btnReset, 0, -1);
             Invalidate();
         }
 
@@ -254,8 +303,8 @@ namespace Phidgets2Prosim
             _updating = true;
             try
             {
-                _nudX.Enabled = _nudY.Enabled = _btnRemove.Enabled = Selected;
-                _btnClear.Enabled = _xs.Count > 0;
+                _nudX.Enabled = _nudY.Enabled = Selected;
+                _btnRemove.Enabled = Selected && _xs.Count > 2;
                 _nudX.Increment = (decimal)Math.Max(0.001, Step(_axisMax - _axisMin));
                 _nudY.Increment = (decimal)Math.Max(0.01, Step(_yMax - _yMin));
                 Show(_nudX, Selected ? _xs[_selected] : 0);
@@ -273,14 +322,8 @@ namespace Phidgets2Prosim
         {
             var shown = new List<double>(_xs);
             if (SeenMin != null) { shown.Add(SeenMin.Value); shown.Add(SeenMax.Value); }
-            if (_gaugeMax != null)
-            {
-                _axisMin = Math.Min(0, shown.DefaultIfEmpty(0).Min());
-                _axisMax = Math.Max(_gaugeMax.Value, shown.DefaultIfEmpty(0).Max());
-                return;
-            }
             if (shown.Count == 0) { _axisMin = _yMin; _axisMax = _yMax; return; }
-            double lo = shown.Min(), hi = shown.Max(), room = hi > lo ? (hi - lo) * 0.06 : Math.Max(1, Math.Abs(lo) * 0.5);
+            double lo = shown.Min(), hi = shown.Max(), room = hi > lo ? (hi - lo) * 0.08 : Math.Max(1, Math.Abs(lo) * 0.5);
             _axisMin = lo - room;
             _axisMax = hi + room;
         }
@@ -310,8 +353,11 @@ namespace Phidgets2Prosim
             return best;
         }
 
-        // A click adds a point on the line, or anywhere while there is no line yet
-        private bool CanAddAt(Point p) => _plot.Contains(p) && (_xs.Count < 2 || Math.Abs(YToPx(Eval(PxToX(p.X))) - p.Y) <= 10);
+        private PointF PointPx(int i) => new PointF(XToPx(_xs[i]), YToPx(_ys[i]));
+        private PointArrow ArrowAt(Point p) => Selected && HitPoint(p) < 0 ? PointArrows.At(p, PointPx(_selected), _plot) : PointArrow.None;
+
+        // A click adds a point on the line (a single saved point has none: anywhere)
+        private bool CanAddAt(Point p) => _plot.Contains(p) && (_xs.Count == 1 || Math.Abs(YToPx(Eval(PxToX(p.X))) - p.Y) <= 10);
 
         protected override void OnMouseDown(MouseEventArgs e)
         {
@@ -320,10 +366,25 @@ namespace Phidgets2Prosim
             int hit = HitPoint(e.Location);
             if (e.Button == MouseButtons.Right) { RemovePoint(hit); return; }
             if (e.Button != MouseButtons.Left) return;
+            var arrow = ArrowAt(e.Location);
+            if (arrow != PointArrow.None)
+            {
+                _drag = _selected;      // (the graph holds still from here)
+                if (PointArrows.IsVertical(arrow)) _arrows.Grab(arrow, e.Location, _ys[_drag], _yMin, _yMax);
+                else _arrows.Grab(arrow, e.Location, _xs[_drag], _axisMin, _axisMax);
+                Sync();
+                Pick();
+                return;
+            }
+            // On a point: only selects it. On the line: a new point
             bool add = hit < 0 && CanAddAt(e.Location);
-            _drag = 0;   // (the graph holds still from here)
-            if (add) hit = Insert(RoundX(PxToX(e.X)), RoundY(PxToY(e.Y)));
-            _drag = _selected = hit;
+            if (add)
+            {
+                double x = RoundX(PxToX(e.X)), y = RoundY(PxToY(e.Y));
+                if (_xs.Count == 0) AddEnds();
+                hit = Insert(x, y);
+            }
+            _selected = hit;
             if (add) Changed(); else Sync();
             Pick();
         }
@@ -333,27 +394,30 @@ namespace Phidgets2Prosim
             base.OnMouseMove(e);
             if (_drag >= 0)
             {
-                double x = RoundX(PxToX(e.X)), y = RoundY(PxToY(e.Y));
-                if (x == _xs[_drag] && y == _ys[_drag]) return;
-                MoveTo(_drag, x, y);
+                bool up = PointArrows.IsVertical(_arrows.Dragged);
+                double v = _arrows.ValueAt(e.Location, _plot, up ? (Func<double, double>)RoundY : RoundX);
+                if (v == (up ? _ys[_drag] : _xs[_drag])) return;
+                if (up) _ys[_drag] = v; else MoveX(_drag, v);
                 Changed();
-                Pick();
+                if (up) Pick();
                 return;
             }
             int hit = HitPoint(e.Location);
-            Cursor = hit >= 0 ? Cursors.Hand : CanAddAt(e.Location) ? Cursors.Cross : Cursors.Default;
-            if (hit != _hover) { _hover = hit; Invalidate(); }
+            var arrow = ArrowAt(e.Location);
+            Cursor = hit >= 0 ? Cursors.Hand : arrow != PointArrow.None ? PointArrows.CursorOf(arrow) : CanAddAt(e.Location) ? Cursors.Cross : Cursors.Default;
+            if (hit != _hover || arrow != _arrows.Hot) { _hover = hit; _arrows.Hot = arrow; Invalidate(); }
         }
 
         protected override void OnMouseUp(MouseEventArgs e)
         {
             base.OnMouseUp(e);
+            _arrows.Release();
             if (_drag < 0) return;
             _drag = -1;
             Sync();
         }
 
-        protected override void OnMouseLeave(EventArgs e) { base.OnMouseLeave(e); if (_hover >= 0) { _hover = -1; Invalidate(); } }
+        protected override void OnMouseLeave(EventArgs e) { base.OnMouseLeave(e); if (_hover >= 0 || _arrows.Hot != PointArrow.None) { _hover = -1; _arrows.Hot = PointArrow.None; Invalidate(); } }
 
         protected override void OnKeyDown(KeyEventArgs e)
         {
@@ -403,7 +467,7 @@ namespace Phidgets2Prosim
             else line.AddRange(new[] { _yMin, _yMax }.Where(v => v > _axisMin && v < _axisMax).Select(v => new PointF(XToPx(v), YToPx(v))));
             line.Add(new PointF(_plot.Right, YToPx(Eval(_axisMax))));
             using (var pen = new Pen(_xs.Count >= 2 ? Theme.Accent : Theme.Disabled, 2.5f) { LineJoin = LineJoin.Round, DashStyle = _xs.Count >= 2 ? DashStyle.Solid : DashStyle.Dash })
-                if (_xs.Count > 0 || _valueIsPosition) g.DrawLines(pen, line.ToArray());
+                g.DrawLines(pen, line.ToArray());
 
             using (var output = new Pen(Theme.Success, 1.5f) { DashStyle = DashStyle.Dash })
                 if (_output != null) g.DrawLine(output, _plot.Left, YToPx(_output.Value), _plot.Right, YToPx(_output.Value));
@@ -412,6 +476,7 @@ namespace Phidgets2Prosim
                     g.DrawLine(pen, XToPx(_live.Value), _plot.Top, XToPx(_live.Value), _plot.Bottom);
             g.Restore(clip);
 
+            if (Selected) _arrows.Draw(g, PointPx(_selected), _plot);
             for (int i = 0; i < _xs.Count; i++)
             {
                 bool hot = i == _hover || i == _drag || i == _selected;

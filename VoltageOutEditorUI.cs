@@ -15,7 +15,7 @@ namespace Phidgets2Prosim
         private FormGrid gridVoltageOut;
         private ComboBox cboVoMode;
         private SettingSlider sldVoInterval, sldVoTestVolts, sldVoTestValue;
-        private NumericUpDown nudVoScale, nudVoOffset, nudVoAmplitude, nudVoMin, nudVoMax, nudVoMaxGauge;
+        private NumericUpDown nudVoScale, nudVoOffset, nudVoAmplitude, nudVoMin, nudVoMax;
         private CheckBox chkVoWrap360, chkVoSinCos;
         private Control sectionVoScaling, sectionVoPoints;
         private GaugeScaleEditor voScale;
@@ -60,11 +60,8 @@ namespace Phidgets2Prosim
             DcRow(grid, "Min voltage", nudVoMin, "The output never goes below this. Use −10 for a gauge that needs a negative voltage, on a ±10 V module.");
             nudVoMax = DcNumber(-10, 10, 2, (decimal)def.MaxVoltage);
             DcRow(grid, "Max voltage", nudVoMax, "The output never goes above this. Set it to what the gauge can take.");
-            nudVoMaxGauge = DcNumber(0.01M, 1000000, 2, (decimal)def.MaxGaugeValue);
-            DcRow(grid, "Max gauge value", nudVoMaxGauge, "The highest value ProSim sends for this gauge: where the graph ends. It follows a point set beyond it.");
-            voScale = grid.AddFull(new GaugeScaleEditor("Volts", "No points yet. Click to add one.", valueIsPosition: false), 4);
-            _tips.SetToolTip(voScale, "Gauge value across, volts up. Drag a point, click the line to add one, right-click to remove it.");
-            voScale.PointsChanged += (s, e) => KeepPointsWithinMaxGauge();
+            voScale = grid.AddFull(new GaugeScaleEditor("Volts"), 4);
+            _tips.SetToolTip(voScale, "Gauge value across, volts up. The first and last point are the lowest and highest gauge value. Click a point and drag its arrows to move it, click the line to add one, right-click to remove it.");
             voScale.PositionPicked += v => { if (_voTestOut != null) sldVoTestVolts.Value = v; };
 
             grid.Section("Test (not saved)");
@@ -96,20 +93,16 @@ namespace Phidgets2Prosim
                 if (_voLoading) return;
                 _voTest.Stop();
                 PausePainting(pnlDeviceEditorCard, ShowVoltageOutRows);
-                StartVoAtKnownMarks();
                 VoSettingChanged();
             };
             txtDeviceProsimRef.TextChanged += (s, e) =>
             {
-                if (_voLoading || _activeDeviceCategory != VoltageOutCategory) return;
-                voScale.ForgetLive();   // what was seen of the old gauge is not the range of this one
-                StartVoAtKnownMarks();
+                if (!_voLoading && _activeDeviceCategory == VoltageOutCategory) voScale.SetGauge(VoGaugeName);
             };
             chkVoSinCos.CheckedChanged += (s, e) => { if (!_voLoading) _voTest.Stop(); VoSettingChanged(); };   // (it uses other channels)
             chkVoWrap360.CheckedChanged += (s, e) => VoSettingChanged();
             foreach (var n in new[] { nudVoScale, nudVoOffset, nudVoAmplitude, nudVoMin, nudVoMax }) n.ValueChanged += (s, e) => VoSettingChanged();
             sldVoInterval.ValueChanged += (s, e) => VoSettingChanged();
-            nudVoMaxGauge.ValueChanged += (s, e) => { if (!_voLoading) KeepPointsWithinMaxGauge(); };
 
             host.Controls.Add(grid);
             pnlAdvancedProperties_VoltageOut = host;   // (shown / hidden by ShowEditorPanel)
@@ -126,9 +119,10 @@ namespace Phidgets2Prosim
             bool points = VoPoints, variable = VariableSource;
             foreach (var c in new[] { sectionVoScaling, nudVoScale, nudVoOffset, sldVoTestValue }) gridVoltageOut.SetVisible(c, !points);
             foreach (var c in new Control[] { nudVoAmplitude, chkVoWrap360, chkVoSinCos }) gridVoltageOut.SetVisible(c, !points && !variable);
-            foreach (var c in new[] { sectionVoPoints, nudVoMin, nudVoMax, nudVoMaxGauge, voScale, sldVoTestVolts }) gridVoltageOut.SetVisible(c, points);
+            foreach (var c in new[] { sectionVoPoints, nudVoMin, nudVoMax, voScale, sldVoTestVolts }) gridVoltageOut.SetVisible(c, points);
             foreach (var c in new Control[] { btnVoSetPoint, lblVoLive, lblVoPointsHint }) gridVoltageOut.SetVisible(c, points && !variable);
             gridVoltageOut.SetVisible(sldVoInterval, !variable);
+            voScale.SetGauge(VoGaugeName);
         }
 
         // ── Fields ────────────────────────────────────────────────────────────────
@@ -155,9 +149,8 @@ namespace Phidgets2Prosim
                 chkVoSinCos.Checked = v.UseSinCos;
                 chkVoWrap360.Checked = v.WrapDegrees360;
                 UpdateVoTestScale();
-                SetNud(nudVoMaxGauge, v.MaxGaugeValue);
-                voScale.ShowPoints(v.InputPoints, v.OutputPoints);
-                KeepPointsWithinMaxGauge();
+                if (v.InputPoints?.Count > 0) voScale.ShowPoints(v.InputPoints, v.OutputPoints);
+                else voScale.StartNew();
                 sldVoTestVolts.SetQuietly(0);   // (kept within its range)
                 sldVoTestValue.SetQuietly(v.UseSinCos ? -v.Offset * v.ScaleFactor : 0);
             }
@@ -169,11 +162,11 @@ namespace Phidgets2Prosim
         private string ReadVoltageOutFields(PhidgetsVoltageOutputInst v)
         {
             v.Mode = (VoltageOutputMode)Math.Max(0, cboVoMode.SelectedIndex);
-            v.InputPoints = voScale.Count > 0 ? voScale.GaugeValues.ToList() : null;
-            v.OutputPoints = voScale.Count > 0 ? voScale.Positions.ToList() : null;
+            bool made = v.Mode == VoltageOutputMode.Points || !voScale.IsNew;   // (a graph that was never looked at is not saved)
+            v.InputPoints = made ? voScale.GaugeValues.ToList() : null;
+            v.OutputPoints = made ? voScale.Positions.ToList() : null;
             v.MinVoltage = (double)nudVoMin.Value;
             v.MaxVoltage = (double)nudVoMax.Value;
-            v.MaxGaugeValue = (double)nudVoMaxGauge.Value;
             v.ScaleFactor = (double)nudVoScale.Value;
             v.Offset = (double)nudVoOffset.Value;
             v.Interval = (int)sldVoInterval.ValueOr(v.Interval);
@@ -199,22 +192,6 @@ namespace Phidgets2Prosim
         // ── The gauge in ProSim ───────────────────────────────────────────────────
 
         private string VoGaugeName => VariableSource ? "" : ProsimRefCatalog.WithPrefix(txtDeviceProsimRef.Text, ProsimRefCatalog.Gauges);
-
-        // A new scale starts at the marks of the gauge, when known
-        private void StartVoAtKnownMarks()
-        {
-            if (!VoPoints || voScale.Count > 0 || !GaugeMarks.TryGet(VoGaugeName, out var marks)) return;
-            voScale.StartFrom(marks);
-            SetNud(nudVoMaxGauge, marks.Max());
-        }
-
-        // The graph ends at Max gauge value, which is never below a point
-        private void KeepPointsWithinMaxGauge()
-        {
-            double top = voScale.GaugeValues.DefaultIfEmpty(0).Max();
-            if (top > (double)nudVoMaxGauge.Value) SetNud(nudVoMaxGauge, top);
-            voScale.SetGaugeMax((double)nudVoMaxGauge.Value);
-        }
 
         private void ShowVoGauge()
         {

@@ -277,7 +277,7 @@ PhidgetsVoltageOutputInstances:
             new PhidgetsVoltageOutputInst   // the scaling is kept while it uses points
             {
                 Mode = VoltageOutputMode.Points, InputPoints = new List<double> { 0, 17.123 }, OutputPoints = new List<double> { -4.5, 9.876 },
-                MinVoltage = -5, MaxVoltage = 9.9, MaxGaugeValue = 20.5, ScaleFactor = 26, Offset = 1,
+                MinVoltage = -5, MaxVoltage = 9.9, ScaleFactor = 26, Offset = 1,
             },
             new PhidgetsVoltageOutputInst { InputPoints = new List<double> { 0, 1 }, OutputPoints = new List<double> { 0, 5 } },   // and the points while it scales
         }.Select((v, i) => new object[] { i, v });
@@ -315,13 +315,11 @@ PhidgetsVoltageOutputInstances:
             Assert.Equal("Scaling", mode.Text);
             Assert.True(Shown("nudVoScale") && Shown("sldVoTestValue") && Shown("chkVoSinCos"));
             Assert.False(Shown("voScale") || Shown("sldVoTestVolts") || Shown("btnVoSetPoint"));
-            Assert.Equal(0, graph.Count);
 
             mode.SelectedIndex = 1;
             Assert.False(Shown("nudVoScale") || Shown("sldVoTestValue") || Shown("chkVoSinCos"));
             Assert.True(Shown("voScale") && Shown("sldVoTestVolts") && Shown("btnVoSetPoint") && Shown("sldVoInterval"));
             Assert.Equal(new[] { 0.0, 5, 10, 15, 17 }, graph.GaugeValues);   // the marks of a known gauge, as for servos
-            Assert.Equal((0.0, 17.0), Axis(graph));
         });
 
         [Theory]
@@ -336,34 +334,49 @@ PhidgetsVoltageOutputInstances:
             R.Get<ComboBox>(form, "cboVoMode").SelectedIndex = 1;
             var graph = R.Get<GaugeScaleEditor>(form, "voScale");
             Assert.Equal(marks, graph.GaugeValues);
-            Assert.Equal((0.0, marks.Last()), Axis(graph));
 
             R.Get<Control>(form, "txtServoRefTarget").Text = gauge;
             Assert.Equal(marks, R.Get<GaugeScaleEditor>(form, "servoScale").GaugeValues);
         });
 
-        private static (double, double) Axis(GaugeScaleEditor graph) => (R.Get<double>(graph, "_axisMin"), R.Get<double>(graph, "_axisMax"));
+        [Fact]
+        public void The_end_points_give_the_range_of_the_graph_whatever_the_scale_factor() => VoltageCurveUITests.WithForm(form =>
+        {
+            var repo = Open(form, new PhidgetsVoltageOutputInst { Serial = 1, HubPort = 2, ProsimDataRef = "G_A", ScaleFactor = 500 });
+            var graph = R.Get<GaugeScaleEditor>(form, "voScale");
+            void Ends(double lo, double hi)
+            {
+                double room = (hi - lo) * 0.08;
+                Assert.Equal(lo - room, R.Get<double>(graph, "_axisMin"), 6);
+                Assert.Equal(hi + room, R.Get<double>(graph, "_axisMax"), 6);
+            }
+            R.Get<ComboBox>(form, "cboVoMode").SelectedIndex = 1;
+            R.Get<NumericUpDown>(form, "nudVoScale").Value = 1090;
+            Ends(0, 64);
+
+            R.Get<NumericUpDown>(form, "nudVoMin").Value = -5;       // a new scale follows the limits, so it can always be saved
+            R.Get<NumericUpDown>(form, "nudVoMax").Value = 8;
+            R.Call(form, "SaveDeviceToConfig", 1, 2, 0, "G_A");
+            var saved = repo.Load().PhidgetsVoltageOutputInstances.Single();
+            Assert.Equal(new[] { 0.0, 64 }, saved.InputPoints);
+            Assert.Equal(new[] { -5.0, 8 }, saved.OutputPoints);
+            Assert.Null(PhidgetsVoltageOutput.ProblemWith(saved));
+
+            graph.SetPoint(64, 7);
+            R.Get<NumericUpDown>(graph, "_nudX").Value = 250;        // the last point, moved
+            Ends(0, 250);
+        });
 
         [Fact]
-        public void The_graph_ends_at_its_own_max_whatever_the_scale_factor() => VoltageCurveUITests.WithForm(form =>
+        public void A_saved_servo_without_points_keeps_going_to_the_gauge_value() => VoltageCurveUITests.WithForm(form =>
         {
-            Open(form, new PhidgetsVoltageOutputInst { Serial = 1, ProsimDataRef = "G_A", ScaleFactor = 500, Mode = VoltageOutputMode.Points });
-            var graph = R.Get<GaugeScaleEditor>(form, "voScale");
-            var max = R.Get<NumericUpDown>(form, "nudVoMaxGauge");
-            Assert.Equal((0.0, 64.0), Axis(graph));
-            R.Get<NumericUpDown>(form, "nudVoScale").Value = 1090;
-            Assert.Equal((0.0, 64.0), Axis(graph));
-
-            max.Value = 100;
-            Assert.Equal((0.0, 100.0), Axis(graph));
-            graph.SetPoint(0, 0);
-            graph.SetPoint(250, 9);        // beyond the max: it follows
-            Assert.Equal(250, max.Value);
-            max.Value = 50;                // not below a point
-            Assert.Equal(250, max.Value);
-            Assert.Equal((0.0, 250.0), Axis(graph));
-            graph.SetPoint(-20, 0);
-            Assert.Equal((-20.0, 250.0), Axis(graph));
+            var graph = R.Get<GaugeScaleEditor>(form, "servoScale");
+            var servo = new PhidgetsServoInst { RefTargetPos = "G_A" };
+            R.Call(form, "ShowServo", servo, false);
+            Assert.Null(R.Call(form, "ReadServoFields", servo));
+            Assert.Null(servo.InputPoints);
+            R.Call(form, "ResetServoEditor");
+            Assert.Equal(2, graph.Count);          // a new one has a scale
         });
     }
 }

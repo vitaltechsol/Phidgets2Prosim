@@ -37,7 +37,7 @@ namespace Phidgets2Prosim
             DcSection(grid, "ProSim", "The gauge the servo follows");
             txtServoRefTarget = new ProsimRefBox { Prefixes = new[] { ProsimRefCatalog.Gauges }, OmitPrefix = true };
             DcRow(grid, "Target position", txtServoRefTarget, "ProSim gauge the servo follows (config key: RefTargetPos), e.g. G_PED_ELEV_TRIM.");
-            txtServoRefTarget.TextChanged += (s, e) => { if (!_servoLoading) ServoGaugeChanged(); };
+            txtServoRefTarget.TextChanged += (s, e) => { if (!_servoLoading) servoScale.SetGauge(ServoGaugeName); };
 
             DcSection(grid, "Servo", "Range and wiring of the servo");
             nudServoMinPos = DcNumber(-100000, 100000, 2, (decimal)def.MinPosition);
@@ -57,8 +57,8 @@ namespace Phidgets2Prosim
             DcRow(grid, null, chkServoReversed, "Turn the other way within the same range.");
 
             DcSection(grid, "Gauge scale", "Which servo position goes with which gauge value");
-            servoScale = grid.AddFull(new GaugeScaleEditor("Servo", "No points: the gauge value is the position. Click to add one.", valueIsPosition: true), 4);
-            _tips.SetToolTip(servoScale, "Gauge value across, servo position up. Drag a point, click the line to add one, right-click to remove it.");
+            servoScale = grid.AddFull(new GaugeScaleEditor("Servo", "No points: the gauge value is the position. Click the line to add one."), 4);
+            _tips.SetToolTip(servoScale, "Gauge value across, servo position up. The first and last point are the lowest and highest gauge value. Click a point and drag its arrows to move it, click the line to add one, right-click to remove it.");
             servoScale.PositionPicked += p => { if (_servoTestServo != null) sldServoTest.Value = p; };
             sldServoTest = new SettingSlider(def.MinPosition, def.MaxPosition, 1, (def.MinPosition + def.MaxPosition) / 2, showReset: false);
             SliderRow(grid, "Servo position", sldServoTest, "Moves the servo while the test runs, between Min and Max position. Not saved by itself: Set point puts it in the graph.");
@@ -102,7 +102,7 @@ namespace Phidgets2Prosim
 
             host.Controls.Add(grid);
             pnlAdvancedProperties_Servos = host;   // (shown / hidden by ShowEditorPanel)
-            ShowServo(def);
+            ShowServo(def, isNew: true);
             return host;
         }
 
@@ -112,10 +112,11 @@ namespace Phidgets2Prosim
         {
             if (pnlAdvancedProperties_Servos == null) return;
             _servoTest.Stop();
-            ShowServo(new PhidgetsServoInst());
+            ShowServo(new PhidgetsServoInst(), isNew: true);
         }
 
-        private void ShowServo(PhidgetsServoInst s)
+        // A saved servo without points keeps going to the gauge value itself; a new one starts with a scale
+        private void ShowServo(PhidgetsServoInst s, bool isNew = false)
         {
             _servoLoading = true;
             try
@@ -138,7 +139,8 @@ namespace Phidgets2Prosim
             }
             finally { _servoLoading = false; }
             UpdateServoTestScale();
-            servoScale.ShowPoints(s.InputPoints, s.OutputPoints);
+            servoScale.SetGauge(ServoGaugeName);
+            if (isNew) servoScale.StartNew(); else servoScale.ShowPoints(s.InputPoints, s.OutputPoints);
             sldServoTest.SetQuietly((s.MinPosition + s.MaxPosition) / 2);
         }
 
@@ -179,13 +181,6 @@ namespace Phidgets2Prosim
         // ── The gauge in ProSim ───────────────────────────────────────────────────
 
         private string ServoGaugeName => ProsimRefCatalog.WithPrefix(txtServoRefTarget.Text, ProsimRefCatalog.Gauges);
-
-        // Another gauge was picked: what was seen of the old one is not its range; a new scale starts at the marks, when known
-        private void ServoGaugeChanged()
-        {
-            servoScale.ForgetLive();
-            if (servoScale.Count == 0 && GaugeMarks.TryGet(ServoGaugeName, out var marks)) servoScale.StartFrom(marks);
-        }
 
         /// <summary>The gauge's value in ProSim now; null when it is not connected, or has no such gauge or no value yet.</summary>
         private double? ServoGaugeNow() => GaugeNow(ServoGaugeName);

@@ -208,7 +208,7 @@ PhidgetsServoInstances:
 
         private static GaugeScaleEditor Graph(double[] gauge = null, double[] positions = null)
         {
-            var graph = new GaugeScaleEditor("Servo", "", true);
+            var graph = new GaugeScaleEditor("Servo");
             graph.ShowPoints(gauge, positions);
             return graph;
         }
@@ -234,20 +234,30 @@ PhidgetsServoInstances:
         }
 
         [Fact]
-        public void Dragging_a_point_moves_it_between_its_neighbours_and_within_the_range()
+        public void Dragging_its_arrows_moves_a_point_between_its_neighbours_and_within_the_range()
         {
             var graph = Graph(new[] { 0.0, 5, 10 }, new[] { 20.0, 60, 160 });
             var picked = new List<double>();
             graph.PositionPicked += picked.Add;
-            Mouse(graph, "OnMouseDown", Px(graph, "XToPx", 5), Px(graph, "YToPx", 60));
-            Mouse(graph, "OnMouseMove", Px(graph, "XToPx", 5), Px(graph, "YToPx", 120));
+            float x = Px(graph, "XToPx", 5), y = Px(graph, "YToPx", 60);
+            Mouse(graph, "OnMouseDown", x, y);
+            Mouse(graph, "OnMouseUp", x, y);
+            Assert.Equal(60, picked.Last());       // a running test goes to the selected point
+            Mouse(graph, "OnMouseDown", x, y - 16);
+            Mouse(graph, "OnMouseMove", x, Px(graph, "YToPx", 120) - 16);
             Assert.InRange(graph.Positions[1], 118, 122);
             Mouse(graph, "OnMouseMove", 5000, -500);
             Mouse(graph, "OnMouseUp", 5000, -500);
-            Assert.InRange(graph.GaugeValues[1], 9.9, 9.9999);
+            Assert.Equal(new[] { 0.0, 5, 10 }, graph.GaugeValues);
             Assert.Equal(180, graph.Positions[1]);
-            Assert.Equal(180, picked.Last());      // a running test follows
-            Assert.Equal(new[] { 20.0, 160 }, new[] { graph.Positions[0], graph.Positions[2] });
+            Assert.Equal(180, picked.Last());      // and follows the arrow
+
+            y = Px(graph, "YToPx", 180);
+            Mouse(graph, "OnMouseDown", x + 16, y);
+            Mouse(graph, "OnMouseMove", 5000, 5000);
+            Mouse(graph, "OnMouseUp", 5000, 5000);
+            Assert.InRange(graph.GaugeValues[1], 9.9, 9.9999);
+            Assert.Equal(new[] { 20.0, 180, 160 }, graph.Positions);
         }
 
         [Fact]
@@ -263,6 +273,8 @@ PhidgetsServoInstances:
             Assert.Equal(3, graph.Count);
             Mouse(graph, "OnMouseDown", Px(graph, "XToPx", 5), Px(graph, "YToPx", graph.Positions[1]), MouseButtons.Right);
             Assert.Equal(new[] { 0.0, 10 }, graph.GaugeValues);
+            graph.RemovePoint(1);
+            Assert.Equal(2, graph.Count);          // the two ends stay
         }
 
         [Fact]
@@ -277,6 +289,60 @@ PhidgetsServoInstances:
             graph.SetLive(30);
             Assert.Equal(new[] { -0.123456, 7.654321 }, graph.GaugeValues);
             Assert.Equal(new[] { 12.3456, 98.7654 }, graph.Positions);
+        }
+
+        [Fact]
+        public void A_new_scale_follows_the_range_until_it_is_edited()
+        {
+            var graph = new GaugeScaleEditor("Volts");
+            graph.SetPositionRange(-10, 5);
+            Assert.True(graph.IsNew);
+            Assert.Equal(new[] { 0.0, 64 }, graph.GaugeValues);
+            Assert.Equal(new[] { -10.0, 5 }, graph.Positions);
+            graph.SetGauge("G_OH_OUTFLOW_VALVE");
+            Assert.Equal(new[] { -10, -2.5, 5 }, graph.Positions);
+
+            graph.SetPoint(50, 1);
+            Assert.False(graph.IsNew);
+            Assert.Equal(new[] { 0.0, 50, 100 }, graph.GaugeValues);     // known marks are not placeholders
+            graph.SetPositionRange(-10, 10);
+            graph.SetGauge("G_OH_EGT");
+            Assert.Equal(new[] { -10.0, 1, 5 }, graph.Positions);
+
+            R.Get<Button>(graph, "_btnReset").PerformClick();
+            graph.StartNew();
+            Assert.Equal(new[] { 0.0, 1000, 1100 }, graph.GaugeValues);
+        }
+
+        [Fact]
+        public void The_first_two_marks_set_replace_the_ends_it_started_with()
+        {
+            var graph = new GaugeScaleEditor("Volts");
+            graph.SetPoint(0.25, 30);        // a gauge from 0 to 1: close to the end at 0, but not the same mark
+            Assert.Equal(new[] { 0, 0.25, 64 }, graph.GaugeValues);
+            graph.SetPoint(0.5, 60);
+            Assert.Equal(new[] { 0.25, 0.5 }, graph.GaugeValues);
+            Assert.Equal(new[] { 30.0, 60 }, graph.Positions);
+
+            graph.StartNew();
+            graph.SetPoint(30, 100);
+            R.Get<NumericUpDown>(graph, "_nudY").Value = 90;      // edited by hand: the ends are meant now
+            graph.SetPoint(40, 110);
+            Assert.Equal(new[] { 0.0, 30, 40, 64 }, graph.GaugeValues);
+        }
+
+        [Fact]
+        public void Adding_a_point_to_a_saved_servo_without_points_does_not_move_it()
+        {
+            var graph = Graph();
+            Assert.Equal(0, graph.Count);
+            float x = Px(graph, "XToPx", 90), y = Px(graph, "YToPx", 90);
+            Mouse(graph, "OnMouseDown", x, y);
+            Mouse(graph, "OnMouseUp", x, y);
+            Assert.Equal(3, graph.Count);
+            Assert.Equal((0.0, 180.0), (graph.GaugeValues[0], graph.GaugeValues[2]));
+            Assert.Equal((0.0, 180.0), (graph.Positions[0], graph.Positions[2]));
+            Assert.InRange(graph.Positions[1] - graph.GaugeValues[1], -1.5, 1.5);
         }
 
         [Fact]
@@ -295,7 +361,8 @@ PhidgetsServoInstances:
             var target = R.Get<Control>(form, "txtServoRefTarget");
             var graph = R.Get<GaugeScaleEditor>(form, "servoScale");
             target.Text = "system.gauge.G_MIP_FLAP";
-            Assert.Equal(0, graph.Count);          // marks not known
+            Assert.Equal(new[] { 0.0, 64 }, graph.GaugeValues);     // marks not known
+            Assert.Equal(new[] { 0.0, 180 }, graph.Positions);
             target.Text = "system.gauge.G_PED_ELEV_TRIM";
             Assert.Equal(new[] { 0.0, 5, 10, 15, 17 }, graph.GaugeValues);
             Assert.Equal((0.0, 180.0), (graph.Positions.First(), graph.Positions.Last()));
